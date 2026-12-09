@@ -1,0 +1,97 @@
+# Uirasu
+
+Uirasu is a multi-market deal intelligence, resale radar, and publication engine that ingests offers from permitted sources, evaluates pricing and seller trust, and routes alerts to personal or public destinations.
+
+## Language
+
+### Ingestion & Catalog
+
+**Offer**:
+A time-bound commercial opportunity for a **Product** at a stated **Money** price (with optional coupon or payment conditions) observed from a **Source** at a specific time.
+_Avoid_: Post, deal message, listing, promo
+
+**Source**:
+An external origin that supplies **Offers** into the system, such as an official retail API, an official store channel, a public feed, or a monitored deal channel.
+_Avoid_: Feed, scraper, channel, input
+
+**Product**:
+A distinct commercial good sold by one or more retailers across a **Market**.
+_Avoid_: Item, SKU, goods
+
+**Product Key**:
+The canonical identity used to recognize that two **Offers** refer to the same **Product**, resolved first from a retailer's native identifier and falling back to a normalized title signature.
+_Avoid_: Product ID, fingerprint, hash
+
+**Discovered Product**:
+A **Product** first observed through a **Source** that is not yet a **Curated Item**, tracked automatically so its price history can support future anomaly detection and curation.
+_Avoid_: Unknown item, untracked product
+
+**Curated Item**:
+A **Product** explicitly selected for active resale tracking, paired with an expected resale value, marketplace fees, and minimum target **Net Margin**.
+_Avoid_: Watchlist entry, favorite, target product
+
+**Money**:
+A monetary amount paired with an explicit currency code so prices and **Net Margin** calculations remain unambiguous across **Markets**.
+_Avoid_: Price, value, BRL
+
+**Market**:
+A commercial region defined by country, primary currency, and language locale in which **Offers** are priced, normalized, and routed to matching **Destinations**.
+_Avoid_: Country, region, locale
+
+### Classification & Pricing
+
+**Promotion**:
+A legitimate discounted **Offer** whose price reflects an intentional retailer sale, coupon, or payment discount rather than a system pricing mistake.
+_Avoid_: Normal deal, discount, sale
+
+**Possible Price Bug**:
+An **Offer** exhibiting an extreme price drop relative to reference pricing or carrying an explicit pricing-error signal; it carries cancellation risk and is excluded from historical baseline calculations.
+_Avoid_: Glitch, error fare, promobug, mistake
+
+**Net Margin**:
+The expected resale profit of an **Offer** after deducting purchase price, shipping, and resale marketplace fees from the expected resale price, expressed as both an amount in **Money** and a percentage.
+_Avoid_: Profit, spread, markup
+
+**Resale Opportunity**:
+An **Offer** flagged for personal purchase and later physical resale because it either beats a **Curated Item**'s minimum **Net Margin** or triggers a historical price anomaly.
+_Avoid_: Flip, arbitrage alert, buy signal
+
+**Seller Reliability**:
+A three-level trust classification (`verified`, `caution`, or `unreported`) assigned to an **Offer**'s merchant based on store identity or structured seller metrics when the **Source** provides them.
+_Avoid_: Store score, merchant rating, trust level
+
+**Niche**:
+A topical vertical (such as hardware, fashion, or sports) assigned to an **Offer** to filter relevance and determine which **Destinations** receive it.
+_Avoid_: Category, tag, vertical, topic
+
+### Links & Compliance
+
+**Canonical URL**:
+The clean, resolved retailer address of a **Product** stripped of link shorteners, campaign parameters, and third-party affiliate tags.
+_Avoid_: Clean link, raw URL, final URL
+
+**Affiliate Link**:
+A monetized URL generated from a **Canonical URL** by an **Affiliator** for third-party **Destinations**, never used for personal resale purchases.
+_Avoid_: Tracking link, monetized URL, promo link
+
+**Affiliator**:
+A domain boundary responsible for transforming a **Canonical URL** into an **Affiliate Link** according to an affiliate program's rules.
+_Avoid_: Link converter, tagger, link rewriter
+
+### Routing & Publication
+
+**Destination**:
+A target audience endpoint (such as a personal resale channel or a niche-specific public channel) classified by ownership as either personal use or third-party audience.
+_Avoid_: Channel, chat, output, group
+
+**Routing Rule**:
+A policy mapping an **Offer**'s **Market**, **Niche**, and classification (**Promotion**, **Possible Price Bug**, or **Resale Opportunity**) to one or more **Destinations**.
+_Avoid_: Dispatch rule, channel mapping
+
+**Publisher**:
+A domain boundary responsible for delivering an **Offer** to a **Destination** and updating a previously delivered message in place.
+_Avoid_: Forwarder, sender, poster
+
+**Two-Phase Publication**:
+A delivery pattern in which a **Publisher** immediately dispatches an **Offer** with deterministic essentials (link, price, coupon, **Niche**, **Seller Reliability**, and risk or resale alert) and asynchronously edits the published message once slower enrichment completes.
+_Avoid_: Delayed post, async edit
