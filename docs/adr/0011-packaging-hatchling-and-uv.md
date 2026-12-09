@@ -11,12 +11,14 @@ ADR 0001 makes `uirasu` a standard installable Python package that the private s
 ## Decision
 
 1. **Build backend:** `hatchling`, with PEP 621 metadata in `pyproject.toml`, a `src/` layout (`src/uirasu/`) and plugin groups declared under `[project.entry-points]`. Optional dependency groups (extras) use standard `[project.optional-dependencies]`.
-2. **Environments and lockfile:** `uv` creates the virtual environment and resolves dependencies. `uv.lock` is committed. Developers run `uv sync`; CI runs `uv sync --frozen`, which fails when the lockfile is out of date.
+2. **Environments and lockfile:** `uv` creates the virtual environment and resolves dependencies. `uv.lock` is committed. Developers run `uv sync`; CI runs `uv sync --locked`, which fails when `uv.lock` no longer matches `pyproject.toml`.
 3. **Consumers stay tool-agnostic:** because the metadata is plain PEP 621, the private repository (and anyone else) can install `uirasu` with plain `pip`; `uv` is only required to work on this repository.
 
 **User rationale:** The owner accepted the recommended option as presented: fast, reproducible CI with a hashed lockfile and no extra locking tool, while `pyproject.toml` stays standard so the private repository installs `uirasu` with plain `pip`.
 
 ## Considered Options
+
+Options presented in the decision round of 2026-12-09 (the issue's list plus other viable options):
 
 - **`uv_build` + `uv` (uv for both halves):** One tool fewer, but a younger and stricter backend, and both packaging halves tied to a single vendor.
 - **`setuptools` + `pip` (+ `pip-tools` for locking):** Nothing new to install, but slower CI and a third tool plus manual regeneration for the lockfile.

@@ -14,7 +14,7 @@
 2. **Edges:** Pydantic v2 is used only in adapters where external data enters (TOML configuration loader, source adapters, and LLM structured output in `v0.3.0`). Adapters validate the incoming data with Pydantic models and convert them into domain dataclasses.
 3. **Schemas:** JSON Schema for LLM structured output is generated from the adapter-side Pydantic models.
 
-**User rationale:** The owner accepted the recommended option as presented: it keeps the core pure (ADRs 0001 and 0010) and still puts Pydantic in the portfolio exactly where it shines, at the boundary with the outside world and LLMs.
+**User rationale:** Issue #52 listed four options and left the recommendation open. In the decision round of 2026-12-09 a fifth, hybrid option was presented and recommended; the owner chose it and accepted the reasons given for it: it keeps the core pure (ADRs 0001 and 0010) and still puts Pydantic in the portfolio exactly where it shines, at the boundary with the outside world and LLMs.
 
 ## Considered Options
 
@@ -28,3 +28,4 @@
 - Each externally fed shape exists twice (domain dataclass and adapter model), and every conversion needs tests.
 - A test fails if the domain package imports Pydantic, keeping the boundary explicit.
 - Replacing Pydantic later only touches adapters.
+- Parsing stays with the standard-library `tomllib` (ADR 0001); Pydantic only validates the parsed values. Because the TOML loader is an adapter shipped in `v0.1.0`, `pydantic` is a runtime dependency of the package from `v0.1.0`, while the domain core itself remains dependency-free.
