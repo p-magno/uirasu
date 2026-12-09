@@ -9,8 +9,8 @@ description: "Vertical-slice TDD tasks for uirasu v0.2.0"
 
 ## Phase 0: Architectural Decisions (Owner Approval Required)
 
-- [ ] D003 [DECISION] Choose async HTTP client library and RFC 9309 `robots.txt` parser for the Egress HTTP Gateway
-- [ ] D004 [DECISION] Choose SQLite schema migration strategy for price history persistence
+- [x] D003 [DECISION] Choose async HTTP client library and RFC 9309 `robots.txt` parser for the Egress HTTP Gateway → ADR 0015
+- [x] D004 [DECISION] Choose SQLite schema migration strategy for price history persistence → ADR 0014
 
 ## Phase 1: SQLite Price History & Continuous Product Discovery
 

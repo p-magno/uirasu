@@ -9,8 +9,8 @@ description: "Vertical-slice TDD tasks for uirasu v0.1.0"
 
 ## Phase 0: Architectural Decisions (Owner Approval Required)
 
-- [ ] D001 [DECISION] Choose Python packaging build backend and dependency management workflow (`pyproject.toml` + `entry_points`)
-- [ ] D002 [DECISION] Choose monthly DORA metrics collection and reporting approach
+- [x] D001 [DECISION] Choose Python packaging build backend and dependency management workflow (`pyproject.toml` + `entry_points`) → ADR 0011
+- [x] D002 [DECISION] Choose monthly DORA metrics collection and reporting approach → ADR 0012
 
 ## Phase 1: Repository Governance & Quality Pipeline (PRs 1–6)
 

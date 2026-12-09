@@ -1,0 +1,30 @@
+# 0013. Standard-Library Dataclasses in the Core, Pydantic Only at the Edges
+
+- **Date:** 2026-12-09
+- **Status:** Accepted
+- **Decides:** #52
+
+## Context
+
+`v0.1.0` introduces typed domain models (`Offer`, `Money`, `Market`) that must reject malformed data (negative prices, non-ISO 4217 currencies, invalid URLs). In `v0.3.0` the same shapes validate LLM structured output. ADR 0001 rejected YAML specifically to avoid an external dependency, and ADR 0010 asks for a pure, zero-I/O core. At the same time, Pydantic is the de facto validation tool of Python AI stacks and appears in most AI job descriptions.
+
+## Decision
+
+1. **Core:** the domain package uses frozen standard-library `dataclasses`, with invariants checked in `__post_init__`. The core imports no third-party library.
+2. **Edges:** Pydantic v2 is used only in adapters where external data enters (TOML configuration loader, source adapters, and LLM structured output in `v0.3.0`). Adapters validate the incoming data with Pydantic models and convert them into domain dataclasses.
+3. **Schemas:** JSON Schema for LLM structured output is generated from the adapter-side Pydantic models.
+
+**User rationale:** The owner accepted the recommended option as presented: it keeps the core pure (ADRs 0001 and 0010) and still puts Pydantic in the portfolio exactly where it shines, at the boundary with the outside world and LLMs.
+
+## Considered Options
+
+- **Pydantic everywhere:** Simplest and most market-aligned, but the core would depend on an external library, domain rules would mix with format validation, and undoing it would touch every module.
+- **Dataclasses + `jsonschema` at the edges:** Pure core, but more hand-written validation and schemas.
+- **`msgspec`:** Fast and small, but less known and not accepted directly by LLM SDKs.
+- **`attrs` + `cattrs`:** Mature and flexible, but two libraries and rarely used in AI tooling.
+
+## Consequences
+
+- Each externally fed shape exists twice (domain dataclass and adapter model), and every conversion needs tests.
+- A test fails if the domain package imports Pydantic, keeping the boundary explicit.
+- Replacing Pydantic later only touches adapters.
