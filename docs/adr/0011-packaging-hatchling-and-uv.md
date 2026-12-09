@@ -14,7 +14,7 @@ ADR 0001 makes `uirasu` a standard installable Python package that the private s
 2. **Environments and lockfile:** `uv` creates the virtual environment and resolves dependencies. `uv.lock` is committed. Developers run `uv sync`; CI runs `uv sync --locked`, which fails when `uv.lock` no longer matches `pyproject.toml`.
 3. **Consumers stay tool-agnostic:** because the metadata is plain PEP 621, the private repository (and anyone else) can install `uirasu` with plain `pip`; `uv` is only required to work on this repository.
 
-**User rationale:** The owner wanted a modern, reproducible workflow (locked, hashed installs and fast CI) without adding a third tool just for locking, as `setuptools` or `flit` would need with `pip-tools`, and without the heavier, all-in-one setup of Poetry. Over `uv_build`, the more mature Hatchling keeps the two halves (build and install) independent, so either can be swapped cheaply, and plain PEP 621 metadata lets the private repository install `uirasu` with `pip`.
+**User rationale:** The owner wanted a modern, reproducible workflow (locked, hashed installs and fast CI) without adding a third tool just for locking, as `setuptools` or `flit-core` would need with `pip-tools`, and without the heavier, all-in-one setup of Poetry. Over `uv_build`, the more mature Hatchling keeps the two halves (build and install) independent, so either can be swapped cheaply. In every case the metadata stays plain PEP 621, so the private repository installs `uirasu` with `pip`.
 
 ## Considered Options
 

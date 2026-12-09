@@ -14,7 +14,7 @@
 2. **Edges:** Pydantic v2 is used only in adapters where external data enters (TOML configuration loader, source adapters, and LLM structured output in `v0.3.0`). Adapters validate the incoming data with Pydantic models and convert them into domain dataclasses.
 3. **Schemas:** JSON Schema for LLM structured output is generated from the adapter-side Pydantic models.
 
-**User rationale:** Issue #52 listed four options and left the recommendation open. In the decision round of 2026-12-09 a fifth, hybrid option was presented, and the owner chose it because it serves both of his goals at once: a core without external libraries (the same reason behind ADR 0001 and his choice in ADR 0014) and Pydantic in the portfolio exactly where Python AI stacks use it, at the boundary with external data and LLM output. Pydantic everywhere would couple every module to a library and be costly to undo; dataclasses with hand-written `jsonschema` would give up the market-relevant tool; `msgspec` and `attrs` + `cattrs` are less known in AI tooling.
+**User rationale:** Issue #52 listed four options and left the recommendation open. In the decision round of 2026-12-09 a fifth, hybrid option was presented, and the owner chose it because it serves both of his goals at once: a core without external libraries (the same reason behind ADR 0001 and his choice in ADR 0014) and Pydantic in the portfolio exactly where Python AI stacks use it, at the boundary with external data and LLM output. Pydantic everywhere would couple every module to a library and be costly to undo; dataclasses with hand-written JSON Schema files validated by `jsonschema` would give up the market-relevant tool; `msgspec` and `attrs` + `cattrs` are less known in AI tooling.
 
 ## Considered Options
 
