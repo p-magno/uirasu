@@ -16,7 +16,7 @@ The quality pipeline requires the four DORA metrics (deployment frequency, lead 
 4. The script writes a Markdown report to `docs/metrics/dora.md`, published by the documentation site, and keeps a JSON snapshot as a workflow artifact.
 5. The metric calculations are pure functions covered by unit tests (property tests where they help). The script is tooling, not product code, so it stays outside `sonar.sources` and the mutation targets.
 
-**User rationale:** The owner accepted the recommended option as presented: free, reproducible, visible on the public documentation site for portfolio reviewers, with no third-party account, and the owner learns how each metric is defined and computed.
+**User rationale:** The owner wanted the numbers to be visible to portfolio reviewers on the public documentation site and to understand how each metric is defined, rather than trust a ready-made Marketplace action whose definitions are not his and whose code would run with the repository token, or an external SaaS that needs repository access and hides the numbers behind a login. A manual monthly table was rejected because it is easy to forget and not computed from GitHub.
 
 ## Considered Options
 
