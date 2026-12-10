@@ -1,0 +1,125 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "uirasu"
+dynamic = ["version"]
+description = "Pure, modular deal-monitoring, curated resale-margin radar, and routing engine."
+requires-python = ">=3.11"
+license = { text = "All Rights Reserved" }
+authors = [
+    { name = "Pedro Magno Rabelo Teles" },
+]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Intended Audience :: Developers",
+    "License :: Other/Proprietary License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Typing :: Typed",
+]
+# ADR 0013: pydantic v2 is a runtime dependency for edge adapters (such as the
+# TOML configuration loader), while src/uirasu/domain remains stdlib-only.
+dependencies = [
+    "pydantic>=2.0,<3.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "coverage[toml]>=7.6",
+    "hypothesis>=6.100",
+    "pip-audit>=2.7",
+    "pytest>=8.3",
+    "pytest-cov>=6.0",
+    "ruff>=0.8",
+]
+docs = [
+    "mkdocs-material>=9.5",
+]
+mutation = [
+    "mutmut>=3.0",
+]
+
+[dependency-groups]
+dev = [
+    "uirasu[dev]",
+]
+
+# ADR 0001: external adapters (e.g., private sources, publishers, affiliators)
+# register themselves via standard Python entry_points groups.
+[project.entry-points."uirasu.sources"]
+
+[project.entry-points."uirasu.publishers"]
+
+[project.entry-points."uirasu.affiliators"]
+
+[tool.hatch.version]
+path = "src/uirasu/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/uirasu"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+src = ["src", "tests"]
+extend-exclude = [".specify"]
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors
+    "W",   # pycodestyle warnings
+    "F",   # pyflakes
+    "I",   # isort
+    "N",   # pep8-naming
+    "UP",  # pyupgrade
+    "B",   # flake8-bugbear
+    "SIM", # flake8-simplify
+    "RUF", # ruff-specific rules
+    "PT",  # flake8-pytest-style
+    "S",   # flake8-bandit (security)
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = ["S101"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+
+[tool.pytest.ini_options]
+minversion = "8.0"
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = [
+    "--strict-markers",
+    "--strict-config",
+    "-ra",
+]
+markers = [
+    "unit: fast, isolated unit tests",
+    "property: Hypothesis property-based tests",
+    "integration: multi-component integration tests",
+    "contract: port contract tests",
+    "sabotage: hand-crafted domain defect tests",
+]
+
+[tool.coverage.run]
+source = ["src/uirasu"]
+branch = true
+relative_files = true
+
+[tool.coverage.report]
+show_missing = true
+skip_empty = false
+exclude_also = [
+    "if TYPE_CHECKING:",
+    "pragma: no cover",
+    "@overload",
+]
+
+[tool.coverage.xml]
+output = "coverage.xml"
