@@ -9,7 +9,7 @@ description: "Vertical-slice TDD tasks for uirasu v0.4.0"
 
 ## Phase 0: Architectural Decisions (Owner Approval Required)
 
-- [ ] D007 [DECISION] Choose non-Telegram `Publisher` platforms and delivery SDKs for US/EU markets (e.g., Discord Webhooks vs. Bot, X API v2 vs. Bluesky/Mastodon)
+- [x] D007 [DECISION] Choose non-Telegram `Publisher` platforms and delivery SDKs for US/EU markets (e.g., Discord Webhooks vs. Bot, X API v2 vs. Bluesky/Mastodon) → ADR 0024
 
 ## Phase 1: Regional Markets, Canonicalizers & Permitted Public Feeds
 
