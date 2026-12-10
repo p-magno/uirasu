@@ -1,4 +1,4 @@
-# 0017. Agentic Purchasing: One Tap Now, Autonomy in Three Levels Only Through Official Channels
+# 0017. Agentic Purchasing: One Tap First, Autonomy in Three Levels Only Through Official Channels
 
 - **Date:** 2026-12-10
 - **Status:** Accepted
@@ -12,15 +12,15 @@ Official agentic checkout exists abroad (Google UCP and AP2, OpenAI ACP, Visa In
 
 ## Decision
 
-1. **A `Purchaser` port and a `PurchasePolicy`** (#66). The policy decides from structured data only: minimum **Net Margin** (percentage and amount); caps per purchase, per day, per month and by available capital; allow-listed retailers with `verified` **Seller Reliability** (ADR 0005); never a **Possible Price Bug**; never the same **Product Key** twice within a configured window; quantity 1. A language model never accepts an opportunity. Every decision is recorded, and one command disables every level at once.
-2. **One tap, live now (option A).** The personal alert carries the **Canonical URL**, never an **Affiliate Link** (ADR 0006). Where the retailer offers an official cart link, the button opens the cart with the product in it; the owner chooses Pix in the store's checkout and pays in his bank app. A "Bought" action records the purchase and deducts it from the available capital. Nothing is resold before it is received (ADR 0004).
-3. **Autonomy only through official channels (option C), in three levels** switched per retailer by configuration, with the same policy code:
+1. **A `Purchaser` port and a `PurchasePolicy`** (#66). The policy decides from structured data only: minimum **Net Margin** (percentage and amount); caps per purchase, per day, per month and by available capital; allow-listed retailers with `verified` **Seller Reliability** (ADR 0005); never a **Possible Price Bug**; never the same **Product Key** twice within a configured window; quantity 1. A language model never accepts an opportunity. Every decision is recorded, and one command disables purchase alerts and every autonomy level at once.
+2. **One tap, the first purchasing feature shipped** (option A in #64). The personal alert carries the **Canonical URL**, never an **Affiliate Link** (ADR 0006). Where the retailer offers an official cart link, the button opens the cart with the product in it; the owner chooses Pix in the store's checkout and pays in his bank app. A "Bought" action records the purchase and deducts it from the available capital. Nothing is resold before it is received (ADR 0004).
+3. **Autonomy only through official channels** (option C in #64), **in three levels** switched per retailer by configuration, with the same policy code:
    1. **Shadow:** the policy runs on live opportunities and records **Shadow Purchases** without spending money; a report scores them later against observed prices and expected resale (#67).
    2. **Order with Pix for the owner to pay:** the agent places the order through a retailer's official order channel and sends the owner the payment code; money moves only when the owner pays.
-   3. **Autonomous within caps:** the agent pays with an official agent payment credential (a network agent token with limits, or Pix initiated by an authorized payment initiator), inside the policy caps.
+   3. **Autonomous within caps:** the agent pays with an official payment credential that allows payment without the owner approving each purchase, inside the policy caps. Today that means a card-network agent token with limits; Pix initiated through Open Finance still requires the payer to authorize each payment (and Pix Automático only covers recurring charges to a fixed payee), so Pix fits level 3 only if such a scheme is created.
 
    Levels 2 and 3 get their own issues and adapters only when such a channel is open to an individual in Brazil.
-4. **Milestone `v0.4.0`** for #66 and #67.
+4. **Milestone `v0.4.0`** for #66 and #67, extending the `v0.4.0` cut of ADR 0010 beyond international expansion and routing.
 
 **User rationale:** The owner asked for an agent that "buys products worth reselling for me above a certain limit", chose one tap together with autonomy only through official channels, and approved the three levels. Inferred reason over the other options: one tap captures most of the speed today without putting his store and marketplace accounts at risk, and the shadow level gives him a measured hit rate of the radar before any money moves, so the jump to real autonomy rests on data. Filling the cart or buying through the browser works today but breaks store terms and exposes the agent to scams and prompt injection; staying out would drop agentic commerce from the portfolio. Inferred reason for the milestone: his priority is finishing the whole project soon rather than shipping purchases first, so the work goes into the lightest existing milestone and keeps the planned end date instead of opening a new one.
 

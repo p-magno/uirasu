@@ -12,7 +12,7 @@
 
 ## Decision
 
-1. **Computed locally, stored in the existing SQLite file** through `sqlite-vec`, behind the `VectorIndex` port, so a later move to PostgreSQL with `pgvector` only replaces the adapter.
+1. **Computed locally, stored in the existing SQLite file**, behind the `VectorIndex` port, so a later move to PostgreSQL with `pgvector` only replaces the adapter. Vectors live in an ordinary table (`BLOB` column plus **Market**, model name and timestamp) created by the regular migrations of ADR 0014, so the base install never needs a SQLite extension and the migration sequence stays linear. With the extra installed, the adapter loads `sqlite-vec` at runtime only to compute distances over the rows already filtered by **Market** and time window; if the Python build cannot load SQLite extensions (`enable_load_extension`), it behaves as if the extra were missing.
 2. **`sentence-transformers` as an optional extra.** It and `sqlite-vec` are installed only with `uirasu[embeddings]`. The core and the base package never import them; when the extra is missing, deduplication falls back to the deterministic **Product Key** cascade and says so in the logs.
 3. **CPU at runtime, GPU only for fine-tuning.** Deduplication runs on CPU. CI installs the CPU-only PyTorch build for the jobs that need the extra and skips the extra elsewhere. GPU builds (CUDA or ROCm) are optional and only used to fine-tune the model on labeled pairs.
 4. **One multilingual model for every market.** Comparisons are restricted to the same **Market** and currency and to a recent time window, so international expansion (ADR 0010) adds markets, not models.
@@ -29,7 +29,7 @@
 - **`sentence-transformers` always installed:** One install path, but PyTorch in every install and every CI job.
 - **`fastembed`:** The same models with an ONNX runtime and a much smaller install, but no fine-tuning.
 - **`fastembed` first, `sentence-transformers` only if the benchmark shows fine-tuning is needed:** PyTorch only if the numbers ask for it, at the cost of a possible library swap in the middle of `v0.2.0`.
-- **Picking `paraphrase-multilingual-MiniLM`, `multilingual-e5-small` or `bge-m3` without measuring:** Faster, but the choice would rest on public benchmarks unrelated to offer titles.
+- **Picking `paraphrase-multilingual-MiniLM-L12-v2`, `multilingual-e5-small` or `bge-m3` without measuring:** Faster, but the choice would rest on public benchmarks unrelated to offer titles.
 
 ## Consequences
 
