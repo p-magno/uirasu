@@ -9,7 +9,7 @@ Establish the full engineering quality pipeline from the first pull requests and
 ## Technical Context
 
 - **Language/Version**: Python 3.11+ (`tomllib`, `decimal.Decimal`, `dataclasses`, `typing.Protocol`, `importlib.metadata.entry_points`)
-- **Primary Dependencies**: Zero runtime third-party dependencies for `v0.1.0` core; dev/quality dependencies pre-approved (`pytest`, `ruff`, `coverage`, `mutmut`, `hypothesis`, `pip-audit`, `mkdocs-material`). Build backend & env manager pending owner decision issue.
+- **Primary Dependencies**: Zero third-party dependencies in the `v0.1.0` domain core; `pydantic` v2 only in adapters such as the TOML loader (ADR 0013); dev/quality dependencies pre-approved (`pytest`, `ruff`, `coverage`, `mutmut`, `hypothesis`, `pip-audit`, `mkdocs-material`). Build backend `hatchling` and environment manager `uv` (ADR 0011).
 - **Storage**: None in `v0.1.0` (in-memory `OfferRepository` for deduplication window; SQLite arrives in `v0.2.0`).
 - **Testing**: `pytest` (unit, integration, contract, sabotage), `Hypothesis` (property), `mutmut` (mutation >=70% domain / >=50% rest), `coverage.py` XML.
 - **Target Platform**: Cross-platform Python package (macOS / Linux CI).
