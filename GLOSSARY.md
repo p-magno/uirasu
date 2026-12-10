@@ -95,3 +95,17 @@ _Avoid_: Forwarder, sender, poster
 **Two-Phase Publication**:
 A delivery pattern in which a **Publisher** immediately dispatches an **Offer** with deterministic essentials (link, price, coupon, **Niche**, **Seller Reliability**, and risk or resale alert) and asynchronously edits the published message once slower enrichment completes.
 _Avoid_: Delayed post, async edit
+
+### Purchasing
+
+**Purchaser**:
+A domain boundary that turns an approved **Resale Opportunity** into a purchase through one official channel, such as a one-tap alert to the owner, an official order channel, or an official agent payment credential.
+_Avoid_: Buyer bot, checkout bot, auto-buyer
+
+**Purchase Policy**:
+The set of structured rules (minimum **Net Margin**, spending caps, allowed retailers, **Seller Reliability**, no **Possible Price Bug**, no repeat **Product Key**) that alone decides whether a **Resale Opportunity** may be bought.
+_Avoid_: Buy rules, buying criteria, AI decision
+
+**Shadow Purchase**:
+A purchase the **Purchase Policy** would have made, recorded without spending money so the radar's hit rate can be measured against later prices.
+_Avoid_: Simulated purchase, paper trade, dry run
