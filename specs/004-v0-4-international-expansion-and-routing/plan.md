@@ -9,7 +9,7 @@ Expand `uirasu` internationally across Portugal (`EUR`, `pt-PT`), Europe (`EUR`/
 ## Technical Context
 
 - **Language/Version**: Python 3.11+
-- **Primary Dependencies**: Reuses `v0.1.0` core + `v0.2.0` Egress HTTP Gateway; non-Telegram publisher platforms/SDKs pending `D007`.
+- **Primary Dependencies**: Reuses `v0.1.0` core + `v0.2.0` Egress HTTP Gateway (ADR 0015); `DiscordWebhookPublisher` over the Egress HTTP Gateway with zero extra SDK dependencies (ADR 0024), plus the `v0.3.0` read-only MCP server over `stdio` (`uirasu[mcp]`, ADR 0022) for the installable plugin bundle.
 - **Testing**: `pytest` (regional fixture suites, `Hypothesis` multi-locale price/URL tests, `Publisher` contract tests), `mutmut`.
 
 ## Constitution Check
@@ -32,7 +32,7 @@ src/uirasu/
 ├── formatting/
 │   └── templates/             # Localized templates (pt-BR, pt-PT, en-US, es-ES, de-DE)
 └── publishers/
-    └── ...                    # Non-Telegram Publisher adapters (pending D007)
+    └── discord_webhook.py     # DiscordWebhookPublisher over Egress HTTP Gateway (ADR 0024)
 
 config/examples/
 └── multi_market_routing.toml  # Sample (Market, Niche, Kind) multi-handle routing config

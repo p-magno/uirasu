@@ -9,7 +9,7 @@ Integrate official retail API `Source` adapters (Shopee, Awin, Amazon) over the 
 ## Technical Context
 
 - **Language/Version**: Python 3.11+
-- **Primary Dependencies**: `scikit-learn` + `skops` in optional `[ml]` extra (ADR 0019); provider-agnostic `AsyncEnricher` + OpenAI-compatible HTTP adapter over the `v0.2.0` Egress HTTP Gateway (ADR 0015, ADR 0020); pure-Python `ModelRouter`, SQLite/in-memory cache, and `BudgetGuard` behind a port (ADR 0021).
+- **Primary Dependencies**: `scikit-learn` + `skops` in optional `[ml]` extra (ADR 0019); provider-agnostic `AsyncEnricher` + OpenAI-compatible HTTP adapter over the `v0.2.0` Egress HTTP Gateway (ADR 0015, ADR 0020); pure-Python `ModelRouter`, SQLite/in-memory cache, and `BudgetGuard` behind a port (ADR 0021); official Python `mcp` SDK over `stdio` in optional `[mcp]` extra (ADR 0022); `TelemetryPort` + OpenTelemetry Python SDK with optional Langfuse and Arize Phoenix OTLP exporters in optional `[observability]` extra (ADR 0023).
 - **Storage**: SQLite (`v0.2.0`) + local model artifacts (synthetic in repo tests; real weights in private repo).
 - **Testing**: `pytest` (fixture-driven API contract tests, async Phase 2 tests, ML pipeline tests, self-referral sabotage tests), `Hypothesis` (EAN/GTIN check-digit validation), `mutmut`.
 
