@@ -16,6 +16,8 @@
 
 **User rationale:** Issue #52 listed four options and left the recommendation open. In the decision round of 2026-12-09 a fifth, hybrid option was presented, and the owner chose it because it serves both of his goals at once: a core without external libraries (the same reason behind ADR 0001 and his choice in ADR 0014) and Pydantic in the portfolio exactly where Python AI stacks use it, at the boundary with external data and LLM output. Pydantic everywhere would couple every module to a library and be costly to undo; dataclasses with hand-written JSON Schema files validated by `jsonschema` would give up the market-relevant tool; `msgspec` and `attrs` + `cattrs` are less known in AI tooling.
 
+**Runtime dependency from `v0.1.0` (confirmed 2026-12-10):** told that the TOML loader adapter makes `pydantic` a runtime dependency already in `v0.1.0`, the owner kept it there instead of deferring Pydantic to `v0.3.0`. Inferred reason: he wants the project complete as soon as possible, and deferring would mean hand-writing configuration validation in `v0.1.0` only to replace it two releases later; with Pydantic in the loader, a configuration error points to the exact field from the first public release.
+
 ## Considered Options
 
 - **Pydantic everywhere:** Simplest and most market-aligned, but the core would depend on an external library, domain rules would mix with format validation, and undoing it would touch every module.
