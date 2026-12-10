@@ -1,0 +1,67 @@
+# AI Usage & Human Oversight
+
+This document transparently records how AI coding assistants are used in
+**Uirasu** and where human ownership and review apply.
+
+## Working Model
+
+I use AI coding assistants as implementation and drafting accelerators, while
+retaining full ownership of architecture, domain rules, and every merge to
+`main`:
+
+- **Architectural decisions are mine:** Before adopting any library, framework,
+  external API, data format, storage/migration strategy, security boundary, or
+  testing tool, I evaluate the viable alternatives, make the decision, and
+  record my rationale in an Architecture Decision Record (`docs/adr/NNNN-*.md`).
+- **AI drafts and implements:** AI assistants help draft specifications,
+  documentation, ADRs (based on my recorded decisions), tests, and code in
+  small, issue-scoped pull requests.
+- **Human review gates every PR:** I review every pull request — checking
+  domain correctness, architectural conformance, hygiene, and test evidence —
+  before squash-merging into `main`.
+- **No AI attribution in git authorship:** Commits reflect my authorship and
+  responsibility as repository owner; AI assistance is documented transparently
+  here rather than through synthetic commit co-author trailers.
+
+## Division of Responsibilities
+
+| Activity | Primary Role | Oversight / Verification |
+| --- | --- | --- |
+| Architectural & library decisions | Repository owner | Recorded in `docs/adr/0001`–`0024` (and future ADRs) |
+| Domain vocabulary & business invariants | Repository owner | Anchored in [`GLOSSARY.md`](GLOSSARY.md) |
+| Specifications, plans, tasks & docs drafting | AI-assisted | Reviewed and approved by repository owner |
+| Tests & implementation code (upcoming in `v0.1.0+`) | AI-assisted | Automated quality gates + owner PR review |
+| Compliance boundaries (licensing, zero secrets, permitted sources) | Repository owner | Enforced by policy, ADRs, and PR checks |
+| Pull request approval & merge to `main` | Repository owner | Manual review + squash merge |
+
+## Verification Standards
+
+AI-drafted code is never trusted on face value. As the `v0.1.0` quality
+pipeline rolls out, every code pull request must pass deterministic checks:
+
+- Static linting and formatting (`Ruff`)
+- Unit, integration, contract, and property-based tests (`pytest`, `Hypothesis`)
+- Line/branch coverage reporting (`coverage.py`) and static analysis
+  (`SonarQube Cloud`)
+- Dependency vulnerability auditing (`pip-audit`, `Dependabot`)
+- Mutation testing (`mutmut`, floor >= 70% domain / >= 50% non-domain) and
+  hand-crafted sabotage tests on critical domain invariants
+
+## Local Agent Configuration Boundary
+
+Per [ADR 0001](docs/adr/0001-public-private-boundary-and-entry-points.md),
+personal local agent instruction files (`AGENTS.md`, `CLAUDE.md`, `.agents/`)
+are kept outside git tracking via `.git/info/exclude` and are never committed
+to this repository. This keeps local machine paths and personal workflow
+settings out of the public history while keeping transparency centralized in
+this file.
+
+## AI Assistance Log
+
+All dates reflect real creation dates (no backdated entries).
+
+| Date | Scope | AI Role | Owner Role |
+| --- | --- | --- | --- |
+| 2026-12-09 | Domain glossary (`GLOSSARY.md`), ADRs `0001–0010`, and Spec Kit specs/plans/tasks for `v0.1.0–v0.4.0` | Structured drafting from design sessions | Defined domain boundaries, decided ADRs `0001–0010`, reviewed and committed |
+| 2026-12-10 | ADRs `0011–0024` across all milestones (`v0.1.0–v0.4.0`) | Researched options and drafted ADR documents and plan updates | Chose every option, supplied explicit rationales, reviewed and merged PRs `#63`, `#68`, `#71`, `#73`, `#74`, `#75` |
+| 2026-12-10 | Repository governance & transparency files (`LICENSE`, `SECURITY.md`, `AI-USAGE.md`, `CHANGELOG.md`, `README.md`) | Drafted governance docs from ADRs and specs | Reviewed against ADRs `0001`, `0002`, `0009`, `0010` and approved PR |

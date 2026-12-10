@@ -1,0 +1,25 @@
+Copyright (c) 2026 Pedro Magno. All rights reserved.
+
+SOURCE-AVAILABLE NOTICE (ALL RIGHTS RESERVED)
+
+This repository and its contents — including source code, tests, documentation,
+specifications, and Architecture Decision Records — are made publicly visible
+solely for reading, study, and software engineering portfolio review.
+
+No license is granted under this notice. Except as expressly permitted by
+applicable mandatory law (such as rights granted by GitHub's Terms of Service
+to view and fork public repositories on GitHub), you may not copy, modify,
+merge, publish, distribute, sublicense, host, sell, or otherwise use this
+software or any portion of it for personal production use or commercial
+purposes without prior written permission from the copyright holder.
+
+THE SOFTWARE AND DOCUMENTATION ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT. IN NO
+EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT, OR OTHERWISE, ARISING FROM,
+OUT OF, OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Licensing terms may be updated in future releases at the sole discretion of the
+copyright holder (see docs/adr/0002-all-rights-reserved-source-available-license.md).
