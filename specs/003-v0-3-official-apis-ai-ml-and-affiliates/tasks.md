@@ -9,8 +9,8 @@ description: "Vertical-slice TDD tasks for uirasu v0.3.0"
 
 ## Phase 0: Architectural Decisions (Owner Approval Required)
 
-- [ ] D005 [DECISION] Choose supervised ML library and safe model serialization format for `NicheClassifier` and comment-signal classification
-- [ ] D006 [DECISION] Choose LLM provider and SDK for asynchronous Phase 2 enrichment and comparative benchmark
+- [x] D005 [DECISION] Choose supervised ML library and safe model serialization format for `NicheClassifier` and comment-signal classification → ADR 0019
+- [x] D006 [DECISION] Choose LLM provider and SDK for asynchronous Phase 2 enrichment and comparative benchmark → ADR 0020
 
 ## Phase 1: Cross-Store EAN/GTIN Identity & Official Retail APIs
 
