@@ -45,6 +45,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     SDK over `stdio`, OpenTelemetry `TelemetryPort` with Langfuse/Phoenix
     exporters, and Discord webhooks first with gated evolution to Discord bot
     and X API v2.
+- **Quality pipeline:** GitHub Actions CI (Ruff, `pytest`, coverage, `pip-audit`),
+  weekly Dependabot, and SonarQube Cloud with a mandatory quality gate (#9, #10).
+- **Pure domain core (`src/uirasu/domain/`, standard library only):**
+  - `Money` (`Decimal` + ISO 4217), `Market`, and locale-aware price parsing (#15).
+  - `CanonicalUrl` stripping tracking and third-party affiliate parameters, with
+    zero-I/O retailer native ID extraction (#16).
+  - Cascading `ProductKey`: retailer native ID first, then a deterministic,
+    order-insensitive title signature that keeps model and capacity tokens
+    apart (`500GB` vs `1TB`, `RTX 4070` vs `RTX 4070 Ti`), with a precedence
+    seam for EAN/GTIN keys and curated aliases (#17,
+    [ADR 0007](docs/adr/0007-cascading-product-key-and-ean-evolution.md)).
 - **Specifications, plans, and vertical-slice tasks (`specs/`):**
   - `specs/001-v0-1-domain-core-and-quality-pipeline/` (`v0.1.0`)
   - `specs/002-v0-2-price-history-anomaly-egress-gateway/` (`v0.2.0`)
