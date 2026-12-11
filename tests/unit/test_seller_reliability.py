@@ -68,9 +68,9 @@ class TestVerified:
 
     def test_only_configured_floors_are_checked(self) -> None:
         rating_only = SellerThresholds(min_rating=Decimal("4.0"))
-        assert level(SellerInfo(rating=Decimal("4.0")), rating_only) is VERIFIED
+        assert level(SellerInfo(rating=Decimal("4.0"), sales=0), rating_only) is VERIFIED
         sales_only = SellerThresholds(min_sales=50)
-        assert level(SellerInfo(sales=50), sales_only) is VERIFIED
+        assert level(SellerInfo(sales=50, rating=Decimal(0)), sales_only) is VERIFIED
 
 
 @pytest.mark.unit
@@ -157,7 +157,17 @@ class TestValidation:
 
     @pytest.mark.parametrize(
         "kwargs",
-        [{"min_rating": 4.5}, {"min_rating": Decimal(6)}, {"min_sales": -1}, {"min_sales": False}],
+        [
+            {"min_rating": 4.5},
+            {"min_rating": Decimal(6)},
+            {"min_rating": Decimal("-0.1")},
+            {"min_rating": Decimal("NaN")},
+            {"min_sales": -1},
+            {"min_sales": False},
+            {"official_store_is_verified": "false"},
+            {"first_party_sellers": "Amazon.com.br"},
+            {"first_party_sellers": frozenset({1})},
+        ],
     )
     def test_invalid_thresholds(self, kwargs: dict[str, object]) -> None:
         with pytest.raises(ValueError, match="must be"):
@@ -184,6 +194,9 @@ class TestFromConfiguration:
         )
         assert level(SellerInfo(name="Amazon.com.br"), amazon) is VERIFIED
         assert level(SellerInfo(rating=Decimal("4.6"), sales=900), amazon) is CAUTION
+        mercado_livre = sellers.thresholds_for("mercado_livre")  # overrides only min_sales
+        assert (mercado_livre.min_rating, mercado_livre.min_sales) == (Decimal("4.5"), 1000)
+        assert sellers.thresholds_for(None) == sellers.thresholds_for("some-store")
         unknown = sellers.thresholds_for("some-store")
         assert (unknown.min_rating, unknown.min_sales, unknown.first_party_sellers) == (
             Decimal("4.5"),
