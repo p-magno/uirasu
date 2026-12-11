@@ -17,7 +17,7 @@ description: "Vertical-slice TDD tasks for uirasu v0.1.0"
 - [x] T001 [US1] Initialize Python package skeleton (`pyproject.toml`, `src/uirasu/__init__.py`, Ruff config, pytest/coverage config) *(blocked by D001)*
 - [ ] T002 [US1] Add GitHub Actions CI workflow (Ruff lint/format, `pytest`, `coverage.py` XML, `pip-audit`) and Dependabot config (`.github/dependabot.yml`) *(depends on T001)*
 - [ ] T003 [US1] Configure SonarQube Cloud (`sonar-project.properties` scoped to `src/uirasu`, CI upload, mandatory quality gate documentation) *(depends on T002)*
-- [ ] T004 [US1] Add repository governance & transparency files (`LICENSE` All Rights Reserved, `SECURITY.md`, `AI-USAGE.md`, `CHANGELOG.md`, `README.md` with truthful badges only)
+- [x] T004 [US1] Add repository governance & transparency files (`LICENSE` All Rights Reserved, `SECURITY.md`, `AI-USAGE.md`, `CHANGELOG.md`, `README.md` with truthful badges only)
 - [ ] T005 [US1] Configure MkDocs Material documentation site (`mkdocs.yml`, `docs/index.md`, GitHub Pages deploy workflow) *(depends on T004)*
 - [ ] T006 [US1] Add `mutmut` mutation testing workflow (weekly + manual, >=70% domain / >=50% rest, report artifact) *(depends on T002)*
 - [ ] T007 [US1] Add monthly DORA metrics collection workflow *(blocked by D002, depends on T002)*

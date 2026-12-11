@@ -1,0 +1,123 @@
+# Uirasu
+
+[![License: All Rights Reserved](https://img.shields.io/badge/License-All%20Rights%20Reserved-374151)](./LICENSE)
+[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB)](./docs/adr/0011-packaging-hatchling-and-uv.md)
+[![Status: v0.1.0 in progress](https://img.shields.io/badge/Status-v0.1.0%20in%20progress-D97706)](./specs/001-v0-1-domain-core-and-quality-pipeline/spec.md)
+
+**Uirasu** (*Uiraçu*, the Tupi-Guarani name of the Brazilian Harpy Eagle, *Harpia harpyja*) is a multi-market deal intelligence, resale radar, and publication engine designed in Python 3.11+.
+
+It ingests **Offers** from permitted **Sources**, normalizes multi-currency pricing and **Canonical URLs**, evaluates **Seller Reliability**, separates **Promotions** from **Possible Price Bugs**, calculates exact **Net Margin** for curated resale tracking, and routes alerts to personal or public **Destinations** with compliance enforced by design.
+
+> **Current status & origin:** An initial collector/forwarder prototype was built in a separate private repository on **2026-12-07 – 2026-12-08**. This public engine repository started on **2026-12-09** and is being built cleanly, **issue by issue**, from its domain glossary, 24 Architecture Decision Records, and milestone specifications.
+>
+> Today, `main` contains the complete domain glossary, ADRs `0001–0024`, specifications/plans/tasks for `v0.1.0–v0.4.0`, and repository governance. The installable Python package, CI quality gates, pure domain core, and offline demo are being implemented next under milestone `v0.1.0`.
+
+---
+
+## Core Design Principles
+
+Every concept below maps directly to [`GLOSSARY.md`](./GLOSSARY.md) and an accepted ADR in [`docs/adr/`](./docs/adr/):
+
+- **Exact multi-currency domain model:** Prices and **Net Margins** use `Money(amount: Decimal, currency: str)` (ISO 4217) and `Market` / `Locale` parsing — never floating-point math ([ADR 0004](./docs/adr/0004-resale-before-affiliates-and-hybrid-radar.md), [ADR 0010](./docs/adr/0010-incremental-release-cuts-and-international-expansion.md)).
+- **Clean identity & deduplication:** **Canonical URL** strips tracking and third-party affiliate parameters; cascading **Product Key** resolves native retailer IDs first and falls back to normalized title signatures, with EAN/GTIN planned for `v0.3.0` ([ADR 0006](./docs/adr/0006-canonical-url-and-affiliator-self-referral-guard.md), [ADR 0007](./docs/adr/0007-cascading-product-key-and-ean-evolution.md)).
+- **Honest uncertainty:** **Seller Reliability** explicitly distinguishes `verified`, `caution`, and `unreported` instead of conflating missing metadata with failed trust checks. **Possible Price Bugs** are flagged with cancellation/receipt warnings and excluded from historical baselines ([ADR 0005](./docs/adr/0005-promotion-vs-price-bug-and-seller-reliability.md)).
+- **Compliance by design:** Permitted sources only — zero HTTP 403, anti-bot, or CAPTCHA circumvention ([ADR 0003](./docs/adr/0003-permitted-sources-and-legitimate-egress-gateway.md)). A structural self-referral guard ensures `personal` **Destinations** always receive clean **Canonical URLs** and never pass through an **Affiliator** ([ADR 0006](./docs/adr/0006-canonical-url-and-affiliator-self-referral-guard.md)).
+- **Low-latency Two-Phase Publication:** Phase 1 publishes deterministic essentials immediately (`Publisher.publish`); Phase 2 updates the message in place (`Publisher.edit`) once slower enrichment completes ([ADR 0008](./docs/adr/0008-niches-two-phase-publication-and-ai-training-track.md)).
+- **Strict public/private separation:** All private channel lists, credentials, sessions, real offer history, and personal resale watchlists live exclusively in a separate private sources repository that integrates with `uirasu` through standard Python `entry_points` ([ADR 0001](./docs/adr/0001-public-private-boundary-and-entry-points.md)).
+
+---
+
+## Architecture Overview
+
+Uirasu uses a hexagonal (ports-and-adapters) architecture with a pure, zero-I/O standard-library dataclass core (`src/uirasu/domain/`, planned in `v0.1.0`) and validated adapters at the edges ([ADR 0013](./docs/adr/0013-dataclass-core-and-pydantic-at-the-edges.md)):
+
+```text
+Permitted Sources (official APIs, ExampleSource, or private entry_points plugins)
+        │
+        ▼
+┌──────────────────────────────────────────────────────────────────────┐
+│                      Pure Domain Core (v0.1.0)                       │
+│                                                                      │
+│  OfferNormalizer ──► CanonicalUrl + ProductKey ──► Deduplicator      │
+│         │                                                            │
+│         ├──► NicheClassifier (TOML rules; ML in v0.3.0)              │
+│         ├──► SellerReliability (verified | caution | unreported)     │
+│         ├──► Promotion vs. PossiblePriceBug                          │
+│         └──► NetMargin Resale Radar (CuratedItem -> ResaleOpportunity)│
+└──────────────────────────────────────────────────────────────────────┘
+        │
+        ▼
+  Routing Rules (Market, Niche, Kind) + Self-Referral Guard (ADR 0006)
+        │
+        ├──► personal Destination    ──► CanonicalUrl ONLY ──► Publisher (publish / edit)
+        └──► third_party Destination ──► Optional Affiliator ─► Publisher (publish / edit)
+```
+
+External domain rules (niches, seller thresholds, sample curated items, routing) are loaded from commented TOML files using Python 3.11+'s built-in `tomllib` ([ADR 0001](./docs/adr/0001-public-private-boundary-and-entry-points.md)).
+
+---
+
+## Release Roadmap
+
+Uirasu is organized into four incremental milestones ([ADR 0010](./docs/adr/0010-incremental-release-cuts-and-international-expansion.md)):
+
+| Milestone | Focus | Status | Specification |
+| --- | --- | --- | --- |
+| **`v0.1.0`** | Quality pipeline, pure domain core (`Money`, `Market`, `CanonicalUrl`, `ProductKey`, `Niche`, `SellerReliability`, `NetMargin` radar, self-referral guard), ports, `entry_points`, and zero-credential offline demo | In progress | [001 spec](./specs/001-v0-1-domain-core-and-quality-pipeline/spec.md) |
+| **`v0.2.0`** | SQLite price history (`PRAGMA user_version` migrations), continuous `Discovered Product` tracking, historical anomaly detection, and legitimate Egress HTTP Gateway (`aiohttp` + `protego`) | Specified & planned | [002 spec](./specs/002-v0-2-price-history-anomaly-egress-gateway/spec.md) |
+| **`v0.3.0`** | Official retail/affiliate APIs, EAN/GTIN identity, optional local embeddings, supervised ML (`scikit-learn` + `skops`), async LLM enrichment + model router/budget guard, read-only MCP assistant, OpenTelemetry telemetry, and gated `Affiliator` | Specified & planned | [003 spec](./specs/003-v0-3-official-apis-ai-ml-and-affiliates/spec.md) |
+| **`v0.4.0`** | International expansion (`PT`, `EU`, `US`), non-Telegram publishers (Discord webhooks first, gated X API v2), and multi-handle `(Market, Niche)` routing | Specified & planned | [004 spec](./specs/004-v0-4-international-expansion-and-routing/spec.md) |
+
+---
+
+## Documentation
+
+| Resource | Purpose |
+| --- | --- |
+| [`GLOSSARY.md`](./GLOSSARY.md) | Canonical Ubiquitous Language shared across docs, specs, and code |
+| [`docs/adr/`](./docs/adr/) | 24 accepted Architecture Decision Records (`0001`–`0024`) with options and owner rationale |
+| [`specs/`](./specs/) | Feature specifications, implementation plans, and vertical-slice TDD tasks for `v0.1.0–v0.4.0` |
+| [`SECURITY.md`](./SECURITY.md) | Private vulnerability reporting policy and security boundaries |
+| [`AI-USAGE.md`](./AI-USAGE.md) | Transparent record of AI-assisted work and owner review |
+| [`CHANGELOG.md`](./CHANGELOG.md) | Release and unreleased history (Keep a Changelog + SemVer) |
+| [`LICENSE`](./LICENSE) | All Rights Reserved (source-available) notice |
+
+### Selected Architecture Decisions
+
+- **Boundaries & governance:** [ADR 0001 (Public/Private Boundary)](./docs/adr/0001-public-private-boundary-and-entry-points.md) · [ADR 0002 (All Rights Reserved)](./docs/adr/0002-all-rights-reserved-source-available-license.md) · [ADR 0009 (English & Uirasu Brand)](./docs/adr/0009-english-ubiquitous-language-and-uirasu-brand.md)
+- **Domain & compliance:** [ADR 0003 (Permitted Sources & Egress Gateway)](./docs/adr/0003-permitted-sources-and-legitimate-egress-gateway.md) · [ADR 0004 (Resale Radar)](./docs/adr/0004-resale-before-affiliates-and-hybrid-radar.md) · [ADR 0005 (Bug vs. Promotion & Seller Trust)](./docs/adr/0005-promotion-vs-price-bug-and-seller-reliability.md) · [ADR 0006 (Self-Referral Guard)](./docs/adr/0006-canonical-url-and-affiliator-self-referral-guard.md) · [ADR 0007 (Product Key)](./docs/adr/0007-cascading-product-key-and-ean-evolution.md) · [ADR 0008 (Niches & Two-Phase Publication)](./docs/adr/0008-niches-two-phase-publication-and-ai-training-track.md)
+- **Engineering toolchain:** [ADR 0011 (`hatchling` + `uv`)](./docs/adr/0011-packaging-hatchling-and-uv.md) · [ADR 0012 (Monthly DORA Metrics)](./docs/adr/0012-monthly-dora-metrics-from-github.md) · [ADR 0013 (Dataclasses Core + Pydantic Edges)](./docs/adr/0013-dataclass-core-and-pydantic-at-the-edges.md)
+
+---
+
+## Quality Pipeline (Rolling Out in `v0.1.0`)
+
+Uirasu enforces an engineering quality pipeline from the first code pull requests (see [`specs/001-v0-1-domain-core-and-quality-pipeline/plan.md`](./specs/001-v0-1-domain-core-and-quality-pipeline/plan.md)):
+
+- **Packaging & tooling:** Python 3.11+, `hatchling`, and `uv` ([ADR 0011](./docs/adr/0011-packaging-hatchling-and-uv.md)).
+- **Automated CI checks:** `Ruff` (lint + format), `pytest`, `coverage.py` XML reports, `pip-audit`, and Dependabot.
+- **Static analysis & advanced verification:** SonarQube Cloud quality gate (scoped to `src/uirasu`), `Hypothesis` property tests, `mutmut` mutation testing (>=70% domain / >=50% non-domain), and curated sabotage tests on high-stakes invariants.
+- **Documentation & delivery metrics:** MkDocs Material site and monthly GitHub DORA metrics ([ADR 0012](./docs/adr/0012-monthly-dora-metrics-from-github.md)).
+
+> **Truthful badges policy:** Badges for CI, coverage, SonarQube Cloud, mutation testing, and documentation builds will only be added to this README once their corresponding workflows are merged and verified on `main`.
+
+---
+
+## Exploring the Repository Today
+
+While the Python package skeleton and offline demo are being implemented in upcoming `v0.1.0` issues:
+
+```bash
+git clone https://github.com/p-magno/uirasu.git
+cd uirasu
+```
+
+Start with [`GLOSSARY.md`](./GLOSSARY.md), review the decisions in [`docs/adr/`](./docs/adr/), and follow the implementation roadmap in [`specs/001-v0-1-domain-core-and-quality-pipeline/tasks.md`](./specs/001-v0-1-domain-core-and-quality-pipeline/tasks.md). Once `v0.1.0` lands, this section will document running the zero-credential offline demo (`ExampleSource` + `TerminalPublisher` with sample TOML configs).
+
+---
+
+## License
+
+Copyright (c) 2026 Pedro Magno. **All Rights Reserved** (source-available).
+
+This repository is publicly viewable for reading, study, and portfolio review, with no open-source license granted for copying, modification, redistribution, or production/commercial use. Because all rights are reserved, third-party pull requests cannot be merged without an explicit contributor agreement or future relicensing. See [`LICENSE`](./LICENSE) and [ADR 0002](./docs/adr/0002-all-rights-reserved-source-available-license.md) for full details.
