@@ -132,16 +132,31 @@ def _write_meta(root: Path, source: str, results: dict[str, int | None]) -> None
 
 
 @pytest.mark.unit
-def test_main_writes_the_report_and_fails_below_the_floor(tmp_path: Path) -> None:
+def test_main_writes_the_report_and_fails_below_the_floor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
     _write_meta(tmp_path / "mutants", DOMAIN, {"m1": 1, "m2": 0})
-    report = tmp_path / "report.md"
-    assert gate.main(["--mutants", str(tmp_path / "mutants"), "--report", str(report)]) == 1
-    assert "- `m2` (survived)" in report.read_text(encoding="utf-8")
+    assert gate.main([]) == 1
+    assert "- `m2` (survived)" in (tmp_path / "mutation-report.md").read_text(encoding="utf-8")
 
 
 @pytest.mark.unit
-def test_main_passes_at_the_floor_and_needs_results(tmp_path: Path) -> None:
+def test_main_passes_at_the_floor(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
     _write_meta(tmp_path / "mutants", DOMAIN, {f"m{i}": 1 if i < 7 else 0 for i in range(10)})
-    report = tmp_path / "report.md"
-    assert gate.main(["--mutants", str(tmp_path / "mutants"), "--report", str(report)]) == 0
-    assert gate.main(["--mutants", str(tmp_path / "empty"), "--report", str(report)]) == 2
+    assert gate.main([]) == 0
+    assert "**Gate:** passed" in (tmp_path / "mutation-report.md").read_text(encoding="utf-8")
+
+
+@pytest.mark.unit
+def test_main_needs_mutmut_results(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    assert gate.main([]) == 2
+    assert not (tmp_path / "mutation-report.md").exists()
+
+
+@pytest.mark.unit
+def test_main_takes_no_path_arguments() -> None:
+    with pytest.raises(SystemExit):
+        gate.main(["--report", "elsewhere.md"])

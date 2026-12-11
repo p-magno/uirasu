@@ -48,8 +48,7 @@ jobs:
       - name: Enforce mutation score floors
         if: always() && steps.mutmut.outcome != 'skipped'
         run: >-
-          uv run --locked --no-build --no-sync python scripts/mutation_gate.py
-          --with-diffs --report mutation-report.md
+          uv run --locked --no-build --no-sync python scripts/mutation_gate.py --with-diffs
 
       - name: Publish report in the job summary
         if: always() && steps.mutmut.outcome != 'skipped'

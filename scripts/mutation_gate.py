@@ -11,8 +11,10 @@ with its status). Skipped mutants are left out. The gate also fails when any mut
 or the run was interrupted (a partial run must never pass) and when the domain core has no
 mutants at all. Undetected mutants must become tests or documented notes.
 
-Usage: ``python scripts/mutation_gate.py [--mutants mutants] [--report mutation-report.md]
-[--with-diffs]``
+Usage, from the repository root after ``mutmut run``:
+``python scripts/mutation_gate.py [--with-diffs]``. It reads ``mutants/`` and writes
+``mutation-report.md`` in the current directory; both paths are fixed on purpose, so the script
+never writes to a path taken from its arguments.
 """
 
 from __future__ import annotations
@@ -26,6 +28,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 DOMAIN_PREFIX = "src/uirasu/domain/"
+MUTANTS_DIR = Path("mutants")
+REPORT_FILE = Path("mutation-report.md")
 FLOORS: Mapping[str, float] = {"domain": 0.70, "rest": 0.50}
 
 _DETECTED = {1, 3, 36, 37, -24, 24, 152, 255, -11, -9}
@@ -132,20 +136,18 @@ def _diff(mutant: str) -> str:  # pragma: no cover - needs a real mutmut run
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--mutants", type=Path, default=Path("mutants"))
-    parser.add_argument("--report", type=Path, default=Path("mutation-report.md"))
     parser.add_argument("--with-diffs", action="store_true", help="add `mutmut show` per survivor")
     args = parser.parse_args(argv)
-    results = read_results(args.mutants)
+    results = read_results(MUTANTS_DIR)
     if not results:
-        print(f"No mutmut results found under {args.mutants}/.", file=sys.stderr)
+        print(f"No mutmut results found under {MUTANTS_DIR}/.", file=sys.stderr)
         return 2
     tallies = tally(results)
     diffs = None
     if args.with_diffs:
         diffs = {m: _diff(m) for t in tallies.values() for m, _ in t.survivors}
     text = report(tallies, diffs)
-    args.report.write_text(text, encoding="utf-8")
+    REPORT_FILE.write_text(text, encoding="utf-8")
     print(text)
     reasons = failures(tallies)
     for reason in reasons:
