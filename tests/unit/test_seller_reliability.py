@@ -63,7 +63,9 @@ class TestVerified:
     )
     def test_metrics_at_or_above_every_floor(self, rating: Decimal, sales: int) -> None:
         result = evaluate_seller(SellerInfo(name="Loja X", rating=rating, sales=sales), FLOORS)
-        assert result == SellerReliability(VERIFIED, "seller metrics meet the floors")
+        assert result == SellerReliability(
+            VERIFIED, "the reported seller metrics meet their floors (rating, sales)"
+        )
         assert result.allows_automatic_resale_alert
 
     def test_only_configured_floors_are_checked(self) -> None:
@@ -90,12 +92,9 @@ class TestCaution:
         result = evaluate_seller(SellerInfo(rating=Decimal("3"), sales=10), FLOORS)
         assert result.reason == "rating 3 below floor 4.5; 10 sales below floor 100"
 
-    def test_missing_metric_for_a_configured_floor(self) -> None:
-        assert evaluate_seller(SellerInfo(rating=Decimal("4.9")), FLOORS) == SellerReliability(
-            CAUTION, "sales not reported (floor 100)"
-        )
-        assert evaluate_seller(SellerInfo(sales=1000), FLOORS) == SellerReliability(
-            CAUTION, "rating not reported (floor 4.5)"
+    def test_a_reported_metric_below_its_floor_with_the_other_missing(self) -> None:
+        assert evaluate_seller(SellerInfo(rating=Decimal("4.2")), FLOORS) == SellerReliability(
+            CAUTION, "rating 4.2 below floor 4.5"
         )
 
     def test_official_store_false_is_not_a_reason_by_itself(self) -> None:
@@ -126,6 +125,12 @@ class TestUnreported:
         result = evaluate_seller(seller, FLOORS)
         assert result.level is UNREPORTED
         assert "no seller metrics" in result.reason
+
+    def test_reported_metrics_without_a_configured_floor(self) -> None:
+        rating_floor_only = SellerThresholds(min_rating=Decimal("4.5"))
+        result = evaluate_seller(SellerInfo(sales=500), rating_floor_only)
+        assert result.level is UNREPORTED
+        assert "have no configured floor" in result.reason
 
     def test_metrics_but_no_floors_configured(self) -> None:
         result = evaluate_seller(SellerInfo(rating=Decimal("4.9"), sales=500), SellerThresholds())
@@ -222,3 +227,30 @@ class TestBoundaries:
         floors = SellerThresholds(first_party_sellers=frozenset({"Loja   Oficial"}))
         assert level(SellerInfo(name="loja oficial"), floors) is VERIFIED
         assert level(SellerInfo(name="Loja\tOficial"), floors) is VERIFIED
+
+
+@pytest.mark.unit
+class TestOwnerDecisionsAdr0026:
+    """a1, b1, c3 chosen by the owner on 2026-12-11."""
+
+    def test_a1_official_store_badge_wins_over_bad_metrics(self) -> None:
+        seller = SellerInfo(
+            name="Brand Official", official_store=True, rating=Decimal("1.5"), sales=0
+        )
+        assert evaluate_seller(seller, FLOORS) == SellerReliability(VERIFIED, "official store")
+
+    def test_b1_first_party_seller_wins_over_bad_metrics(self) -> None:
+        seller = SellerInfo(name="Amazon.com.br", rating=Decimal("1.0"), sales=0)
+        assert level(seller) is VERIFIED
+
+    @pytest.mark.parametrize(
+        ("seller", "checked"),
+        [
+            (SellerInfo(name="Good Store", rating=Decimal("4.9")), "rating"),
+            (SellerInfo(name="Good Store", sales=1000), "sales"),
+        ],
+    )
+    def test_c3_a_missing_metric_is_skipped(self, seller: SellerInfo, checked: str) -> None:
+        assert evaluate_seller(seller, FLOORS) == SellerReliability(
+            VERIFIED, f"the reported seller metrics meet their floors ({checked})"
+        )

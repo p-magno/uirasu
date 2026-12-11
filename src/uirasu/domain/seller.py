@@ -1,12 +1,13 @@
 """Three-level Seller Reliability: ``verified``, ``caution``, or ``unreported`` (ADR 0005).
 
-- ``verified``: the retailer itself sells the item (a first-party seller), an official store when
-  the retailer's floors accept official stores, or structured seller metrics that reach every
-  configured floor.
-- ``caution``: structured metrics are present but fall below a floor, or a floor cannot be checked
-  because its metric is missing. The reason says which; automatic resale alerts are suppressed.
-- ``unreported``: the Source gave no usable seller data (common in Telegram posts). The Offer is
-  kept, with a neutral reminder to check the seller before buying.
+- ``verified``: the retailer itself sells the item (a first-party seller, even with bad metrics),
+  an official store when the retailer's floors accept official stores (the badge wins over the
+  metrics), or the metrics the Source reported reach their floors (ADR 0026).
+- ``caution``: a reported metric falls below its floor. The reason says which; automatic resale
+  alerts are suppressed. A missing metric is skipped, never a reason for caution (ADR 0026).
+- ``unreported``: the Source gave no usable seller data (common in Telegram posts), or none of the
+  reported metrics has a configured floor. The Offer is kept, with a neutral reminder to check the
+  seller before buying.
 
 Pure and zero-I/O; standard library only (ADR 0013). The per-retailer floors come from
 ``sellers.toml`` through the configuration adapter.
@@ -152,17 +153,26 @@ def evaluate_seller(seller: SellerInfo | None, thresholds: SellerThresholds) -> 
             ReliabilityLevel.UNREPORTED,
             f"no seller floors are configured for this retailer; {_CHECK_SELLER}",
         )
+    # ADR 0026 (owner's choice c3): only the metrics the Source reported are checked; a floor
+    # whose metric is missing is skipped instead of making the seller a caution.
+    checks = []
+    if thresholds.min_rating is not None and seller.rating is not None:
+        checks.append(("rating", seller.rating >= thresholds.min_rating))
+    if thresholds.min_sales is not None and seller.sales is not None:
+        checks.append(("sales", seller.sales >= thresholds.min_sales))
+    if not checks:
+        return SellerReliability(
+            ReliabilityLevel.UNREPORTED,
+            f"the reported seller metrics have no configured floor; {_CHECK_SELLER}",
+        )
     problems = []
-    if thresholds.min_rating is not None:
-        if seller.rating is None:
-            problems.append(f"rating not reported (floor {thresholds.min_rating})")
-        elif seller.rating < thresholds.min_rating:
-            problems.append(f"rating {seller.rating} below floor {thresholds.min_rating}")
-    if thresholds.min_sales is not None:
-        if seller.sales is None:
-            problems.append(f"sales not reported (floor {thresholds.min_sales})")
-        elif seller.sales < thresholds.min_sales:
-            problems.append(f"{seller.sales} sales below floor {thresholds.min_sales}")
+    if any(name == "rating" and not ok for name, ok in checks):
+        problems.append(f"rating {seller.rating} below floor {thresholds.min_rating}")
+    if any(name == "sales" and not ok for name, ok in checks):
+        problems.append(f"{seller.sales} sales below floor {thresholds.min_sales}")
     if problems:
         return SellerReliability(ReliabilityLevel.CAUTION, "; ".join(problems))
-    return SellerReliability(ReliabilityLevel.VERIFIED, "seller metrics meet the floors")
+    checked = ", ".join(name for name, _ in checks)
+    return SellerReliability(
+        ReliabilityLevel.VERIFIED, f"the reported seller metrics meet their floors ({checked})"
+    )
