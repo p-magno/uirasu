@@ -6,8 +6,10 @@ Markdown report listing every surviving mutant, and exits non-zero when a score 
 (>= 70% domain, >= 50% everything else).
 
 Score = detected / (detected + undetected), where detected = killed, timeout, caught by type check,
-or crashed, and undetected = survived, no tests, or suspicious. Skipped and unchecked mutants are
-left out. Survivors must become tests or documented notes.
+or crashed, and undetected = survived, no tests, or suspicious (every undetected mutant is listed
+with its status). Skipped mutants are left out. The gate also fails when any mutant was not checked
+or the run was interrupted (a partial run must never pass) and when the domain core has no
+mutants at all. Undetected mutants must become tests or documented notes.
 
 Usage: ``python scripts/mutation_gate.py [--mutants mutants] [--report mutation-report.md]
 [--with-diffs]``
@@ -27,8 +29,9 @@ DOMAIN_PREFIX = "src/uirasu/domain/"
 FLOORS: Mapping[str, float] = {"domain": 0.70, "rest": 0.50}
 
 _DETECTED = {1, 3, 36, 37, -24, 24, 152, 255, -11, -9}
-_UNDETECTED = {0, 5, 33}
-_IGNORED = {None, 2, 34}
+_UNDETECTED_STATUS = {0: "survived", 5: "no tests", 33: "no tests"}
+_INCOMPLETE = {None, 2}  # not checked, interrupted by the user
+_SKIPPED = 34
 
 
 @dataclass
@@ -37,7 +40,8 @@ class Tally:
 
     detected: int = 0
     undetected: int = 0
-    survivors: list[str] = field(default_factory=list)
+    incomplete: int = 0
+    survivors: list[tuple[str, str]] = field(default_factory=list)  # (mutant, status)
 
     @property
     def total(self) -> int:
@@ -58,24 +62,29 @@ def tally(results: Iterable[tuple[str, str, int | None]]) -> dict[str, Tally]:
     tallies = {"domain": Tally(), "rest": Tally()}
     for source_file, mutant, exit_code in results:
         bucket = tallies[group_of(source_file)]
-        if exit_code in _IGNORED:
+        if exit_code == _SKIPPED:
             continue
-        if exit_code in _UNDETECTED or exit_code not in _DETECTED:
-            bucket.undetected += 1
-            if exit_code == 0:
-                bucket.survivors.append(mutant)
-        else:
+        if exit_code in _INCOMPLETE:
+            bucket.incomplete += 1
+        elif exit_code in _DETECTED:
             bucket.detected += 1
+        else:
+            bucket.undetected += 1
+            bucket.survivors.append((mutant, _UNDETECTED_STATUS.get(exit_code, "suspicious")))
     return tallies
 
 
 def failures(tallies: Mapping[str, Tally], floors: Mapping[str, float] = FLOORS) -> list[str]:
     """Human-readable reasons why the gate fails (empty list = pass)."""
     reasons = []
+    if tallies["domain"].total == 0:
+        reasons.append("domain: no mutants were scored")
     for group, floor in floors.items():
-        score = tallies[group].score
-        if score is not None and score < floor:
-            reasons.append(f"{group}: {score:.1%} < {floor:.0%}")
+        t = tallies[group]
+        if t.incomplete:
+            reasons.append(f"{group}: {t.incomplete} mutants not checked (partial run)")
+        if t.score is not None and t.score < floor:
+            reasons.append(f"{group}: {t.score:.1%} < {floor:.0%}")
     return reasons
 
 
@@ -98,12 +107,14 @@ def report(tallies: Mapping[str, Tally], diffs: Mapping[str, str] | None = None)
         t = tallies[group]
         score = "n/a" if t.score is None else f"{t.score:.1%}"
         lines.append(f"| `{group}` | {t.detected} | {t.total} | {score} | {floor:.0%} |")
-    survivors = [m for t in tallies.values() for m in t.survivors]
-    lines += ["", f"### Surviving mutants ({len(survivors)})", ""]
+    reasons = failures(tallies)
+    lines += ["", "**Gate:** " + ("passed" if not reasons else "failed: " + "; ".join(reasons))]
+    survivors = [s for t in tallies.values() for s in t.survivors]
+    lines += ["", f"### Undetected mutants ({len(survivors)})", ""]
     if not survivors:
         lines.append("None.")
-    for mutant in survivors:
-        lines.append(f"- `{mutant}`")
+    for mutant, status in survivors:
+        lines.append(f"- `{mutant}` ({status})")
         if diffs and diffs.get(mutant):
             lines += ["", "```diff", diffs[mutant].rstrip(), "```", ""]
     return "\n".join(lines) + "\n"
@@ -119,7 +130,7 @@ def _diff(mutant: str) -> str:  # pragma: no cover - needs a real mutmut run
     return shown.stdout
 
 
-def main(argv: list[str] | None = None) -> int:  # pragma: no cover - thin CLI wrapper
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--mutants", type=Path, default=Path("mutants"))
     parser.add_argument("--report", type=Path, default=Path("mutation-report.md"))
@@ -132,7 +143,7 @@ def main(argv: list[str] | None = None) -> int:  # pragma: no cover - thin CLI w
     tallies = tally(results)
     diffs = None
     if args.with_diffs:
-        diffs = {m: _diff(m) for t in tallies.values() for m in t.survivors}
+        diffs = {m: _diff(m) for t in tallies.values() for m, _ in t.survivors}
     text = report(tallies, diffs)
     args.report.write_text(text, encoding="utf-8")
     print(text)

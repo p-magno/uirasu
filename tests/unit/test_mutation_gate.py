@@ -34,39 +34,44 @@ def test_domain_and_rest_are_scored_separately() -> None:
     tallies = gate.tally(results)
     assert (tallies["domain"].detected, tallies["domain"].total) == (2, 3)
     assert (tallies["rest"].detected, tallies["rest"].total) == (1, 2)
-    assert tallies["domain"].survivors == ["m3"]
-    assert tallies["rest"].survivors == ["r2"]
+    assert tallies["domain"].survivors == [("m3", "survived")]
+    assert tallies["rest"].survivors == [("r2", "survived")]
 
 
 @pytest.mark.unit
 @pytest.mark.parametrize(
-    ("exit_code", "detected", "undetected"),
+    ("exit_code", "detected", "undetected", "incomplete", "status"),
     [
-        (1, 1, 0),  # killed
-        (3, 1, 0),  # pytest internal error counts as a kill
-        (36, 1, 0),  # timeout
-        (37, 1, 0),  # caught by type check
-        (-11, 1, 0),  # segfault
-        (0, 0, 1),  # survived
-        (5, 0, 1),  # no tests
-        (33, 0, 1),  # no tests
-        (99, 0, 1),  # unknown code: suspicious, never counted as a kill
-        (None, 0, 0),  # not checked
-        (34, 0, 0),  # skipped
-        (2, 0, 0),  # interrupted
+        (1, 1, 0, 0, None),  # killed
+        (3, 1, 0, 0, None),  # pytest internal error counts as a kill
+        (36, 1, 0, 0, None),  # timeout
+        (37, 1, 0, 0, None),  # caught by type check
+        (-11, 1, 0, 0, None),  # segfault
+        (0, 0, 1, 0, "survived"),
+        (5, 0, 1, 0, "no tests"),
+        (33, 0, 1, 0, "no tests"),
+        (35, 0, 1, 0, "suspicious"),
+        (99, 0, 1, 0, "suspicious"),  # unknown code is never counted as a kill
+        (None, 0, 0, 1, None),  # not checked
+        (2, 0, 0, 1, None),  # interrupted
+        (34, 0, 0, 0, None),  # skipped
     ],
 )
-def test_exit_codes_map_to_detected_or_undetected(
-    exit_code: int | None, detected: int, undetected: int
+def test_exit_codes_map_to_detected_undetected_or_incomplete(
+    exit_code: int | None, detected: int, undetected: int, incomplete: int, status: str | None
 ) -> None:
     t = gate.tally([(DOMAIN, "m", exit_code)])["domain"]
-    assert (t.detected, t.undetected) == (detected, undetected)
+    assert (t.detected, t.undetected, t.incomplete) == (detected, undetected, incomplete)
+    assert t.survivors == ([("m", status)] if status else [])
 
 
 @pytest.mark.unit
 def test_floors_are_70_percent_domain_and_50_percent_rest() -> None:
-    passing = gate.tally([(DOMAIN, f"d{i}", 1 if i < 7 else 0) for i in range(10)])
-    assert gate.failures(passing) == []
+    at_the_floors = gate.tally(
+        [(DOMAIN, f"d{i}", 1 if i < 7 else 0) for i in range(10)]
+        + [(REST, f"r{i}", 1 if i < 5 else 0) for i in range(10)]
+    )
+    assert gate.failures(at_the_floors) == []
     failing = gate.tally(
         [(DOMAIN, f"d{i}", 1 if i < 6 else 0) for i in range(10)]
         + [(REST, f"r{i}", 1 if i < 4 else 0) for i in range(10)]
@@ -75,10 +80,24 @@ def test_floors_are_70_percent_domain_and_50_percent_rest() -> None:
 
 
 @pytest.mark.unit
-def test_empty_group_does_not_fail_the_gate() -> None:
+def test_empty_rest_group_does_not_fail_the_gate() -> None:
     tallies = gate.tally([(DOMAIN, "m1", 1)])
     assert tallies["rest"].score is None
     assert gate.failures(tallies) == []
+
+
+@pytest.mark.unit
+def test_empty_domain_group_fails_the_gate() -> None:
+    assert gate.failures(gate.tally([(REST, "r1", 1)])) == ["domain: no mutants were scored"]
+
+
+@pytest.mark.unit
+def test_partial_run_fails_even_with_a_perfect_score() -> None:
+    tallies = gate.tally([(DOMAIN, "m1", 1), (DOMAIN, "m2", None), (REST, "r1", 2)])
+    assert gate.failures(tallies) == [
+        "domain: 1 mutants not checked (partial run)",
+        "rest: 1 mutants not checked (partial run)",
+    ]
 
 
 @pytest.mark.unit
@@ -91,12 +110,38 @@ def test_read_results_walks_mutmut_meta_files(tmp_path: Path) -> None:
 
 @pytest.mark.unit
 def test_report_lists_scores_and_every_survivor_with_its_diff() -> None:
-    tallies = gate.tally([(DOMAIN, "m1", 1), (DOMAIN, "m2", 0), (REST, "r1", 0)])
+    tallies = gate.tally([(DOMAIN, "m1", 1), (DOMAIN, "m2", 0), (REST, "r1", 5)])
     text = gate.report(tallies, {"m2": "- a\n+ b\n"})
     assert "| `domain` | 1 | 2 | 50.0% | 70% |" in text
     assert "| `rest` | 0 | 1 | 0.0% | 50% |" in text
-    assert "### Surviving mutants (2)" in text
+    assert "**Gate:** failed: domain: 50.0% < 70%; rest: 0.0% < 50%" in text
+    assert "### Undetected mutants (2)" in text
+    assert "- `m2` (survived)" in text
     assert "```diff\n- a\n+ b\n```" in text
-    assert "- `r1`" in text
-    assert "None." in gate.report(gate.tally([(DOMAIN, "m1", 1)]))
-    assert "| n/a |" in gate.report(gate.tally([(DOMAIN, "m1", 1)]))
+    assert "- `r1` (no tests)" in text
+    clean = gate.report(gate.tally([(DOMAIN, "m1", 1)]))
+    assert "None." in clean
+    assert "| n/a |" in clean
+    assert "**Gate:** passed" in clean
+
+
+def _write_meta(root: Path, source: str, results: dict[str, int | None]) -> None:
+    meta = root / f"{source}.meta"
+    meta.parent.mkdir(parents=True, exist_ok=True)
+    meta.write_text(json.dumps({"exit_code_by_key": results}), encoding="utf-8")
+
+
+@pytest.mark.unit
+def test_main_writes_the_report_and_fails_below_the_floor(tmp_path: Path) -> None:
+    _write_meta(tmp_path / "mutants", DOMAIN, {"m1": 1, "m2": 0})
+    report = tmp_path / "report.md"
+    assert gate.main(["--mutants", str(tmp_path / "mutants"), "--report", str(report)]) == 1
+    assert "- `m2` (survived)" in report.read_text(encoding="utf-8")
+
+
+@pytest.mark.unit
+def test_main_passes_at_the_floor_and_needs_results(tmp_path: Path) -> None:
+    _write_meta(tmp_path / "mutants", DOMAIN, {f"m{i}": 1 if i < 7 else 0 for i in range(10)})
+    report = tmp_path / "report.md"
+    assert gate.main(["--mutants", str(tmp_path / "mutants"), "--report", str(report)]) == 0
+    assert gate.main(["--mutants", str(tmp_path / "empty"), "--report", str(report)]) == 2
