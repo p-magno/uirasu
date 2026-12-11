@@ -39,7 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     guard, cascading `Product Key`, configurable `Niches` and Two-Phase
     Publication, English Ubiquitous Language and Uirasu brand, and the
     `v0.1.0–v0.4.0` incremental roadmap.
-  - Technical & milestone decisions (`0011–0024`): `hatchling` + `uv`
+  - Technical & milestone decisions (`0011–0025`): `hatchling` + `uv`
     packaging, monthly GitHub DORA metrics script, dataclass core + Pydantic at
     the edges, numbered SQLite migrations via `PRAGMA user_version`, `aiohttp` +
     `protego` egress gateway, benchmark-selected optional local embeddings,
@@ -47,8 +47,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     optional `scikit-learn` + `skops` supervised ML, provider-agnostic async LLM
     enricher, pure-Python model router/cache/budget guard, official Python `mcp`
     SDK over `stdio`, OpenTelemetry `TelemetryPort` with Langfuse/Phoenix
-    exporters, and Discord webhooks first with gated evolution to Discord bot
-    and X API v2.
+    exporters, Discord webhooks first with gated evolution to Discord bot
+    and X API v2, and one TOML file per configuration subject.
 - **Quality pipeline:** GitHub Actions CI (Ruff, `pytest`, coverage, `pip-audit`),
   weekly Dependabot, and SonarQube Cloud with a mandatory quality gate (#9, #10).
 - **Pure domain core (`src/uirasu/domain/`, standard library only):**
