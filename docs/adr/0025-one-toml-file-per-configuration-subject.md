@@ -30,4 +30,4 @@ ADR 0001 stores the engine's rules in TOML read by the standard-library `tomllib
 
 ## Amendments
 
-- **2026-12-11 (#22):** a sixth subject, `classification.toml`, holds the Possible Price Bug triggers of ADR 0005 (extreme-discount percentage and pricing-error signals). It follows decision 1 (one file per subject) and, like the other files, is required.
+- **2026-12-11 (#22):** a sixth subject, `classification.toml`, holds the Possible Price Bug triggers of ADR 0005 (extreme-discount percentage and pricing-error signals), and like the other files it is required. The owner chose this (f1) over an optional `classification.toml` with default values (f2) and a `[price_bug]` section inside `curated.toml` (f3), without stating a reason; inferred by the assistant, to be corrected by the owner: it keeps decision 1 (one file per subject) and the fail-fast rule, so a misnamed file never lets the engine run silently on defaults, and the v0.2.0 reference (price history) has nothing to do with Curated Items.
