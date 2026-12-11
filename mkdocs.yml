@@ -1,0 +1,101 @@
+site_name: Uirasu
+site_description: Pure, modular deal-monitoring, curated resale-margin radar, and routing engine.
+site_url: https://p-magno.github.io/uirasu/
+repo_name: p-magno/uirasu
+repo_url: https://github.com/p-magno/uirasu
+copyright: Copyright &copy; 2026 Pedro Magno &mdash; All Rights Reserved (source-available)
+
+strict: true
+docs_dir: docs
+exclude_docs: |
+  _hooks.py
+  __pycache__/
+
+hooks:
+  - docs/_hooks.py
+
+watch:
+  - GLOSSARY.md
+  - SECURITY.md
+  - CHANGELOG.md
+  - AI-USAGE.md
+
+theme:
+  name: material
+  language: en
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: slate
+      accent: amber
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: slate
+      accent: amber
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.indexes
+    - navigation.top
+    - navigation.footer
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+
+plugins:
+  - search
+
+markdown_extensions:
+  - admonition
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.snippets
+
+nav:
+  - Home: index.md
+  - Architecture & Roadmap: architecture.md
+  - Glossary: glossary.md
+  - Architecture Decisions:
+      - adr/index.md
+      - Core Domain & Boundaries:
+          - "0001 — Public-Private Boundary & Entry Points": adr/0001-public-private-boundary-and-entry-points.md
+          - "0002 — All Rights Reserved License": adr/0002-all-rights-reserved-source-available-license.md
+          - "0003 — Permitted Sources & Egress Gateway": adr/0003-permitted-sources-and-legitimate-egress-gateway.md
+          - "0004 — Resale Radar Before Affiliates": adr/0004-resale-before-affiliates-and-hybrid-radar.md
+          - "0005 — Promotion vs. Price Bug & Seller Trust": adr/0005-promotion-vs-price-bug-and-seller-reliability.md
+          - "0006 — Canonical URL & Self-Referral Guard": adr/0006-canonical-url-and-affiliator-self-referral-guard.md
+          - "0007 — Cascading Product Key & EAN": adr/0007-cascading-product-key-and-ean-evolution.md
+          - "0008 — Niches, Two-Phase Publication & AI Track": adr/0008-niches-two-phase-publication-and-ai-training-track.md
+          - "0009 — English Language & Uirasu Brand": adr/0009-english-ubiquitous-language-and-uirasu-brand.md
+          - "0010 — Release Roadmap (v0.1–v0.4)": adr/0010-incremental-release-cuts-and-international-expansion.md
+      - Toolchain, Storage & AI/ML:
+          - "0011 — Packaging (Hatchling & uv)": adr/0011-packaging-hatchling-and-uv.md
+          - "0012 — Monthly DORA Metrics": adr/0012-monthly-dora-metrics-from-github.md
+          - "0013 — Dataclass Core & Pydantic Edges": adr/0013-dataclass-core-and-pydantic-at-the-edges.md
+          - "0014 — SQLite Migrations (user_version)": adr/0014-sqlite-migrations-with-user-version.md
+          - "0015 — Egress Gateway (aiohttp & protego)": adr/0015-aiohttp-and-protego-for-the-egress-gateway.md
+          - "0016 — Local Embeddings Extra": adr/0016-local-embeddings-as-optional-extra-chosen-by-benchmark.md
+          - "0017 — Agentic Purchasing (Three Levels)": adr/0017-agentic-purchasing-in-three-levels-through-official-channels.md
+          - "0018 — AliExpress Purchasing Channel": adr/0018-aliexpress-dropshipping-api-as-first-purchasing-channel.md
+          - "0019 — Supervised ML (scikit-learn & skops)": adr/0019-scikit-learn-and-skops-for-supervised-ml.md
+          - "0020 — Provider-Agnostic Async Enricher": adr/0020-provider-agnostic-async-enricher-via-egress-gateway.md
+          - "0021 — Model Router, Cache & Budget Guard": adr/0021-pure-python-model-router-cache-and-budget-guard.md
+          - "0022 — Official MCP SDK over stdio": adr/0022-official-mcp-sdk-over-stdio-for-read-only-assistant.md
+          - "0023 — OpenTelemetry TelemetryPort": adr/0023-opentelemetry-telemetry-port-with-langfuse-and-phoenix-exporters.md
+          - "0024 — Discord Webhooks & X Cost Gate": adr/0024-discord-webhooks-first-with-future-bot-and-x-cost-gate.md
+  - Project:
+      - Security Policy: security.md
+      - Changelog: changelog.md
+      - AI Usage: ai-usage.md
