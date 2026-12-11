@@ -37,6 +37,7 @@ from pydantic import (
 
 from uirasu.domain.classification import PriceBugRules
 from uirasu.domain.money import InvalidMarketError, Market
+from uirasu.domain.niche import Niche, RuleNicheClassifier
 from uirasu.domain.product_key import ProductKey, ProductKeyKind
 from uirasu.domain.seller import SellerThresholds
 
@@ -349,6 +350,22 @@ class UirasuConfig(_Model):
     def price_bug_rules(self) -> PriceBugRules:
         """The domain rules for Promotion vs. Possible Price Bug (#22)."""
         return self.price_bug.to_rules()
+
+    def niche_classifier(self) -> RuleNicheClassifier:
+        """The Stage 1 rule classifier built from ``niches.toml`` (#20)."""
+        return RuleNicheClassifier(
+            [
+                Niche(
+                    id=n.id,
+                    name=n.name,
+                    keywords=n.keywords,
+                    brands=n.brands,
+                    exclusions=n.exclusions,
+                    priority=n.priority,
+                )
+                for n in self.niches
+            ]
+        )
 
     def republishes_to_third_party(self, source_id: str) -> bool:
         """Whether a Source opted in to ``third_party`` publication (unknown sources never do)."""
