@@ -292,12 +292,36 @@ class TestDeduplicator:
         assert dedup.is_duplicate(offer_at(30)) is False  # the t=0 key was forgotten
         assert dedup.is_duplicate(offer_at(55, url=other)) is True  # the t=50 key was kept
 
-    def test_memory_stays_bounded_without_calling_prune(self) -> None:
-        dedup = Deduplicator(timedelta(hours=1))
-        for minute in range(0, 24 * 60, 5):
-            url = f"https://www.amazon.com.br/dp/B{minute:09d}"
+    def test_memory_is_bounded_by_max_entries_dropping_the_oldest(self) -> None:
+        dedup = Deduplicator(timedelta(hours=1), max_entries=3)
+        urls = [f"https://www.amazon.com.br/dp/B{n:09d}" for n in range(5)]
+        for minute, url in zip((40, 0, 30, 10, 20), urls, strict=True):  # out of order
             assert dedup.admit(offer_at(minute, url=url)) is True
-        assert len(dedup) <= 13  # one window of 5-minute admissions (plus the boundary)
+        assert len(dedup) == 3
+        kept = [
+            not dedup.is_duplicate(offer_at(m + 1, url=u))
+            for m, u in zip((40, 0, 30, 10, 20), urls, strict=True)
+        ]
+        assert kept == [False, True, False, True, False]  # the t=0 and t=10 admissions were dropped
+
+    def test_a_future_dated_offer_does_not_expire_other_keys(self) -> None:
+        """Review case: one source with a clock 2 h ahead must not reopen other products."""
+        dedup = Deduplicator(timedelta(hours=1))
+        assert dedup.admit(offer_at(0)) is True
+        assert dedup.admit(offer_at(125, url="https://www.amazon.com.br/dp/B000000001")) is True
+        assert dedup.admit(offer_at(10)) is False
+
+    def test_heap_does_not_grow_with_readmissions(self) -> None:
+        dedup = Deduplicator(timedelta(hours=1))
+        for hour in range(200):
+            assert dedup.admit(offer_at(hour * 60)) is True
+        assert len(dedup) == 1
+        assert len(dedup._heap) <= 2 * len(dedup) + 17
+
+    @pytest.mark.parametrize("max_entries", [0, -1, True, 1.5])
+    def test_max_entries_must_be_a_positive_int(self, max_entries: object) -> None:
+        with pytest.raises(ValueError, match="max_entries must be a positive int"):
+            Deduplicator(timedelta(hours=1), max_entries=max_entries)  # type: ignore[arg-type]
 
     def test_prune_needs_an_aware_datetime(self) -> None:
         with pytest.raises(ValueError, match="now must be a timezone-aware datetime"):
@@ -314,3 +338,15 @@ class TestDeduplicator:
             dedup.admit("offer")  # type: ignore[arg-type]
         with pytest.raises(TypeError):
             dedup.is_duplicate("offer")  # type: ignore[arg-type]
+
+
+@pytest.mark.unit
+def test_eviction_skips_stale_heap_entries_of_readmitted_keys() -> None:
+    dedup = Deduplicator(timedelta(hours=1), max_entries=1)
+    other = "https://www.amazon.com.br/dp/B000000001"
+    assert dedup.admit(offer_at(0)) is True
+    assert dedup.admit(offer_at(60)) is True  # re-admitted: the t=0 heap entry is now stale
+    assert dedup.admit(offer_at(70, url=other)) is True  # evicts the live t=60 entry, not t=0
+    assert len(dedup) == 1
+    assert dedup.is_duplicate(offer_at(75, url=other)) is True
+    assert dedup.is_duplicate(offer_at(75)) is False

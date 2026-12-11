@@ -11,7 +11,7 @@ Pure and zero-I/O; standard library only (ADR 0013).
 
 from __future__ import annotations
 
-from collections import deque
+import heapq
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -208,20 +208,28 @@ class Deduplicator:
     - suppressed duplicates do not extend the window, so a deal that keeps being reposted is
       announced once per window instead of being silenced forever.
 
-    Expired keys are forgotten as time advances, so memory stays bounded by the offers of one
-    window even if ``prune`` is never called.
+    Offers carry their Sources' clocks, which can be wrong, so admitting an Offer never expires
+    other keys. Memory is bounded by ``max_entries`` instead (the oldest admissions are dropped
+    first), and ``prune(now)`` forgets expired keys using the caller's trusted clock.
     """
 
     window: timedelta
+    max_entries: int = 100_000
     _last: dict[tuple[ProductKey, Money], datetime] = field(default_factory=dict, repr=False)
-    _order: deque[tuple[datetime, tuple[ProductKey, Money]]] = field(
-        default_factory=deque, repr=False
+    _heap: list[tuple[datetime, int, tuple[ProductKey, Money]]] = field(
+        default_factory=list, repr=False
     )
-    _latest: datetime | None = field(default=None, repr=False)
+    _sequence: int = field(default=0, repr=False)
 
     def __post_init__(self) -> None:
         if not isinstance(self.window, timedelta) or self.window <= timedelta(0):
             raise ValueError("window must be a positive timedelta.")
+        if (
+            not isinstance(self.max_entries, int)
+            or isinstance(self.max_entries, bool)
+            or self.max_entries < 1
+        ):
+            raise ValueError("max_entries must be a positive int.")
 
     def is_duplicate(self, offer: Offer) -> bool:
         """Whether ``offer`` would be dropped now (does not change any state)."""
@@ -235,28 +243,30 @@ class Deduplicator:
         if self.is_duplicate(offer):
             return False
         self._last[offer.dedup_key] = offer.observed_at
-        self._order.append((offer.observed_at, offer.dedup_key))
-        if self._latest is None or offer.observed_at > self._latest:
-            self._latest = offer.observed_at
-        self._expire(self._latest)
-        return True
-
-    def _expire(self, now: datetime) -> None:
-        # Admissions arrive mostly in time order, so expired keys sit at the left of the queue.
-        while self._order and self._order[0][0] + self.window <= now:
-            admitted_at, key = self._order.popleft()
+        self._sequence += 1
+        heapq.heappush(self._heap, (offer.observed_at, self._sequence, offer.dedup_key))
+        while len(self._last) > self.max_entries:
+            admitted_at, _, key = heapq.heappop(self._heap)
             if self._last.get(key) == admitted_at:
                 del self._last[key]
+        if len(self._heap) > 2 * len(self._last) + 16:
+            self._rebuild_heap()
+        return True
+
+    def _rebuild_heap(self) -> None:
+        # Re-admitted keys leave their old entries in the heap; drop them so it stays O(len).
+        self._heap = [(t, seq, k) for t, seq, k in self._heap if self._last.get(k) == t]
+        heapq.heapify(self._heap)
 
     def prune(self, now: datetime) -> int:
-        """Forget every key admitted a full window before ``now``; returns how many."""
+        """Forget every key admitted a full window before ``now`` (the caller's clock)."""
         if not isinstance(now, datetime) or now.tzinfo is None or now.utcoffset() is None:
             raise ValueError("now must be a timezone-aware datetime.")
         cutoff = now.astimezone(UTC) - self.window
         stale = [key for key, admitted_at in self._last.items() if admitted_at <= cutoff]
         for key in stale:
             del self._last[key]
-        self._order = deque(item for item in self._order if item[1] in self._last)
+        self._rebuild_heap()
         return len(stale)
 
     def __len__(self) -> int:
