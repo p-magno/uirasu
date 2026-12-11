@@ -190,3 +190,22 @@ class TestFromConfiguration:
             100,
             frozenset(),
         )
+
+
+@pytest.mark.unit
+class TestBoundaries:
+    """The 0-5 rating scale and the sales floor accept their exact limits."""
+
+    @pytest.mark.parametrize("rating", [Decimal(0), Decimal(5)])
+    def test_rating_limits_are_valid(self, rating: Decimal) -> None:
+        assert SellerInfo(rating=rating).rating == rating
+        assert SellerThresholds(min_rating=rating).min_rating == rating
+
+    def test_zero_sales_and_zero_floor_are_valid(self) -> None:
+        assert SellerInfo(sales=0).sales == 0
+        assert level(SellerInfo(sales=0), SellerThresholds(min_sales=0)) is VERIFIED
+
+    def test_inner_spaces_in_first_party_names_are_collapsed(self) -> None:
+        floors = SellerThresholds(first_party_sellers=frozenset({"Loja   Oficial"}))
+        assert level(SellerInfo(name="loja oficial"), floors) is VERIFIED
+        assert level(SellerInfo(name="Loja\tOficial"), floors) is VERIFIED
