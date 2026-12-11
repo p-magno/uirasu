@@ -273,3 +273,35 @@ def test_promotional_phrases_are_removed_as_a_whole() -> None:
 def test_extra_keys_must_be_product_keys() -> None:
     with pytest.raises(ProductKeyError):
         resolve_product_key(extra_keys=["amazon:B0BBWH1R8H"])  # type: ignore[list-item]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "value",
+    ["", "b a", "a  b", " a", "a ", "Ab", "a.b", "1.", ".5", "1..2", "a-b", "x.5", "ç"],
+)
+def test_is_title_signature_rejects_other_shapes(value: str) -> None:
+    assert not is_title_signature(value)
+    with pytest.raises(ProductKeyError):
+        ProductKey(ProductKeyKind.TITLE, value)
+
+
+@pytest.mark.unit
+def test_is_title_signature_is_fast_on_hostile_input() -> None:
+    start = time.perf_counter()
+    assert not is_title_signature("a" * 50_000 + "!")
+    assert not is_title_signature(("a1." * 10_000) + "x")
+    assert time.perf_counter() - start < 1.0
+
+
+@pytest.mark.unit
+def test_long_runs_of_blanks_between_number_and_unit_are_linear() -> None:
+    start = time.perf_counter()
+    assert title_signature("1" + " " * 50_000 + "tb") == "1tb"
+    assert title_signature("2" + " " * 50_000 + "x") == "2 x"
+    assert time.perf_counter() - start < 1.0
+
+
+@pytest.mark.unit
+def test_is_title_signature_rejects_non_strings() -> None:
+    assert not is_title_signature(None)  # type: ignore[arg-type]

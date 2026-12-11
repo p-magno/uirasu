@@ -173,14 +173,17 @@ _INCHES_RE = re.compile(
     r"(?<![a-z0-9.])(\d+(?:\.\d+)?)\s*"
     r"(?:\"|''|polegadas?\b|pol\b|inches\b|inch\b|in\b(?!\s*\d))"
 )
+# Whitespace is collapsed to single spaces first, so the unit and multiplier patterns need at most
+# one space and cannot backtrack over long runs of blanks.
 _UNIT_RE = re.compile(
-    r"(?<![a-z0-9.])(\d+(?:\.\d+)?)\s+(tb|gb|mb|kb|ghz|mhz|hz|mah|wh|w|v|mm|cm|ms|ml|kg|g|l|fps|rpm)\b"
+    r"(?<![a-z0-9.])(\d+(?:\.\d+)?) "
+    r"(tb|gb|mb|kb|ghz|mhz|hz|mah|wh|w|v|mm|cm|ms|ml|kg|g|l|fps|rpm)\b"
 )
-_MULTIPLIER_RE = re.compile(r"(?<![a-z0-9.])(\d+)\s*[x\u00d7]\s*(?=\d)")
+_MULTIPLIER_RE = re.compile(r"(?<![a-z0-9.])(\d+) ?[x\u00d7] ?(?=\d)")
 _LETTER_DOT_DIGIT_RE = re.compile(r"(?<=[a-z])\.(?=\d)")  # "m.2" -> "m2"
 _NON_TOKEN_RE = re.compile(r"[^a-z0-9.]+")
 _STRAY_DOT_RE = re.compile(r"(?<!\d)\.|\.(?!\d)")
-_SIGNATURE_RE = re.compile(r"[a-z0-9]+(?:\.[0-9]+)*[a-z0-9]*(?: [a-z0-9]+(?:\.[0-9]+)*[a-z0-9]*)*")
+_TOKEN_CHARS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789.")
 _NATIVE_VALUE_RE = re.compile(r"[a-z0-9_]+:\S+")
 # Trademark-like signs would otherwise decompose (NFKD) into letters glued to the word: "Core™"
 # would become "coretm".
@@ -222,12 +225,12 @@ def title_signature(title: str) -> str:
     """
     if not isinstance(title, str):
         raise ProductKeyError(f"Expected title string, got {type(title).__name__}.")
-    text = _fold(title)
+    text = " ".join(_fold(title).split())
     text = _CURRENCY_PREFIX_RE.sub(" ", text)
     text = _CURRENCY_SUFFIX_RE.sub(" ", text)
     text = _DISCOUNT_RE.sub(" ", text)
     text = _PERCENT_RE.sub(r" \1pct ", text)
-    text = _DECIMAL_COMMA_RE.sub(".", text)
+    text = " ".join(_DECIMAL_COMMA_RE.sub(".", text).split())
     text = _INCHES_RE.sub(r"\1in ", text)
     text = _UNIT_RE.sub(r"\1\2", text)
     text = _MULTIPLIER_RE.sub(r"\1x", text)
@@ -242,12 +245,27 @@ def title_signature(title: str) -> str:
     return " ".join(sorted(tokens))
 
 
+def _is_signature_token(token: str) -> bool:
+    """Lowercase ASCII letters and digits, with dots only between two digits (``1.5tb``)."""
+    if not token or not set(token) <= _TOKEN_CHARS:
+        return False
+    return all(
+        0 < i < len(token) - 1 and token[i - 1].isdigit() and token[i + 1].isdigit()
+        for i, ch in enumerate(token)
+        if ch == "."
+    )
+
+
 def is_title_signature(value: str) -> bool:
-    """Whether ``value`` has the shape ``title_signature`` produces: sorted lowercase tokens."""
-    if not isinstance(value, str) or not _SIGNATURE_RE.fullmatch(value):
+    """Whether ``value`` has the shape ``title_signature`` produces: sorted lowercase tokens.
+
+    Checked without a regular expression: a pattern for "tokens separated by spaces" with optional
+    parts inside each token can backtrack exponentially on hostile input.
+    """
+    if not isinstance(value, str):
         return False
     tokens = value.split(" ")
-    return tokens == sorted(tokens)
+    return all(_is_signature_token(t) for t in tokens) and tokens == sorted(tokens)
 
 
 @dataclass(frozen=True, slots=True)
