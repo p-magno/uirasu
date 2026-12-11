@@ -31,10 +31,10 @@ jobs:
           python-version: "3.12"
 
       - name: Install documentation dependencies
-        run: uv sync --extra docs --locked --no-dev
+        run: uv sync --extra docs --locked --no-dev --no-build
 
       - name: Build MkDocs site (strict)
-        run: uv run --no-sync mkdocs build --strict
+        run: uv run --locked --no-build --no-sync mkdocs build --strict
 
       - name: Upload GitHub Pages artifact
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
