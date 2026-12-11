@@ -14,7 +14,7 @@ description: "Vertical-slice TDD tasks for uirasu v0.1.0"
 
 ## Phase 1: Repository Governance & Quality Pipeline (PRs 1–6)
 
-- [ ] T001 [US1] Initialize Python package skeleton (`pyproject.toml`, `src/uirasu/__init__.py`, Ruff config, pytest/coverage config) *(blocked by D001)*
+- [x] T001 [US1] Initialize Python package skeleton (`pyproject.toml`, `src/uirasu/__init__.py`, Ruff config, pytest/coverage config) *(blocked by D001)*
 - [ ] T002 [US1] Add GitHub Actions CI workflow (Ruff lint/format, `pytest`, `coverage.py` XML, `pip-audit`) and Dependabot config (`.github/dependabot.yml`) *(depends on T001)*
 - [ ] T003 [US1] Configure SonarQube Cloud (`sonar-project.properties` scoped to `src/uirasu`, CI upload, mandatory quality gate documentation) *(depends on T002)*
 - [ ] T004 [US1] Add repository governance & transparency files (`LICENSE` All Rights Reserved, `SECURITY.md`, `AI-USAGE.md`, `CHANGELOG.md`, `README.md` with truthful badges only)
