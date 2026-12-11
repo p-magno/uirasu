@@ -1,4 +1,4 @@
-"""NicheClassifier port (ADR 0008).
+"""NicheClassifier port (ADR 0008; takes the Offer title, ADR 0027).
 
 Stage 1 is the deterministic TOML rule classifier (``uirasu.domain.niche.RuleNicheClassifier``)
 and Stage 2 (a trained text model, ADR 0019) implements the same protocol, so the pipeline never
