@@ -1,0 +1,19 @@
+# Niche taxonomy (ADR 0008, ADR 0025). Synthetic example: rules only, no personal data.
+# An offer matches a niche when its title has one of the keywords or brands and none of the
+# exclusions. When several niches match, the highest `priority` wins.
+
+[[niches]]
+id = "hardware"
+name = "PC hardware"
+priority = 20
+keywords = ["ssd", "nvme", "placa de video", "memoria ram", "processador", "fonte"]
+brands = ["kingston", "nvidia", "amd", "intel", "corsair"]
+exclusions = ["adesivo", "capa", "chaveiro"]
+
+[[niches]]
+id = "peripherals"
+name = "Peripherals"
+priority = 10
+keywords = ["mouse", "teclado", "headset", "monitor", "webcam"]
+brands = ["logitech", "redragon", "hyperx"]
+exclusions = ["mousepad usado"]

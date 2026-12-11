@@ -1,0 +1,9 @@
+# Per-Source republication policy (ADR 0006, ADR 0025). Synthetic example.
+# Republishing a source's offers to `third_party` destinations is opt-in: it defaults to false.
+
+[[sources]]
+id = "example"
+third_party_republication = true
+
+[[sources]]
+id = "curated-channel"

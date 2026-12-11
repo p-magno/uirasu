@@ -1,0 +1,34 @@
+# Destinations and Routing Rules (ADR 0006, ADR 0010, ADR 0025). Synthetic example.
+# `kind` is "personal" (always the clean Canonical URL, never affiliated) or "third_party".
+# `publisher` names the Publisher plugin and `target` is the address it understands.
+# A rule sends offers of a market, niche ("*" = any) and classification to destinations.
+
+[[destinations]]
+id = "personal-resale"
+kind = "personal"
+publisher = "terminal"
+target = "resale-radar"
+
+[[destinations]]
+id = "public-hardware"
+kind = "third_party"
+publisher = "terminal"
+target = "example-hardware-channel"
+
+[[rules]]
+market = "BR"
+niche = "*"
+classification = "resale_opportunity"
+destinations = ["personal-resale"]
+
+[[rules]]
+market = "BR"
+niche = "hardware"
+classification = "promotion"
+destinations = ["public-hardware"]
+
+[[rules]]
+market = "BR"
+niche = "*"
+classification = "possible_price_bug"
+destinations = ["personal-resale"]

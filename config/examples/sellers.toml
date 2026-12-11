@@ -1,0 +1,24 @@
+# Seller Reliability floors per retailer (ADR 0005, ADR 0025). Synthetic example.
+# `id` matches the retailer detected from the Canonical URL. Offers sold by one of the
+# `first_party_sellers` are `verified`; otherwise structured seller metrics must reach the floors.
+# Ratings use a 0-5 scale and are written as strings to stay exact.
+
+[defaults]
+min_rating = "4.5"
+min_sales = 100
+official_store_is_verified = true
+
+[[retailers]]
+id = "amazon"
+first_party_sellers = ["Amazon.com.br"]
+min_rating = "4.7"
+min_sales = 500
+
+[[retailers]]
+id = "mercado_livre"
+first_party_sellers = []
+min_sales = 1000
+
+[[retailers]]
+id = "kabum"
+first_party_sellers = ["KaBuM!"]
