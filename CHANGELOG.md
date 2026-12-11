@@ -73,8 +73,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   automatic resale alerts), and `unreported` (no seller data, never discarded),
   with per-retailer thresholds from `sellers.toml` (#21, ADR 0005,
   [ADR 0026](docs/adr/0026-seller-reliability-precedence-and-partial-metrics.md)).
+- **Promotion vs. Possible Price Bug (`src/uirasu/domain/classification.py`):** an
+  offer at least the configured percentage below its reference price, or with a
+  pricing-error signal (`bug`, `promobug`, `price error`, whole words), is a
+  Possible Price Bug: excluded from future baselines and carrying the
+  cancellation and physical-receipt warning (#22, ADR 0005).
 - **TOML configuration (`src/uirasu/config/`, `config/examples/`):** one file per
-  subject (`niches`, `sellers`, `curated`, `routing`, `sources`) read with `tomllib`
+  subject (`niches`, `sellers`, `curated`, `routing`, `sources`, `classification`) read with `tomllib`
   and validated with Pydantic v2 at the edge; unknown keys, float amounts, unknown
   markets or product keys, and routing rules that name undeclared destinations or
   niches stop loading with the file and key in the message (#19,

@@ -27,3 +27,7 @@ ADR 0001 stores the engine's rules in TOML read by the standard-library `tomllib
 - The loader validates references across files, so a renamed niche or destination fails at startup instead of silently dropping offers.
 - Later issues (#20 to #24) turn the validated configuration into domain objects; each may add keys to its own file without touching the others.
 - Undoing this is cheap: merging the files into one is a mechanical change to the loader and the examples.
+
+## Amendments
+
+- **2026-12-11 (#22):** a sixth subject, `classification.toml`, holds the Possible Price Bug triggers of ADR 0005 (extreme-discount percentage and pricing-error signals). It follows decision 1 (one file per subject) and, like the other files, is required.

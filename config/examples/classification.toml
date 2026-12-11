@@ -1,0 +1,8 @@
+# Promotion vs. Possible Price Bug (ADR 0005, ADR 0025). Synthetic example.
+# An offer is a Possible Price Bug when its price is at least `extreme_discount_percent` below the
+# reference price (the historical median from v0.2.0, or a Curated Item's expected resale price),
+# or when its text has one of the `signals` (whole words, accents and case ignored).
+
+[price_bug]
+extreme_discount_percent = "60"
+signals = ["bug", "promobug", "price error", "pricing error", "erro de preco", "preco errado"]
