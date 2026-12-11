@@ -5,7 +5,8 @@ An Offer is a **Possible Price Bug** when either:
 - its price is at least the configured extreme-discount percentage below a reference price (the
   historical median from ``v0.2.0``, or a Curated Item's expected resale price), or
 - its text carries an explicit pricing-error signal (``"bug"``, ``"promobug"``, ``"price error"``,
-  configured in ``classification.toml``), matched as whole words with accents and case folded.
+  configured in ``classification.toml``), matched as whole words with accents and case folded,
+  in the title, the payment terms, or the source text, each field on its own (never the coupon).
 
 Otherwise it is a **Promotion**. A Possible Price Bug is excluded from future historical baselines,
 so one outlier never poisons anomaly detection, and carries a cancellation-risk warning: the store
@@ -19,10 +20,11 @@ from __future__ import annotations
 import re
 import unicodedata
 from dataclasses import dataclass, field
-from decimal import Decimal
+from decimal import ROUND_DOWN, Decimal
 from enum import StrEnum
+from fractions import Fraction
 
-from uirasu.domain.money import Money
+from uirasu.domain.money import CurrencyMismatchError, Money
 from uirasu.domain.offer import Offer
 
 __all__ = [
@@ -38,13 +40,14 @@ PRICE_BUG_WARNING = (
     "Do not resell or promise the item before it physically arrives."
 )
 _HUNDRED = Decimal(100)
-_WORD_RE = re.compile(r"[a-z0-9]+")
+# Apostrophes stay inside words, so "Bug's Life" is not the signal "bug".
+_WORD_RE = re.compile(r"[a-z0-9]+(?:'[a-z0-9]+)*")
 
 
 def _words(text: str) -> tuple[str, ...]:
     decomposed = unicodedata.normalize("NFKD", text)
     folded = "".join(ch for ch in decomposed if not unicodedata.combining(ch)).casefold()
-    return tuple(_WORD_RE.findall(folded))
+    return tuple(_WORD_RE.findall(folded.replace("\u2019", "'")))
 
 
 def _contains(words: tuple[str, ...], phrase: tuple[str, ...]) -> bool:
@@ -82,6 +85,8 @@ class PriceBugRules:
         if isinstance(self.signals, str):
             raise ValueError("signals must be a collection of phrases, not one string.")
         signals = tuple(self.signals)
+        if not signals:
+            raise ValueError("signals must have at least one phrase.")
         compiled = []
         for signal in signals:
             if not isinstance(signal, str) or not _words(signal):
@@ -119,16 +124,15 @@ class OfferClassification:
         return PRICE_BUG_WARNING if self.is_possible_price_bug else None
 
 
-def _discount_percent(price: Money, reference: Money) -> Decimal:
+def _check_reference(price: Money, reference: Money) -> None:
     if not isinstance(reference, Money):
         raise TypeError(f"reference must be Money, got {type(reference).__name__}.")
     if reference.currency != price.currency:
-        raise ValueError(
+        raise CurrencyMismatchError(
             f"reference currency {reference.currency} does not match the offer's {price.currency}."
         )
     if not reference.is_positive:
         raise ValueError(f"reference must be greater than zero, got {reference}.")
-    return (reference.amount - price.amount) / reference.amount * _HUNDRED
 
 
 def classify_offer(
@@ -153,15 +157,25 @@ def classify_offer(
     reasons = []
     discount = None
     if reference is not None:
-        discount = _discount_percent(offer.price, reference)
-        if discount >= rules.extreme_discount_percent:
+        _check_reference(offer.price, reference)
+        drop = reference.amount - offer.price.amount
+        # Compared as exact fractions: Decimal arithmetic rounds to the context precision, which
+        # could tip an offer over the threshold.
+        if Fraction(drop) * 100 >= Fraction(rules.extreme_discount_percent) * Fraction(
+            reference.amount
+        ):
+            shown = (drop * _HUNDRED / reference.amount).quantize(Decimal("0.1"), ROUND_DOWN)
             reasons.append(
-                f"price {offer.price.amount} is {discount.quantize(Decimal('0.1'))}% below the "
-                f"reference {reference.amount} (threshold {rules.extreme_discount_percent}%)"
+                f"price {offer.price.amount} is {shown}% below the reference {reference.amount} "
+                f"(threshold {rules.extreme_discount_percent}%)"
             )
-    texts = " ".join(t for t in (offer.title, offer.coupon, offer.payment_terms, extra_text) if t)
-    signal = rules.signal_in(texts)
-    if signal is not None:
-        reasons.append(f"pricing-error signal {signal!r}")
+        discount = drop * _HUNDRED / reference.amount
+    # Each field is searched on its own, so a phrase never spans two fields. The coupon is an
+    # identifier, not text: a code like "BUG-10" is not a pricing-error signal.
+    for text in (offer.title, offer.payment_terms, extra_text):
+        signal = rules.signal_in(text) if text else None
+        if signal is not None:
+            reasons.append(f"pricing-error signal {signal!r}")
+            break
     kind = OfferKind.POSSIBLE_PRICE_BUG if reasons else OfferKind.PROMOTION
     return OfferClassification(kind=kind, reasons=tuple(reasons), discount_percent=discount)

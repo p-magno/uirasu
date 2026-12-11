@@ -17,7 +17,7 @@ from uirasu.domain.classification import (
     PriceBugRules,
     classify_offer,
 )
-from uirasu.domain.money import MARKET_BR, Money
+from uirasu.domain.money import MARKET_BR, CurrencyMismatchError, Money
 from uirasu.domain.offer import Offer, OfferNormalizer, RawOffer
 
 EXAMPLES = Path(__file__).resolve().parents[2] / "config" / "examples"
@@ -72,7 +72,7 @@ class TestThresholdTrigger:
     @pytest.mark.parametrize(
         ("reference", "error", "message"),
         [
-            (Money(Decimal("400"), "USD"), ValueError, "reference currency USD"),
+            (Money(Decimal("400"), "USD"), CurrencyMismatchError, "reference currency USD"),
             (brl("0"), ValueError, "greater than zero"),
             (Decimal("400"), TypeError, "reference must be Money"),
         ],
@@ -102,10 +102,21 @@ class TestSignalTrigger:
         assert result.kind is OfferKind.POSSIBLE_PRICE_BUG
         assert result.reasons == (f"pricing-error signal {signal!r}",)
 
-    def test_signal_in_coupon_or_payment_terms(self) -> None:
-        assert classify_offer(offer(coupon="BUG10"), RULES).kind is OfferKind.PROMOTION
+    def test_signal_in_payment_terms_but_never_in_the_coupon(self) -> None:
         found = classify_offer(offer(payment_terms="price error, compre já"), RULES)
         assert found.is_possible_price_bug
+        for coupon in ("BUG", "BUG10", "BUG-10", "PROMOBUG"):
+            assert classify_offer(offer(coupon=coupon), RULES).kind is OfferKind.PROMOTION
+
+    def test_a_phrase_never_spans_two_fields(self) -> None:
+        result = classify_offer(
+            offer(title="Livro O Erro de", payment_terms="preço à vista no Pix"), RULES
+        )
+        assert result.kind is OfferKind.PROMOTION
+
+    @pytest.mark.parametrize("title", ["Blu-ray A Bug's Life", "Blu-ray A Bug\u2019s Life"])
+    def test_possessives_are_not_the_signal(self, title: str) -> None:
+        assert classify_offer(offer(title=title), RULES).kind is OfferKind.PROMOTION
 
     @pytest.mark.parametrize(
         "text", ["Debug cable", "Bugatti miniatura", "error 404 shirt", "Preço normal"]
@@ -149,7 +160,7 @@ class TestRulesValidation:
         with pytest.raises(ValueError, match="extreme_discount_percent"):
             PriceBugRules(percent, ("bug",))  # type: ignore[arg-type]
 
-    @pytest.mark.parametrize("signals", ["bug", ("!!",), (7,)])
+    @pytest.mark.parametrize("signals", ["bug", ("!!",), (7,), ()])
     def test_invalid_signals(self, signals: object) -> None:
         with pytest.raises(ValueError, match="signal"):
             PriceBugRules(Decimal(60), signals)  # type: ignore[arg-type]
@@ -203,3 +214,19 @@ class TestFromConfiguration:
 @pytest.mark.parametrize("percent", [Decimal("0.5"), Decimal("99.9")])
 def test_thresholds_just_inside_the_limits_are_valid(percent: Decimal) -> None:
     assert PriceBugRules(percent, ("bug",)).extreme_discount_percent == percent
+
+
+@pytest.mark.unit
+def test_tiny_positive_price_never_shows_one_hundred_percent() -> None:
+    result = classify_offer(offer("0,40"), RULES, reference=brl("1000.00"))
+    assert result.reasons[0].startswith("price 0.40 is 99.9% below")
+
+
+@pytest.mark.unit
+def test_threshold_comparison_does_not_depend_on_decimal_precision() -> None:
+    import decimal
+
+    rules = PriceBugRules(Decimal("66.67"), ("bug",))
+    with decimal.localcontext(prec=4):
+        result = classify_offer(offer("100,00"), rules, reference=brl("300.00"))
+    assert result.kind is OfferKind.PROMOTION  # 66.666...% is below 66.67%

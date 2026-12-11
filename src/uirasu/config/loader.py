@@ -46,6 +46,7 @@ __all__ = [
     "CuratedItemConfig",
     "DestinationConfig",
     "NicheConfig",
+    "PriceBugConfig",
     "RetailerSellerPolicy",
     "RoutingRuleConfig",
     "SellerFloors",
@@ -411,7 +412,7 @@ def _validate(model: type[_ModelT], data: dict[str, Any], file_name: str) -> _Mo
 
 
 def load_config(directory: str | Path) -> UirasuConfig:
-    """Load and validate the five configuration files of ``directory``.
+    """Load and validate the configuration files of ``directory`` (``CONFIG_FILES``).
 
     Raises:
         ConfigError: naming the file and the key of the first file with problems, or a rule
