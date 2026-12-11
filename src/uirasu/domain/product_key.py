@@ -30,6 +30,7 @@ __all__ = [
     "ProductKey",
     "ProductKeyError",
     "ProductKeyKind",
+    "is_title_signature",
     "resolve_product_key",
     "title_signature",
 ]
@@ -105,11 +106,10 @@ NOISE_PHRASES: tuple[tuple[str, ...], ...] = (
     ("lowest", "price"),
 )
 
-# Function words with no identity (Portuguese, Spanish, and English).
+# Multi-letter function words with no identity (Portuguese, Spanish, and English). Single letters
+# are kept on purpose: they tell "USB-A" from "USB-C" and "Galaxy A 55" from "Galaxy 55".
 STOP_WORDS: frozenset[str] = frozenset(
     {
-        "a",
-        "o",
         "as",
         "os",
         "ao",
@@ -119,7 +119,6 @@ STOP_WORDS: frozenset[str] = frozenset(
         "do",
         "das",
         "dos",
-        "e",
         "em",
         "no",
         "na",
@@ -135,7 +134,6 @@ STOP_WORDS: frozenset[str] = frozenset(
         "la",
         "los",
         "las",
-        "y",
         "con",
         "del",
         "the",
@@ -149,31 +147,49 @@ STOP_WORDS: frozenset[str] = frozenset(
     }
 )
 
+# Every pattern that starts with a number has a lookbehind so it can only start at the first digit
+# of a number: without it, a long digit run makes the engine retry from each digit (quadratic).
+_NUMBER_START = r"(?<![a-z0-9.,])"
 _CURRENCY_PREFIX_RE = re.compile(
     r"(?:r\$|us\$|u\$|\$|€|£|\bbrl\b|\busd\b|\beur\b|\bgbp\b)\s*\d[\d.,]*"
 )
-_CURRENCY_SUFFIX_RE = re.compile(r"\d[\d.,]*\s*(?:€|£|\breais\b|\beuros?\b|\bdollars?\b)")
-_PERCENT_RE = re.compile(r"\d+(?:[.,]\d+)?\s*%")
+_CURRENCY_SUFFIX_RE = re.compile(
+    _NUMBER_START
+    + r"\d[\d.,]*\s*(?:€|£|\breais\b|\beuros?\b|\bdollars?\b|\bbrl\b|\busd\b|\beur\b|\bgbp\b)"
+)
+# Only discounts are noise ("15% OFF", "-15%", "15% de desconto"); other percentages identify the
+# product (a 65% keyboard is not a 75% keyboard, 70% chocolate is not 85%) and become "65pct".
+_DISCOUNT_RE = re.compile(
+    r"(?:-\s*" + _NUMBER_START + r"\d+(?:[.,]\d+)?\s*%)"
+    r"|(?:" + _NUMBER_START + r"\d+(?:[.,]\d+)?\s*%\s*"
+    r"(?:off\b|de\s+desconto\b|desconto\b|de\s+descuento\b|descuento\b|discount\b))"
+)
+_PERCENT_RE = re.compile(_NUMBER_START + r"(\d+(?:[.,]\d+)?)\s*%")
 _DECIMAL_COMMA_RE = re.compile(r"(?<=\d),(?=\d)")
 # Units and multipliers only join a number that is a whole token ("12 gb" -> "12gb"), never
-# the digits inside a model code ("ab12 gb" stays two tokens), so token order never changes
-# the signature.
+# the digits inside a model code ("ab12 gb" stays two tokens). A spaced "in" is only inches when
+# no number follows it ("7 in 1" is a hub, not 7 inches).
 _INCHES_RE = re.compile(
     r"(?<![a-z0-9.])(\d+(?:\.\d+)?)\s*"
-    r"(?:\"|''|polegadas?\b|pol\b|inches\b|inch\b|in\b)"
+    r"(?:\"|''|polegadas?\b|pol\b|inches\b|inch\b|in\b(?!\s*\d))"
 )
 _UNIT_RE = re.compile(
     r"(?<![a-z0-9.])(\d+(?:\.\d+)?)\s+(tb|gb|mb|kb|ghz|mhz|hz|mah|wh|w|v|mm|cm|ms|ml|kg|g|l|fps|rpm)\b"
 )
 _MULTIPLIER_RE = re.compile(r"(?<![a-z0-9.])(\d+)\s*[x\u00d7]\s*(?=\d)")
+_LETTER_DOT_DIGIT_RE = re.compile(r"(?<=[a-z])\.(?=\d)")  # "m.2" -> "m2"
 _NON_TOKEN_RE = re.compile(r"[^a-z0-9.]+")
 _STRAY_DOT_RE = re.compile(r"(?<!\d)\.|\.(?!\d)")
-_NATIVE_VALUE_RE = re.compile(r"^[a-z0-9_]+:\S+$")
+_SIGNATURE_RE = re.compile(r"[a-z0-9]+(?:\.[0-9]+)*[a-z0-9]*(?: [a-z0-9]+(?:\.[0-9]+)*[a-z0-9]*)*")
+_NATIVE_VALUE_RE = re.compile(r"[a-z0-9_]+:\S+")
+# Trademark-like signs would otherwise decompose (NFKD) into letters glued to the word: "Core™"
+# would become "coretm".
+_MARKS = str.maketrans(dict.fromkeys("™®©℠℗", " "))
 
 
 def _fold(text: str) -> str:
     """Lowercase ASCII-ish text: diacritics stripped, compatibility forms and quotes unified."""
-    decomposed = unicodedata.normalize("NFKD", text)
+    decomposed = unicodedata.normalize("NFKD", text.translate(_MARKS))
     stripped = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
     return stripped.casefold().replace("”", '"').replace("“", '"').replace("″", '"')
 
@@ -192,44 +208,46 @@ def _drop_phrases(tokens: list[str]) -> list[str]:
     return kept
 
 
-def _signature_pass(title: str) -> str:
-    text = _fold(title)
-    text = _CURRENCY_PREFIX_RE.sub(" ", text)
-    text = _CURRENCY_SUFFIX_RE.sub(" ", text)
-    text = _PERCENT_RE.sub(" ", text)
-    text = _DECIMAL_COMMA_RE.sub(".", text)
-    text = _INCHES_RE.sub(r"\1in ", text)
-    text = _UNIT_RE.sub(r"\1\2", text)
-    text = _MULTIPLIER_RE.sub(r"\1x", text)
-    text = _NON_TOKEN_RE.sub(" ", text)
-    text = _STRAY_DOT_RE.sub(" ", text)
-    tokens = _drop_phrases(text.split())
-    identity = {t for t in tokens if t not in NOISE_WORDS and t not in STOP_WORDS}
-    if not identity:
-        raise ProductKeyError(f"Title has no identifying tokens: {title!r}")
-    return " ".join(sorted(identity))
-
-
 def title_signature(title: str) -> str:
-    """Deterministic, order-insensitive signature of a product title.
+    """Deterministic signature of a product title, insensitive to the order of its words.
 
-    Diacritics, case, prices, discounts, promotional noise, and function words are removed;
-    model numbers and capacity tokens (``500gb`` vs ``1tb``, ``4070`` vs ``4070 ti``) are kept
-    as whole tokens. The result is the sorted set of remaining tokens joined by spaces.
-
-    Sorting can place a bare number next to a bare unit (``"Mouse G 502"`` -> ``"502 g mouse"``),
-    which a second pass would join, so passes repeat until the text stops changing. Every
-    changing pass removes or merges tokens, so the loop ends, and the result is idempotent.
+    Diacritics, case, prices, discounts, promotional noise, and multi-letter function words are
+    removed; model numbers, capacities, percentages, and single letters (``USB-A`` vs ``USB-C``,
+    ``Galaxy A 55``) are kept as tokens. The result is the sorted list of tokens, repeats included,
+    joined by spaces. Joins happen in the title's own word order, in a single pass: a unit only
+    joins the number written right before it (``"27 polegadas"`` -> ``27in``).
 
     Raises:
         ProductKeyError: if ``title`` is not a string or has no identifying token left.
     """
     if not isinstance(title, str):
         raise ProductKeyError(f"Expected title string, got {type(title).__name__}.")
-    signature = _signature_pass(title)
-    while (next_pass := _signature_pass(signature)) != signature:
-        signature = next_pass
-    return signature
+    text = _fold(title)
+    text = _CURRENCY_PREFIX_RE.sub(" ", text)
+    text = _CURRENCY_SUFFIX_RE.sub(" ", text)
+    text = _DISCOUNT_RE.sub(" ", text)
+    text = _PERCENT_RE.sub(r" \1pct ", text)
+    text = _DECIMAL_COMMA_RE.sub(".", text)
+    text = _INCHES_RE.sub(r"\1in ", text)
+    text = _UNIT_RE.sub(r"\1\2", text)
+    text = _MULTIPLIER_RE.sub(r"\1x", text)
+    text = _LETTER_DOT_DIGIT_RE.sub("", text)
+    text = _NON_TOKEN_RE.sub(" ", text)
+    text = _STRAY_DOT_RE.sub(" ", text)
+    tokens = [
+        t for t in _drop_phrases(text.split()) if t not in NOISE_WORDS and t not in STOP_WORDS
+    ]
+    if not tokens:
+        raise ProductKeyError(f"Title has no identifying tokens: {title!r}")
+    return " ".join(sorted(tokens))
+
+
+def is_title_signature(value: str) -> bool:
+    """Whether ``value`` has the shape ``title_signature`` produces: sorted lowercase tokens."""
+    if not isinstance(value, str) or not _SIGNATURE_RE.fullmatch(value):
+        return False
+    tokens = value.split(" ")
+    return tokens == sorted(tokens)
 
 
 @dataclass(frozen=True, slots=True)
@@ -244,11 +262,11 @@ class ProductKey:
             raise ProductKeyError(f"kind must be a ProductKeyKind, got {self.kind!r}.")
         if not isinstance(self.value, str) or not self.value.strip():
             raise ProductKeyError("value must be a non-empty string.")
-        if self.kind is ProductKeyKind.NATIVE and not _NATIVE_VALUE_RE.match(self.value):
+        if self.kind is ProductKeyKind.NATIVE and not _NATIVE_VALUE_RE.fullmatch(self.value):
             raise ProductKeyError(
                 f"Native value must be 'retailer:native_id' without whitespace: {self.value!r}"
             )
-        if self.kind is ProductKeyKind.TITLE and title_signature(self.value) != self.value:
+        if self.kind is ProductKeyKind.TITLE and not is_title_signature(self.value):
             raise ProductKeyError(
                 f"Title value must already be a signature; use title_signature(): {self.value!r}"
             )
@@ -267,11 +285,14 @@ def resolve_product_key(
 
     ``extra_keys`` is the seam for higher layers (EAN/GTIN in ``v0.3.0``) and curated aliases.
     The title is only read when no other key exists, so a noisy post title never blocks an
-    Offer that already has a native identifier.
+    Offer that already has a native identifier. Among keys of the same precedence, the smallest
+    value wins, so the result never depends on the order (or hashing) of ``extra_keys``.
 
     Raises:
         ProductKeyError: if no key can be resolved.
     """
+    if url is not None and not isinstance(url, CanonicalUrl):
+        raise ProductKeyError(f"url must be a CanonicalUrl or None, got {type(url).__name__}.")
     candidates = list(extra_keys)
     for key in candidates:
         if not isinstance(key, ProductKey):
@@ -282,4 +303,5 @@ def resolve_product_key(
         candidates.append(ProductKey(ProductKeyKind.TITLE, title_signature(title)))
     if not candidates:
         raise ProductKeyError("No retailer native ID or title available to resolve a Product Key.")
-    return max(candidates, key=lambda k: k.kind.precedence)
+    best = max(k.kind.precedence for k in candidates)
+    return min((k for k in candidates if k.kind.precedence == best), key=lambda k: k.value)

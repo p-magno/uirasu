@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import time
 
 import pytest
 
@@ -10,6 +11,7 @@ from uirasu.domain.product_key import (
     ProductKey,
     ProductKeyError,
     ProductKeyKind,
+    is_title_signature,
     resolve_product_key,
     title_signature,
 )
@@ -113,9 +115,10 @@ class TestTitleSignature:
             "12gb 4070 geforce placa rtx ti video"
         )
 
-    def test_signature_is_idempotent(self) -> None:
-        once = title_signature('Notebook Lenovo IdeaPad 5 Ryzen 7 16GB 512GB SSD 15,6"')
-        assert title_signature(once) == once
+    def test_signature_has_the_canonical_shape(self) -> None:
+        signature = title_signature('Notebook Lenovo IdeaPad 5 Ryzen 7 16GB 512GB SSD 15,6"')
+        assert signature == "15.6in 16gb 5 512gb 7 ideapad lenovo notebook ryzen ssd"
+        assert is_title_signature(signature)
 
     @pytest.mark.parametrize(
         "title", ["", "   ", "🔥🔥🔥", "Oferta! Promoção imperdível", "R$ 99,90"]
@@ -172,8 +175,7 @@ class TestProductKeyValueObject:
     def test_native_outranks_title(self) -> None:
         assert ProductKeyKind.NATIVE.precedence > ProductKeyKind.TITLE.precedence
 
-    def test_extra_keys_with_higher_precedence_win(self) -> None:
-        """Seam for v0.3.0 EAN/GTIN keys and curated aliases: the highest precedence wins."""
+    def test_lower_precedence_extra_key_loses_to_the_url(self) -> None:
         url = CanonicalUrl.parse("https://www.amazon.com.br/dp/B0BBWH1R8H")
         title_key = ProductKey(ProductKeyKind.TITLE, title_signature("SSD Kingston NV2 1TB"))
         assert resolve_product_key(url=url, title=None, extra_keys=[title_key]).kind is (
@@ -181,16 +183,82 @@ class TestProductKeyValueObject:
         )
         assert resolve_product_key(url=None, title=None, extra_keys=[title_key]) == title_key
 
+    def test_higher_precedence_extra_key_beats_the_title(self) -> None:
+        """Seam for v0.3.0 EAN/GTIN keys and curated aliases: an extra key outranks the title."""
+        alias = ProductKey(ProductKeyKind.NATIVE, "kabum:123456")
+        resolved = resolve_product_key(url=None, title="SSD Kingston NV2 1TB", extra_keys=[alias])
+        assert resolved == alias
+
+    def test_ties_do_not_depend_on_iteration_order(self) -> None:
+        url = CanonicalUrl.parse("https://www.kabum.com.br/produto/123456/ssd")
+        aliases = [
+            ProductKey(ProductKeyKind.NATIVE, "terabyte:999"),
+            ProductKey(ProductKeyKind.NATIVE, "amazon:B0BBWH1R8H"),
+        ]
+        expected = ProductKey(ProductKeyKind.NATIVE, "amazon:B0BBWH1R8H")
+        assert resolve_product_key(url=url, extra_keys=aliases) == expected
+        assert resolve_product_key(url=url, extra_keys=reversed(aliases)) == expected
+        assert resolve_product_key(url=url, extra_keys=set(aliases)) == expected
+
+    def test_url_must_be_a_canonical_url(self) -> None:
+        with pytest.raises(ProductKeyError):
+            resolve_product_key(url="https://www.amazon.com.br/dp/B0BBWH1R8H")  # type: ignore[arg-type]
+
+    def test_native_value_with_trailing_newline_is_rejected(self) -> None:
+        with pytest.raises(ProductKeyError):
+            ProductKey(ProductKeyKind.NATIVE, "amazon:B0BBWH1R8H\n")
+
 
 @pytest.mark.unit
-def test_sorted_bare_number_and_unit_still_give_a_stable_signature() -> None:
-    """Regression: sorting 'Mouse Logitech G 502' put '502 g' side by side.
+class TestNeonReviewRegressions:
+    """Cases found in the PR #82 review: false duplicates poison price history."""
 
-    A second pass joined them into '502g', so the signature was not stable.
-    """
-    signature = title_signature("Mouse Logitech G 502")
-    assert title_signature(signature) == signature
-    assert ProductKey(ProductKeyKind.TITLE, signature).value == signature
+    @pytest.mark.parametrize(
+        ("left", "right"),
+        [
+            ("Teclado Mecânico Keychron 65%", "Teclado Mecânico Keychron 75%"),
+            ("Chocolate 70%", "Chocolate 85%"),
+            ("Cabo USB-A para USB-C 100W", "Cabo USB-C para USB-C 100W"),
+            ("Cabo USB-C para USB-C 100W", "Cabo USB-C 100W"),
+            ("iPhone 16 E", "iPhone 16"),
+            ("Samsung Galaxy A 55", "Samsung Galaxy 55"),
+            ("Livro Friday Black", "Livro"),
+        ],
+    )
+    def test_distinct_products_stay_apart(self, left: str, right: str) -> None:
+        assert title_signature(left) != title_signature(right)
+
+    @pytest.mark.parametrize(
+        ("left", "right"),
+        [
+            ("Teclado Keychron 65% com 15% OFF", "Teclado Keychron 65%"),
+            ("Teclado Keychron 65% -15%", "Teclado Keychron 65%"),
+            ("Teclado Keychron 65% (20% de desconto)", "Teclado Keychron 65%"),
+            ("Intel Core™ i7-13700K", "Intel Core i7-13700K"),
+            ("GeForce® RTX 4070", "GeForce RTX 4070"),
+            ("SSD M.2 NVMe 1TB", "SSD M2 NVMe 1TB"),
+            ("SSD 1TB 350 BRL", "SSD 1TB"),
+            ("SSD 1TB BRL 350", "SSD 1TB"),
+        ],
+    )
+    def test_same_product_gets_the_same_signature(self, left: str, right: str) -> None:
+        assert title_signature(left) == title_signature(right)
+
+    def test_percentage_is_kept_as_a_token(self) -> None:
+        assert "65pct" in title_signature("Teclado Keychron 65%").split()
+
+    def test_seven_in_one_is_not_seven_inches(self) -> None:
+        assert "7in" not in title_signature("Hub USB-C 7 in 1").split()
+
+    def test_sorting_never_joins_unrelated_tokens(self) -> None:
+        """A single pass: 'G 502' stays two tokens even though sorting puts '502 g' together."""
+        assert title_signature("Mouse Logitech G 502") == "502 g logitech mouse"
+        assert title_signature("Reais 500") == "500 reais"
+
+    def test_long_digit_runs_are_linear(self) -> None:
+        start = time.perf_counter()
+        title_signature("1" * 20_000 + " ssd")
+        assert time.perf_counter() - start < 1.0
 
 
 @pytest.mark.unit

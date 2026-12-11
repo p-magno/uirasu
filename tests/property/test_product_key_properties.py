@@ -12,6 +12,7 @@ from uirasu.domain.product_key import (
     ProductKey,
     ProductKeyError,
     ProductKeyKind,
+    is_title_signature,
     resolve_product_key,
     title_signature,
 )
@@ -36,14 +37,15 @@ def test_any_text_gives_a_canonical_signature_or_a_clear_error(text: str) -> Non
         return
     assert _SIGNATURE_RE.match(signature)
     tokens = signature.split(" ")
-    assert tokens == sorted(set(tokens))
-    assert title_signature(signature) == signature
+    assert tokens == sorted(tokens)
+    assert is_title_signature(signature)
     assert ProductKey(ProductKeyKind.TITLE, signature).value == signature
 
 
 @pytest.mark.property
 @given(_TITLE)
 def test_signature_ignores_case_order_and_spacing(title: str) -> None:
+    """Whole words may move; a unit is only joined to the number written right before it."""
     try:
         signature = title_signature(title)
     except ProductKeyError:
