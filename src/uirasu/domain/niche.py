@@ -3,8 +3,10 @@
 A **Niche** is a topical vertical assigned to an **Offer**. Its rules (keywords, brands, and
 exclusions) come only from ``niches.toml`` (ADR 0025); no niche list is hardcoded here.
 
-Matching works on whole words after diacritics and case are folded: a rule ``"placa de video"``
-matches ``"Placa de Vídeo RTX 4070"`` but ``"ssd"`` does not match ``"SSDs"``. A niche matches when
+Matching works on whole words after diacritics, case, and trademark signs are folded, and each
+rule word also matches its simple plural: ``"placa de video"`` matches ``"Placa de Vídeo™ RTX
+4070"``, ``"teclado"`` matches ``"Teclados"``, but ``"mouse"`` does not match ``"Mousepad"``. A
+niche matches when
 one of its keywords or brands appears and none of its exclusions does; an exclusion only cancels
 its own niche. When several niches match, the highest ``priority`` wins, and ties go to the niche
 declared first. An Offer that matches nothing gets the explicit ``uncategorized`` niche.
@@ -29,31 +31,51 @@ __all__ = [
 UNCATEGORIZED = "uncategorized"
 _ID_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 _WORD_RE = re.compile(r"[a-z0-9]+")
+# Trademark-like signs would otherwise decompose (NFKD) into letters glued to the word:
+# "Intel™" would become "inteltm" and miss the rule "intel".
+_MARKS = str.maketrans(dict.fromkeys("™®©℠℗", " "))
+_PLURAL_ENDINGS = ("", "s", "es")
 
 
 def _words(text: str) -> tuple[str, ...]:
-    decomposed = unicodedata.normalize("NFKD", text)
+    decomposed = unicodedata.normalize("NFKD", text.translate(_MARKS))
     folded = "".join(ch for ch in decomposed if not unicodedata.combining(ch)).casefold()
     return tuple(_WORD_RE.findall(folded))
 
 
-def _phrases(values: Iterable[str], what: str) -> tuple[tuple[str, ...], ...]:
+def _phrase(value: object, what: str) -> tuple[str, ...]:
+    if not isinstance(value, str):
+        raise ValueError(f"{what} must contain strings, got {type(value).__name__}.")
+    words = _words(value)
+    if not words:
+        raise ValueError(f"{what} has a phrase with no letters or digits: {value!r}.")
+    if len(words) == 1 and len(words[0]) == 1:
+        raise ValueError(
+            f"{what} has a rule {value!r} that becomes a single character, which would match "
+            "too much (for example the C in USB-C)."
+        )
+    return words
+
+
+def _phrases(values: Iterable[str], what: str) -> tuple[str, ...]:
     if isinstance(values, str):
         raise ValueError(f"{what} must be a collection of phrases, not one string.")
-    phrases = []
-    for value in values:
-        if not isinstance(value, str):
-            raise ValueError(f"{what} must contain strings, got {type(value).__name__}.")
-        words = _words(value)
-        if not words:
-            raise ValueError(f"{what} has a phrase with no letters or digits: {value!r}.")
-        phrases.append(words)
-    return tuple(phrases)
+    return tuple(values)
 
 
-def _contains(words: tuple[str, ...], phrase: tuple[str, ...]) -> bool:
+def _word_matches(title_word: str, rule_word: str) -> bool:
+    """A rule word also matches its simple plural (``teclado`` -> ``teclados``)."""
+    return title_word in (rule_word + ending for ending in _PLURAL_ENDINGS)
+
+
+def _contains(words: tuple[str, ...], word_set: frozenset[str], phrase: tuple[str, ...]) -> bool:
+    if len(phrase) == 1:
+        return any(phrase[0] + ending in word_set for ending in _PLURAL_ENDINGS)
     size = len(phrase)
-    return any(words[i : i + size] == phrase for i in range(len(words) - size + 1))
+    return any(
+        all(_word_matches(words[i + j], phrase[j]) for j in range(size))
+        for i in range(len(words) - size + 1)
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,25 +102,28 @@ class Niche:
             raise ValueError("name must be a non-empty string.")
         if not isinstance(self.priority, int) or isinstance(self.priority, bool):
             raise ValueError("priority must be an int.")
-        phrases = {}
         for name in ("keywords", "brands", "exclusions"):
-            phrases[name] = _phrases(getattr(self, name), f"{self.id}.{name}")
-            object.__setattr__(self, name, tuple(getattr(self, name)))
+            # Materialize once: a generator would be empty the second time it is read.
+            object.__setattr__(self, name, _phrases(getattr(self, name), f"{self.id}.{name}"))
         if not self.keywords and not self.brands:
             raise ValueError(f"niche {self.id!r} needs at least one keyword or brand.")
-        values = (*self.keywords, *self.brands)
-        object.__setattr__(
-            self,
-            "_matchers",
-            tuple(zip(values, phrases["keywords"] + phrases["brands"], strict=True)),
+        matchers = tuple(
+            (value, _phrase(value, f"{self.id}.rules")) for value in (*self.keywords, *self.brands)
         )
-        object.__setattr__(self, "_excluders", phrases["exclusions"])
+        excluders = tuple(_phrase(value, f"{self.id}.exclusions") for value in self.exclusions)
+        object.__setattr__(self, "_matchers", matchers)
+        object.__setattr__(self, "_excluders", excluders)
 
-    def match(self, words: tuple[str, ...]) -> str | None:
-        """The keyword or brand that matched, or ``None`` (also when an exclusion applies)."""
-        if any(_contains(words, phrase) for phrase in self._excluders):
+    def match(self, words: tuple[str, ...], word_set: frozenset[str] | None = None) -> str | None:
+        """The first keyword or brand that matched, or ``None`` (also when an exclusion applies)."""
+        present = frozenset(words) if word_set is None else word_set
+        matched = next(
+            (value for value, phrase in self._matchers if _contains(words, present, phrase)),
+            None,
+        )
+        if matched is None or any(_contains(words, present, p) for p in self._excluders):
             return None
-        return next((value for value, phrase in self._matchers if _contains(words, phrase)), None)
+        return matched
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,6 +143,7 @@ class RuleNicheClassifier:
     """Stage 1 ``NicheClassifier``: deterministic rules from ``niches.toml``."""
 
     niches: Sequence[Niche]
+    _by_priority: tuple[Niche, ...] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         niches = tuple(self.niches)
@@ -127,18 +153,17 @@ class RuleNicheClassifier:
         if len(set(ids)) != len(ids):
             raise ValueError("niche ids must be unique.")
         object.__setattr__(self, "niches", niches)
+        # Stable sort: equal priorities keep the declared order, so the first match is the winner.
+        object.__setattr__(self, "_by_priority", tuple(sorted(niches, key=lambda n: -n.priority)))
 
     def classify(self, title: str) -> NicheAssignment:
         """Assign the highest-priority matching Niche, or ``uncategorized``."""
         if not isinstance(title, str):
             raise TypeError(f"expected a title string, got {type(title).__name__}.")
         words = _words(title)
-        best: tuple[Niche, str] | None = None
-        for niche in self.niches:
-            matched = niche.match(words)
-            if matched is not None and (best is None or niche.priority > best[0].priority):
-                best = (niche, matched)
-        if best is None:
-            return NicheAssignment(UNCATEGORIZED, "no niche rule matched")
-        niche, matched = best
-        return NicheAssignment(niche.id, f"matched {matched!r}")
+        word_set = frozenset(words)
+        for niche in self._by_priority:
+            matched = niche.match(words, word_set)
+            if matched is not None:
+                return NicheAssignment(niche.id, f"matched {matched!r}")
+        return NicheAssignment(UNCATEGORIZED, "no niche rule matched")

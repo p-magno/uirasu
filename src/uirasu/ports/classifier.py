@@ -1,8 +1,9 @@
 """NicheClassifier port (ADR 0008).
 
-Stage 1 is the deterministic TOML rule classifier (``uirasu.domain.niche.RuleNicheClassifier``);
-Stage 2 (a trained model, ADR 0019) and Stage 3 (an LLM, outside the critical path) implement the
-same protocol, so the pipeline never depends on which one is plugged in.
+Stage 1 is the deterministic TOML rule classifier (``uirasu.domain.niche.RuleNicheClassifier``)
+and Stage 2 (a trained text model, ADR 0019) implements the same protocol, so the pipeline never
+depends on which one is plugged in. The LLM of Stage 3 does not use this port: it runs outside the
+critical path through the asynchronous ``AsyncEnricher`` (ADR 0020).
 """
 
 from __future__ import annotations

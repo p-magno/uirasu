@@ -154,10 +154,22 @@ class NicheConfig(_Model):
     exclusions: tuple[Text, ...] = ()
 
     @model_validator(mode="after")
-    def _has_something_to_match(self) -> NicheConfig:
-        if not self.keywords and not self.brands:
-            raise ValueError(f"niche {self.id!r} needs at least one keyword or brand")
+    def _is_a_valid_domain_niche(self) -> NicheConfig:
+        # The domain Niche holds the rules (reserved id, phrases with letters or digits, no
+        # one-character rules); building it here reports a problem with the file and key.
+        self.to_niche()
         return self
+
+    def to_niche(self) -> Niche:
+        """The domain Niche for this entry."""
+        return Niche(
+            id=self.id,
+            name=self.name,
+            keywords=self.keywords,
+            brands=self.brands,
+            exclusions=self.exclusions,
+            priority=self.priority,
+        )
 
 
 class _NichesFile(_Model):
@@ -353,19 +365,7 @@ class UirasuConfig(_Model):
 
     def niche_classifier(self) -> RuleNicheClassifier:
         """The Stage 1 rule classifier built from ``niches.toml`` (#20)."""
-        return RuleNicheClassifier(
-            [
-                Niche(
-                    id=n.id,
-                    name=n.name,
-                    keywords=n.keywords,
-                    brands=n.brands,
-                    exclusions=n.exclusions,
-                    priority=n.priority,
-                )
-                for n in self.niches
-            ]
-        )
+        return RuleNicheClassifier([n.to_niche() for n in self.niches])
 
     def republishes_to_third_party(self, source_id: str) -> bool:
         """Whether a Source opted in to ``third_party`` publication (unknown sources never do)."""
