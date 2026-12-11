@@ -1,0 +1,230 @@
+"""Unit tests for the Stage 1 rule NicheClassifier (issue #20, ADR 0008)."""
+
+from __future__ import annotations
+
+import ast
+import shutil
+import time
+from pathlib import Path
+
+import pytest
+
+from uirasu.config import ConfigError, load_config
+from uirasu.domain.niche import UNCATEGORIZED, Niche, NicheAssignment, RuleNicheClassifier
+from uirasu.ports.classifier import NicheClassifier
+
+EXAMPLES = Path(__file__).resolve().parents[2] / "config" / "examples"
+SRC = Path(__file__).resolve().parents[2] / "src" / "uirasu"
+
+HARDWARE = Niche(
+    id="hardware",
+    name="PC hardware",
+    keywords=("ssd", "placa de video"),
+    brands=("kingston",),
+    exclusions=("capa",),
+    priority=20,
+)
+PERIPHERALS = Niche(
+    id="peripherals",
+    name="Peripherals",
+    keywords=("mouse", "teclado"),
+    brands=("logitech",),
+    priority=10,
+)
+CLASSIFIER = RuleNicheClassifier([PERIPHERALS, HARDWARE])
+
+
+def niche_of(title: str, classifier: RuleNicheClassifier = CLASSIFIER) -> str:
+    return classifier.classify(title).niche
+
+
+@pytest.mark.unit
+class TestMatching:
+    """Keywords and brands match whole words after diacritics and case are folded."""
+
+    @pytest.mark.parametrize(
+        ("title", "expected"),
+        [
+            ("SSD Kingston NV2 1TB", "hardware"),
+            ("Placa de Vídeo RTX 4070", "hardware"),
+            ("PLACA DE VIDEO rtx 4070", "hardware"),
+            ("Kingston Fury 16GB", "hardware"),
+            ("Mouse sem fio", "peripherals"),
+            ("Logitech G203", "peripherals"),
+            ("Teclado-mecânico ABNT2", "peripherals"),
+        ],
+    )
+    def test_keyword_or_brand(self, title: str, expected: str) -> None:
+        assert niche_of(title) == expected
+
+    def test_reason_names_the_rule(self) -> None:
+        assert CLASSIFIER.classify("Placa de Vídeo RTX 4070") == NicheAssignment(
+            "hardware", "matched 'placa de video'"
+        )
+
+    @pytest.mark.parametrize("title", ["Placa mãe", "Video game", "Mousepad", "SSDX 2"])
+    def test_partial_words_do_not_match(self, title: str) -> None:
+        assert niche_of(title) == UNCATEGORIZED
+
+    @pytest.mark.parametrize(
+        ("title", "expected"),
+        [
+            ("SSDs baratos", "hardware"),
+            ("Teclados mecânicos", "peripherals"),
+            ("Placas de vídeo usadas", "hardware"),
+            ("Kit 3 Capas para SSD Kingston", UNCATEGORIZED),
+        ],
+    )
+    def test_simple_plurals_match_rules_and_exclusions(self, title: str, expected: str) -> None:
+        assert niche_of(title) == expected
+
+    @pytest.mark.parametrize(
+        "title", ["Intel™ SSD 670p", "Kingston™ NV2", "Placa de Vídeo™ RTX 4070", "Kingston® NV2"]
+    )
+    def test_trademark_signs_do_not_glue_to_words(self, title: str) -> None:
+        assert niche_of(title) == "hardware"
+
+    def test_phrase_words_must_be_consecutive(self) -> None:
+        assert niche_of("Placa de som com video") == UNCATEGORIZED
+
+
+@pytest.mark.unit
+class TestExclusionsAndPrecedence:
+    """Exclusions cancel their own niche; the highest priority wins; ties go to the first."""
+
+    def test_exclusion_overrides_a_keyword_match(self) -> None:
+        assert niche_of("Capa para SSD externo") == UNCATEGORIZED
+
+    def test_exclusion_only_cancels_its_own_niche(self) -> None:
+        assert niche_of("Capa de teclado e mouse") == "peripherals"
+
+    def test_excluded_higher_priority_niche_falls_back_to_the_next(self) -> None:
+        """'SSD' matches hardware (priority 20) but 'capa' excludes it; mouse is peripherals."""
+        assert niche_of("Capa para SSD + Mouse") == "peripherals"
+
+    def test_highest_priority_wins_whatever_the_order(self) -> None:
+        title = "Kit teclado + SSD Kingston"
+        assert niche_of(title) == "hardware"
+        assert niche_of(title, RuleNicheClassifier([HARDWARE, PERIPHERALS])) == "hardware"
+
+    def test_equal_priority_goes_to_the_niche_declared_first(self) -> None:
+        a = Niche(id="a", name="A", keywords=("ssd",))
+        b = Niche(id="b", name="B", keywords=("ssd",))
+        assert niche_of("SSD 1TB", RuleNicheClassifier([a, b])) == "a"
+        assert niche_of("SSD 1TB", RuleNicheClassifier([b, a])) == "b"
+
+    def test_unmatched_offer_gets_the_explicit_uncategorized_niche(self) -> None:
+        result = CLASSIFIER.classify("Geladeira Frost Free")
+        assert result == NicheAssignment(UNCATEGORIZED, "no niche rule matched")
+        assert result.is_uncategorized
+        assert not CLASSIFIER.classify("SSD 1TB").is_uncategorized
+
+    def test_empty_title_is_uncategorized(self) -> None:
+        assert niche_of("  ") == UNCATEGORIZED
+
+
+@pytest.mark.unit
+class TestValidation:
+    """Niche rules and the classifier refuse impossible values."""
+
+    @pytest.mark.parametrize(
+        ("kwargs", "message"),
+        [
+            ({"id": "Hardware"}, "lowercase identifier"),
+            ({"id": UNCATEGORIZED}, "reserved"),
+            ({"name": " "}, "name must be a non-empty string"),
+            ({"priority": "1"}, "priority must be an int"),
+            ({"priority": True}, "priority must be an int"),
+            ({"keywords": "ssd"}, "collection of phrases"),
+            ({"keywords": (1,)}, "must contain strings"),
+            ({"keywords": ("!!",)}, "no letters or digits"),
+            ({"keywords": ("C++",)}, "single character"),
+            ({"exclusions": ("---",)}, "no letters or digits"),
+            ({"keywords": (), "brands": ()}, "needs at least one keyword or brand"),
+        ],
+    )
+    def test_invalid_niche(self, kwargs: dict[str, object], message: str) -> None:
+        base: dict[str, object] = {"id": "hw", "name": "HW", "keywords": ("ssd",)}
+        base.update(kwargs)
+        with pytest.raises(ValueError, match=message):
+            Niche(**base)  # type: ignore[arg-type]
+
+    def test_generators_are_read_once(self) -> None:
+        niche = Niche(
+            id="hw",
+            name="HW",
+            keywords=(k for k in ["ssd"]),  # type: ignore[arg-type]
+            brands=("kingston",),
+            exclusions=(e for e in ["capa"]),  # type: ignore[arg-type]
+        )
+        assert (niche.keywords, niche.exclusions) == (("ssd",), ("capa",))
+        assert niche_of("SSD", RuleNicheClassifier([niche])) == "hw"
+        assert niche_of("Capa SSD", RuleNicheClassifier([niche])) == UNCATEGORIZED
+
+    def test_classifier_needs_unique_niches(self) -> None:
+        with pytest.raises(ValueError, match="unique"):
+            RuleNicheClassifier([HARDWARE, HARDWARE])
+        with pytest.raises(ValueError, match="Niche values"):
+            RuleNicheClassifier(["hardware"])  # type: ignore[list-item]
+
+    def test_title_must_be_text(self) -> None:
+        with pytest.raises(TypeError):
+            CLASSIFIER.classify(None)  # type: ignore[arg-type]
+
+
+@pytest.mark.unit
+class TestPortAndConfiguration:
+    """The rule classifier is a NicheClassifier built only from niches.toml."""
+
+    def test_rule_classifier_satisfies_the_port(self) -> None:
+        assert isinstance(CLASSIFIER, NicheClassifier)
+
+    def test_built_from_the_example_configuration(self) -> None:
+        classifier = load_config(EXAMPLES).niche_classifier()
+        assert [n.id for n in classifier.niches] == ["hardware", "peripherals"]
+        assert niche_of("Placa de Vídeo RTX 4070 Nvidia", classifier) == "hardware"
+        assert niche_of("Capa para SSD externo", classifier) == UNCATEGORIZED
+        assert niche_of("Mouse Logitech G203", classifier) == "peripherals"
+
+    def test_no_niche_list_is_hardcoded_in_python(self) -> None:
+        """Acceptance criterion: niche rules come only from TOML, never from source code."""
+        config = load_config(EXAMPLES)
+        rule_words = {
+            value.casefold()
+            for niche in config.niches
+            for value in (niche.id, niche.name, *niche.keywords, *niche.brands, *niche.exclusions)
+        }
+        for path in (
+            SRC / "domain" / "niche.py",
+            SRC / "ports" / "classifier.py",
+            SRC / "config" / "loader.py",
+        ):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            literals = [
+                node.value.casefold()
+                for node in ast.walk(tree)
+                if isinstance(node, ast.Constant) and isinstance(node.value, str)
+            ]
+            assert not rule_words & set(literals), path
+
+    def test_invalid_niches_fail_at_load_time_with_file_and_key(self, tmp_path: Path) -> None:
+        for niche_id, extra in (("uncategorized", ""), ("hw", 'exclusions = ["---"]\n')):
+            target = tmp_path / niche_id
+            shutil.copytree(EXAMPLES, target)
+            (target / "niches.toml").write_text(
+                f'[[niches]]\nid = "{niche_id}"\nname = "X"\nkeywords = ["ssd"]\n{extra}',
+                encoding="utf-8",
+            )
+            with pytest.raises(ConfigError, match=r"^niches\.toml: niches\[0\]"):
+                load_config(target)
+
+    def test_many_niches_stay_fast(self) -> None:
+        niches = [
+            Niche(id=f"n{i}", name=f"N{i}", keywords=tuple(f"w{i}x{j}" for j in range(60)))
+            for i in range(50)
+        ]
+        classifier = RuleNicheClassifier(niches)
+        start = time.perf_counter()
+        for _ in range(200):
+            classifier.classify("nothing here matches any of the rules at all")
+        assert time.perf_counter() - start < 2.0

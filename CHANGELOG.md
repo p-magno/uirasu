@@ -31,7 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`.github/workflows/mutation.yml`) with floors of 70% on `src/uirasu/domain`
   and 50% elsewhere (`scripts/mutation_gate.py`); every undetected mutant is
   listed with its diff in the job summary and a 90-day report artifact (#13).
-- **Architecture Decision Records (`docs/adr/0001` – `docs/adr/0026`):**
+- **Architecture Decision Records (`docs/adr/0001` – `docs/adr/0027`):**
   - Core boundaries & domain decisions (`0001–0010`): public/private boundary
     and `entry_points`, All Rights Reserved license, permitted sources and
     egress gateway, resale-first hybrid radar, `Promotion` vs. `Possible Price
@@ -39,7 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     guard, cascading `Product Key`, configurable `Niches` and Two-Phase
     Publication, English Ubiquitous Language and Uirasu brand, and the
     `v0.1.0–v0.4.0` incremental roadmap.
-  - Technical & milestone decisions (`0011–0026`): `hatchling` + `uv`
+  - Technical & milestone decisions (`0011–0027`): `hatchling` + `uv`
     packaging, monthly GitHub DORA metrics script, dataclass core + Pydantic at
     the edges, numbered SQLite migrations via `PRAGMA user_version`, `aiohttp` +
     `protego` egress gateway, benchmark-selected optional local embeddings,
@@ -49,7 +49,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     SDK over `stdio`, OpenTelemetry `TelemetryPort` with Langfuse/Phoenix
     exporters, Discord webhooks first with gated evolution to Discord bot
     and X API v2, one TOML file per configuration subject, and Seller
-    Reliability precedence with partially reported metrics.
+    Reliability precedence with partially reported metrics, and a title-only
+    NicheClassifier port.
 - **Quality pipeline:** GitHub Actions CI (Ruff, `pytest`, coverage, `pip-audit`),
   weekly Dependabot, and SonarQube Cloud with a mandatory quality gate (#9, #10).
 - **Pure domain core (`src/uirasu/domain/`, standard library only):**
@@ -78,6 +79,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   pricing-error signal (`bug`, `promobug`, `price error`, whole words), is a
   Possible Price Bug: excluded from future baselines and carrying the
   cancellation and physical-receipt warning (#22, ADR 0005).
+- **Niche classification (`src/uirasu/ports/classifier.py`, `src/uirasu/domain/niche.py`):**
+  the `NicheClassifier` port and the Stage 1 deterministic rule classifier built
+  only from `niches.toml` (whole-word keywords and brands, exclusions that cancel
+  their own niche, priority precedence, explicit `uncategorized`) (#20, ADR 0008,
+  [ADR 0027](docs/adr/0027-niche-classifier-port-takes-the-offer-title.md)).
 - **TOML configuration (`src/uirasu/config/`, `config/examples/`):** one file per
   subject (`niches`, `sellers`, `curated`, `routing`, `sources`, `classification`) read with `tomllib`
   and validated with Pydantic v2 at the edge; unknown keys, float amounts, unknown

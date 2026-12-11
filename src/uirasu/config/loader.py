@@ -37,6 +37,7 @@ from pydantic import (
 
 from uirasu.domain.classification import PriceBugRules
 from uirasu.domain.money import InvalidMarketError, Market
+from uirasu.domain.niche import Niche, RuleNicheClassifier
 from uirasu.domain.product_key import ProductKey, ProductKeyKind
 from uirasu.domain.seller import SellerThresholds
 
@@ -153,10 +154,22 @@ class NicheConfig(_Model):
     exclusions: tuple[Text, ...] = ()
 
     @model_validator(mode="after")
-    def _has_something_to_match(self) -> NicheConfig:
-        if not self.keywords and not self.brands:
-            raise ValueError(f"niche {self.id!r} needs at least one keyword or brand")
+    def _is_a_valid_domain_niche(self) -> NicheConfig:
+        # The domain Niche holds the rules (reserved id, phrases with letters or digits, no
+        # one-character rules); building it here reports a problem with the file and key.
+        self.to_niche()
         return self
+
+    def to_niche(self) -> Niche:
+        """The domain Niche for this entry."""
+        return Niche(
+            id=self.id,
+            name=self.name,
+            keywords=self.keywords,
+            brands=self.brands,
+            exclusions=self.exclusions,
+            priority=self.priority,
+        )
 
 
 class _NichesFile(_Model):
@@ -349,6 +362,10 @@ class UirasuConfig(_Model):
     def price_bug_rules(self) -> PriceBugRules:
         """The domain rules for Promotion vs. Possible Price Bug (#22)."""
         return self.price_bug.to_rules()
+
+    def niche_classifier(self) -> RuleNicheClassifier:
+        """The Stage 1 rule classifier built from ``niches.toml`` (#20)."""
+        return RuleNicheClassifier([n.to_niche() for n in self.niches])
 
     def republishes_to_third_party(self, source_id: str) -> bool:
         """Whether a Source opted in to ``third_party`` publication (unknown sources never do)."""
