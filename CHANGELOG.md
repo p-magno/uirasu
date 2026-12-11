@@ -27,6 +27,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `GLOSSARY.md` defining the English Ubiquitous Language for ingestion,
     classification, pricing, links, compliance, routing, publication, and
     purchasing ([ADR 0009](docs/adr/0009-english-ubiquitous-language-and-uirasu-brand.md)).
+- **Mutation testing:** weekly and on-demand `mutmut` workflow
+  (`.github/workflows/mutation.yml`) with floors of 70% on `src/uirasu/domain`
+  and 50% elsewhere (`scripts/mutation_gate.py`); every surviving mutant is
+  listed with its diff in the job summary and a 90-day report artifact (#13).
 - **Architecture Decision Records (`docs/adr/0001` – `docs/adr/0024`):**
   - Core boundaries & domain decisions (`0001–0010`): public/private boundary
     and `entry_points`, All Rights Reserved license, permitted sources and

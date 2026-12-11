@@ -123,3 +123,10 @@ exclude_also = [
 
 [tool.coverage.xml]
 output = "coverage.xml"
+
+[tool.mutmut]
+# Mutation testing (esteira piece 6, issue #13): only product code is mutated; the floors
+# (>=70% in src/uirasu/domain, >=50% elsewhere) are enforced by scripts/mutation_gate.py.
+source_paths = ["src/uirasu/"]
+pytest_add_cli_args_test_selection = ["tests/"]
+pytest_add_cli_args = ["-q", "-p", "no:cacheprovider"]
