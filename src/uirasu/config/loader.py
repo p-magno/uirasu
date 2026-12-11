@@ -6,7 +6,8 @@ The engine's rules live in one TOML file per subject inside one directory:
 - ``sellers.toml``: Seller Reliability floors per retailer (ADR 0005);
 - ``curated.toml``: Curated Items for resale (ADR 0004);
 - ``routing.toml``: Destinations and Routing Rules (ADR 0006, ADR 0010);
-- ``sources.toml``: the per-Source republication policy (ADR 0006).
+- ``sources.toml``: the per-Source republication policy (ADR 0006);
+- ``classification.toml``: Promotion vs. Possible Price Bug triggers (ADR 0005).
 
 Files are parsed with the standard-library ``tomllib`` and validated with Pydantic v2, which is
 allowed here because this module is an adapter at the edge (ADR 0013). Every problem stops loading
@@ -34,6 +35,7 @@ from pydantic import (
     model_validator,
 )
 
+from uirasu.domain.classification import PriceBugRules
 from uirasu.domain.money import InvalidMarketError, Market
 from uirasu.domain.product_key import ProductKey, ProductKeyKind
 from uirasu.domain.seller import SellerThresholds
@@ -44,6 +46,7 @@ __all__ = [
     "CuratedItemConfig",
     "DestinationConfig",
     "NicheConfig",
+    "PriceBugConfig",
     "RetailerSellerPolicy",
     "RoutingRuleConfig",
     "SellerFloors",
@@ -53,7 +56,14 @@ __all__ = [
     "load_config",
 ]
 
-CONFIG_FILES = ("niches.toml", "sellers.toml", "curated.toml", "routing.toml", "sources.toml")
+CONFIG_FILES = (
+    "niches.toml",
+    "sellers.toml",
+    "curated.toml",
+    "routing.toml",
+    "sources.toml",
+    "classification.toml",
+)
 ANY_NICHE = "*"
 
 
@@ -306,6 +316,25 @@ class _SourcesFile(_Model):
         return self
 
 
+class PriceBugConfig(_Model):
+    """Possible Price Bug triggers: extreme discount off the reference price, and signals."""
+
+    extreme_discount_percent: Annotated[ExactDecimal, Field(gt=0, lt=100)]
+    signals: tuple[Text, ...] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _is_valid_for_the_domain(self) -> PriceBugConfig:
+        self.to_rules()
+        return self
+
+    def to_rules(self) -> PriceBugRules:
+        return PriceBugRules(self.extreme_discount_percent, self.signals)
+
+
+class _ClassificationFile(_Model):
+    price_bug: PriceBugConfig
+
+
 class UirasuConfig(_Model):
     """The validated configuration of one directory (ADR 0025)."""
 
@@ -315,6 +344,11 @@ class UirasuConfig(_Model):
     destinations: tuple[DestinationConfig, ...]
     routing_rules: tuple[RoutingRuleConfig, ...]
     sources: tuple[SourcePolicyConfig, ...]
+    price_bug: PriceBugConfig
+
+    def price_bug_rules(self) -> PriceBugRules:
+        """The domain rules for Promotion vs. Possible Price Bug (#22)."""
+        return self.price_bug.to_rules()
 
     def republishes_to_third_party(self, source_id: str) -> bool:
         """Whether a Source opted in to ``third_party`` publication (unknown sources never do)."""
@@ -378,7 +412,7 @@ def _validate(model: type[_ModelT], data: dict[str, Any], file_name: str) -> _Mo
 
 
 def load_config(directory: str | Path) -> UirasuConfig:
-    """Load and validate the five configuration files of ``directory``.
+    """Load and validate the configuration files of ``directory`` (``CONFIG_FILES``).
 
     Raises:
         ConfigError: naming the file and the key of the first file with problems, or a rule
@@ -390,6 +424,9 @@ def load_config(directory: str | Path) -> UirasuConfig:
     curated = _validate(_CuratedFile, _read(folder, "curated.toml"), "curated.toml")
     routing = _validate(_RoutingFile, _read(folder, "routing.toml"), "routing.toml")
     sources = _validate(_SourcesFile, _read(folder, "sources.toml"), "sources.toml")
+    classification = _validate(
+        _ClassificationFile, _read(folder, "classification.toml"), "classification.toml"
+    )
     niche_ids = {n.id for n in niches.niches}
     for number, rule in enumerate(routing.rules):
         if rule.niche != ANY_NICHE and rule.niche not in niche_ids:
@@ -404,4 +441,5 @@ def load_config(directory: str | Path) -> UirasuConfig:
         destinations=routing.destinations,
         routing_rules=routing.rules,
         sources=sources.sources,
+        price_bug=classification.price_bug,
     )
