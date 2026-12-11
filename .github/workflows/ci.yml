@@ -1,0 +1,120 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  lint:
+    name: Lint & Format (Ruff)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up uv and Python
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: "3.11"
+          enable-cache: true
+
+      - name: Sync locked dependencies
+        run: uv sync --locked
+
+      - name: Run Ruff lint checks
+        run: uv run ruff check .
+
+      - name: Verify Ruff formatting
+        run: uv run ruff format --check .
+
+  test:
+    name: Tests & Coverage (pytest)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up uv and Python
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: "3.11"
+          enable-cache: true
+
+      - name: Sync locked dependencies
+        run: uv sync --locked
+
+      - name: Run pytest with XML coverage report
+        run: uv run pytest --cov=uirasu --cov-report=xml --cov-report=term-missing
+
+      - name: Upload coverage XML artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-xml
+          path: coverage.xml
+          if-no-files-found: error
+          retention-days: 14
+
+  audit:
+    name: Dependency Audit (pip-audit)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up uv and Python
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: "3.11"
+          enable-cache: true
+
+      - name: Sync locked dependencies
+        run: uv sync --locked
+
+      - name: Audit pinned dependencies with pip-audit
+        run: |
+          uv export --locked --no-emit-project --all-extras --all-groups \
+            --output-file "${RUNNER_TEMP}/requirements-audit.txt" --quiet
+          uv run pip-audit \
+            --requirement "${RUNNER_TEMP}/requirements-audit.txt" \
+            --require-hashes \
+            --disable-pip
+
+  sonar:
+    name: SonarQube Cloud
+    needs: [test]
+    runs-on: ubuntu-latest
+    # Fork PRs do not receive repository secrets; run only on main pushes or same-repo PRs.
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    env:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+    steps:
+      - name: Checkout repository with full history
+        uses: actions/checkout@v7
+        with:
+          # Full history enables accurate SonarQube git blame and new-code detection.
+          fetch-depth: 0
+
+      - name: Download coverage XML artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: coverage-xml
+          path: .
+
+      - name: Skip SonarQube Cloud scan when SONAR_TOKEN is unset
+        if: env.SONAR_TOKEN == ''
+        run: |
+          echo "::notice::SONAR_TOKEN secret is not configured; skipping SonarQube Cloud scan until repository onboarding is complete."
+
+      # Branch protection on `main` should require the SonarQube Cloud Quality Gate
+      # status check once SONAR_TOKEN is provisioned in repository secrets.
+      - name: Run SonarQube Cloud scan
+        if: env.SONAR_TOKEN != ''
+        uses: SonarSource/sonarqube-scan-action@v8.5.1
