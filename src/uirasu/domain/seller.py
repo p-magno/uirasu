@@ -82,11 +82,15 @@ class SellerThresholds:
     official_store_is_verified: bool = True
 
     def __post_init__(self) -> None:
-        if isinstance(self.first_party_sellers, str) or not all(
-            isinstance(n, str) for n in self.first_party_sellers
-        ):
+        if isinstance(self.first_party_sellers, str):
             raise ValueError("first_party_sellers must be a collection of names, not one string.")
-        names = frozenset(" ".join(n.split()).casefold() for n in self.first_party_sellers)
+        try:
+            given = tuple(self.first_party_sellers)  # read once: a generator is single-use
+        except TypeError:
+            raise ValueError("first_party_sellers must be a collection of names.") from None
+        if not all(isinstance(n, str) for n in given):
+            raise ValueError("first_party_sellers must be a collection of names.")
+        names = frozenset(" ".join(n.split()).casefold() for n in given)
         object.__setattr__(self, "first_party_sellers", names)
         if self.min_rating is not None and not (
             isinstance(self.min_rating, Decimal)

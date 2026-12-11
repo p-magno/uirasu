@@ -77,7 +77,7 @@ class TestVerified:
 
 @pytest.mark.unit
 class TestCaution:
-    """Metrics present but below a floor, or a floor that cannot be checked, with the reason."""
+    """A reported metric below its floor, with the reason (a missing metric is skipped)."""
 
     def test_rating_just_below_the_floor(self) -> None:
         result = evaluate_seller(SellerInfo(rating=Decimal("4.49"), sales=500), FLOORS)
@@ -172,6 +172,7 @@ class TestValidation:
             {"official_store_is_verified": "false"},
             {"first_party_sellers": "Amazon.com.br"},
             {"first_party_sellers": frozenset({1})},
+            {"first_party_sellers": None},
         ],
     )
     def test_invalid_thresholds(self, kwargs: dict[str, object]) -> None:
@@ -254,3 +255,10 @@ class TestOwnerDecisionsAdr0026:
         assert evaluate_seller(seller, FLOORS) == SellerReliability(
             VERIFIED, f"the reported seller metrics meet their floors ({checked})"
         )
+
+
+@pytest.mark.unit
+def test_first_party_sellers_generator_is_read_once() -> None:
+    floors = SellerThresholds(first_party_sellers=(n for n in ["Amazon.com.br"]))  # type: ignore[arg-type]
+    assert floors.first_party_sellers == frozenset({"amazon.com.br"})
+    assert level(SellerInfo(name="Amazon.com.br"), floors) is VERIFIED
