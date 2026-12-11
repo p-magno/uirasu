@@ -11,6 +11,7 @@ Pure and zero-I/O; standard library only (ADR 0013).
 
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -76,6 +77,12 @@ class Offer:
     def __post_init__(self) -> None:
         if not isinstance(self.title, str) or not self.title.strip():
             raise OfferError("title must be a non-empty string.")
+        if len(self.title) > _MAX_TITLE_LENGTH:
+            raise OfferError(f"title is longer than {_MAX_TITLE_LENGTH} characters.")
+        for name in ("store", "coupon", "payment_terms"):
+            value = getattr(self, name)
+            if value is not None and (not isinstance(value, str) or not value.strip()):
+                raise OfferError(f"{name} must be a non-empty string or None.")
         if not isinstance(self.price, Money):
             raise OfferError(f"price must be Money, got {type(self.price).__name__}.")
         if not self.price.is_positive:
@@ -189,21 +196,28 @@ class OfferNormalizer:
 
 @dataclass
 class Deduplicator:
-    """Admits an Offer unless the same Product was admitted at the same price within ``window``.
+    """Drops an Offer when the same Product at the same price was admitted within ``window``.
 
-    For each Product Key it remembers the price and time of the last *admitted* Offer:
+    The key is ``(ProductKey, Money)`` (ADR 0007, issue #18), so a price change is a new key and
+    goes through, and the same product priced in another currency never collides. For each key
+    the time of the last *admitted* Offer is kept:
 
-    - same price inside the window: duplicate (not admitted);
-    - a different price: admitted, even if it returns to an older price (it is news again);
-    - the window expired since the last admitted Offer: admitted again.
+    - an Offer observed before that time plus the window is a duplicate, which also covers late
+      arrivals observed earlier than the admitted one (old news);
+    - once the window has passed, the same product at the same price is admitted again;
+    - suppressed duplicates do not extend the window, so a deal that keeps being reposted is
+      announced once per window instead of being silenced forever.
 
-    Suppressed duplicates do not extend the window, so a deal that keeps being reposted is
-    announced again once per window instead of being silenced forever. Times are compared in both
-    directions, so an Offer observed slightly out of order is still recognized.
+    Expired keys are forgotten as time advances, so memory stays bounded by the offers of one
+    window even if ``prune`` is never called.
     """
 
     window: timedelta
-    _last: dict[ProductKey, tuple[Money, datetime]] = field(default_factory=dict, repr=False)
+    _last: dict[tuple[ProductKey, Money], datetime] = field(default_factory=dict, repr=False)
+    _order: deque[tuple[datetime, tuple[ProductKey, Money]]] = field(
+        default_factory=deque, repr=False
+    )
+    _latest: datetime | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
         if not isinstance(self.window, timedelta) or self.window <= timedelta(0):
@@ -211,27 +225,38 @@ class Deduplicator:
 
     def is_duplicate(self, offer: Offer) -> bool:
         """Whether ``offer`` would be dropped now (does not change any state)."""
-        last = self._last.get(offer.product_key)
-        if last is None:
-            return False
-        price, admitted_at = last
-        return price == offer.price and abs(offer.observed_at - admitted_at) < self.window
+        if not isinstance(offer, Offer):
+            raise TypeError(f"expected Offer, got {type(offer).__name__}.")
+        admitted_at = self._last.get(offer.dedup_key)
+        return admitted_at is not None and offer.observed_at < admitted_at + self.window
 
     def admit(self, offer: Offer) -> bool:
         """Record ``offer`` and return ``True`` when it is new, ``False`` when it is a duplicate."""
-        if not isinstance(offer, Offer):
-            raise TypeError(f"expected Offer, got {type(offer).__name__}.")
         if self.is_duplicate(offer):
             return False
-        self._last[offer.product_key] = (offer.price, offer.observed_at)
+        self._last[offer.dedup_key] = offer.observed_at
+        self._order.append((offer.observed_at, offer.dedup_key))
+        if self._latest is None or offer.observed_at > self._latest:
+            self._latest = offer.observed_at
+        self._expire(self._latest)
         return True
 
+    def _expire(self, now: datetime) -> None:
+        # Admissions arrive mostly in time order, so expired keys sit at the left of the queue.
+        while self._order and self._order[0][0] + self.window <= now:
+            admitted_at, key = self._order.popleft()
+            if self._last.get(key) == admitted_at:
+                del self._last[key]
+
     def prune(self, now: datetime) -> int:
-        """Forget Products last admitted a full window before ``now``; returns how many."""
-        cutoff = _aware_utc(now) - self.window
-        stale = [key for key, (_, admitted_at) in self._last.items() if admitted_at <= cutoff]
+        """Forget every key admitted a full window before ``now``; returns how many."""
+        if not isinstance(now, datetime) or now.tzinfo is None or now.utcoffset() is None:
+            raise ValueError("now must be a timezone-aware datetime.")
+        cutoff = now.astimezone(UTC) - self.window
+        stale = [key for key, admitted_at in self._last.items() if admitted_at <= cutoff]
         for key in stale:
             del self._last[key]
+        self._order = deque(item for item in self._order if item[1] in self._last)
         return len(stale)
 
     def __len__(self) -> int:

@@ -177,6 +177,10 @@ class TestOfferInvariants:
             ({"source": ""}, "source must be a non-empty identifier"),
             ({"url": AMAZON}, "url must be a CanonicalUrl or None"),
             ({"observed_at": datetime(2026, 12, 11, 12, 0)}, "observed_at must be timezone-aware"),
+            ({"title": "x" * 301}, "title is longer than 300"),
+            ({"store": 7}, "store must be a non-empty string or None"),
+            ({"coupon": "   "}, "coupon must be a non-empty string or None"),
+            ({"payment_terms": ""}, "payment_terms must be a non-empty string or None"),
         ],
     )
     def test_invalid_values_are_rejected(self, changes: dict[str, object], message: str) -> None:
@@ -225,12 +229,32 @@ class TestDeduplicator:
             offer_at(5, url="https://amazon.com.br/gp/product/B0BBWH1R8H?psc=1")
         ) is (False)
 
-    def test_price_change_is_news_even_back_to_an_older_price(self) -> None:
+    def test_price_change_goes_through_and_a_recent_price_stays_a_duplicate(self) -> None:
+        """Key = (ProductKey, Money): two sources alternating card and Pix prices do not spam."""
         dedup = Deduplicator(timedelta(hours=1))
         assert dedup.admit(offer_at(0, "349,90")) is True
         assert dedup.admit(offer_at(10, "329,90")) is True
-        assert dedup.admit(offer_at(20, "349,90")) is True
-        assert dedup.admit(offer_at(25, "349,90")) is False
+        assert dedup.admit(offer_at(20, "349,90")) is False
+        assert dedup.admit(offer_at(30, "329,90")) is False
+        assert dedup.admit(offer_at(60, "349,90")) is True
+
+    def test_late_arrival_never_replaces_a_newer_admission(self) -> None:
+        """Review case: an offer observed 2 h earlier must not reset the window."""
+        dedup = Deduplicator(timedelta(hours=1))
+        assert dedup.admit(offer_at(120)) is True
+        assert dedup.admit(offer_at(0)) is False
+        assert dedup.admit(offer_at(125)) is False
+        assert dedup.admit(offer_at(180)) is True
+
+    def test_same_product_in_another_market_never_collides(self) -> None:
+        """Review case: the same ASIN priced in BRL and USD are different keys."""
+        dedup = Deduplicator(timedelta(hours=1))
+        us = OfferNormalizer(MARKET_US).normalize(
+            raw(price="$59.99", url="https://www.amazon.com/dp/B0BBWH1R8H", observed_at=T0)
+        )
+        assert dedup.admit(offer_at(0)) is True
+        assert dedup.admit(us) is True
+        assert dedup.admit(offer_at(10)) is False
 
     def test_equal_amounts_with_different_scale_are_the_same_price(self) -> None:
         dedup = Deduplicator(timedelta(hours=1))
@@ -248,6 +272,8 @@ class TestDeduplicator:
         dedup = Deduplicator(timedelta(hours=1))
         assert dedup.admit(offer_at(30)) is True
         assert dedup.admit(offer_at(5)) is False
+        assert dedup.admit(offer_at(89.9)) is False
+        assert dedup.admit(offer_at(90)) is True
 
     def test_is_duplicate_does_not_change_state(self) -> None:
         dedup = Deduplicator(timedelta(hours=1))
@@ -256,19 +282,35 @@ class TestDeduplicator:
         dedup.admit(offer_at(0))
         assert dedup.is_duplicate(offer_at(10)) is True
 
-    def test_prune_forgets_products_older_than_the_window(self) -> None:
+    def test_prune_forgets_only_keys_older_than_the_window(self) -> None:
         dedup = Deduplicator(timedelta(hours=1))
+        other = "https://www.amazon.com.br/dp/B000000001"
         dedup.admit(offer_at(0))
-        dedup.admit(offer_at(50, url="https://www.amazon.com.br/dp/B000000001"))
+        dedup.admit(offer_at(50, url=other))
         assert dedup.prune(T0 + timedelta(minutes=60)) == 1
         assert len(dedup) == 1
-        assert dedup.admit(offer_at(61)) is True
+        assert dedup.is_duplicate(offer_at(30)) is False  # the t=0 key was forgotten
+        assert dedup.is_duplicate(offer_at(55, url=other)) is True  # the t=50 key was kept
+
+    def test_memory_stays_bounded_without_calling_prune(self) -> None:
+        dedup = Deduplicator(timedelta(hours=1))
+        for minute in range(0, 24 * 60, 5):
+            url = f"https://www.amazon.com.br/dp/B{minute:09d}"
+            assert dedup.admit(offer_at(minute, url=url)) is True
+        assert len(dedup) <= 13  # one window of 5-minute admissions (plus the boundary)
+
+    def test_prune_needs_an_aware_datetime(self) -> None:
+        with pytest.raises(ValueError, match="now must be a timezone-aware datetime"):
+            Deduplicator(timedelta(hours=1)).prune(datetime(2026, 12, 11, 12, 0))
 
     @pytest.mark.parametrize("window", [timedelta(0), timedelta(minutes=-5), 3600])
     def test_window_must_be_a_positive_timedelta(self, window: object) -> None:
         with pytest.raises(ValueError, match="positive timedelta"):
             Deduplicator(window)  # type: ignore[arg-type]
 
-    def test_only_offers_are_admitted(self) -> None:
+    def test_only_offers_are_admitted_or_checked(self) -> None:
+        dedup = Deduplicator(timedelta(hours=1))
         with pytest.raises(TypeError):
-            Deduplicator(timedelta(hours=1)).admit("offer")  # type: ignore[arg-type]
+            dedup.admit("offer")  # type: ignore[arg-type]
+        with pytest.raises(TypeError):
+            dedup.is_duplicate("offer")  # type: ignore[arg-type]
