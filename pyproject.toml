@@ -130,5 +130,6 @@ output = "coverage.xml"
 source_paths = ["src/uirasu/"]
 pytest_add_cli_args_test_selection = ["tests/"]
 pytest_add_cli_args = ["-q", "-p", "no:cacheprovider"]
-# tests/unit/test_mutation_gate.py loads the gate script, so mutmut must copy it into mutants/.
-also_copy = ["scripts/"]
+# Tests read files outside src/ (the gate script, the sample configuration), so mutmut must copy
+# them into mutants/ or the run aborts before checking any mutant.
+also_copy = ["scripts/", "config/"]
