@@ -78,6 +78,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   pricing-error signal (`bug`, `promobug`, `price error`, whole words), is a
   Possible Price Bug: excluded from future baselines and carrying the
   cancellation and physical-receipt warning (#22, ADR 0005).
+- **Niche classification (`src/uirasu/ports/classifier.py`, `src/uirasu/domain/niche.py`):**
+  the `NicheClassifier` port and the Stage 1 deterministic rule classifier built
+  only from `niches.toml` (whole-word keywords and brands, exclusions that cancel
+  their own niche, priority precedence, explicit `uncategorized`) (#20, ADR 0008).
 - **TOML configuration (`src/uirasu/config/`, `config/examples/`):** one file per
   subject (`niches`, `sellers`, `curated`, `routing`, `sources`, `classification`) read with `tomllib`
   and validated with Pydantic v2 at the edge; unknown keys, float amounts, unknown
