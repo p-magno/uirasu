@@ -72,6 +72,8 @@ class TestSellerFloors:
         assert (amazon.min_rating, amazon.min_sales) == (Decimal("4.7"), 500)
         kabum = sellers.floors_for("kabum")
         assert (kabum.min_rating, kabum.min_sales) == (Decimal("4.5"), 100)
+        mercado_livre = sellers.floors_for("mercado_livre")  # overrides only min_sales
+        assert (mercado_livre.min_rating, mercado_livre.min_sales) == (Decimal("4.5"), 1000)
 
     def test_unknown_retailer_uses_defaults(self) -> None:
         sellers = load_config(EXAMPLES).sellers
@@ -142,7 +144,7 @@ class TestFailFast:
     def test_duplicate_ids(self, config_dir: Path) -> None:
         niche = '[[niches]]\nid = "hardware"\nname = "HW"\nkeywords = ["ssd"]\n'
         _write(config_dir, "niches.toml", niche + niche)
-        assert "duplicate niche id 'hardware'" in _error(config_dir)
+        assert _error(config_dir) == "niches.toml: niches[1].id: duplicate niche id 'hardware'"
 
     @pytest.mark.parametrize(
         ("value", "fragment"),
@@ -229,7 +231,34 @@ class TestFailFast:
     def test_rule_names_a_declared_destination(self, config_dir: Path) -> None:
         text = (config_dir / "routing.toml").read_text(encoding="utf-8")
         _write(config_dir, "routing.toml", text.replace('["public-hardware"]', '["nowhere"]'))
-        assert "rules[1] names unknown destination 'nowhere'" in _error(config_dir)
+        assert _error(config_dir) == (
+            "routing.toml: rules[1].destinations: unknown destination 'nowhere'"
+        )
+
+    def test_rule_does_not_list_a_destination_twice(self, config_dir: Path) -> None:
+        text = (config_dir / "routing.toml").read_text(encoding="utf-8")
+        _write(
+            config_dir,
+            "routing.toml",
+            text.replace('["public-hardware"]', '["public-hardware", "public-hardware"]'),
+        )
+        assert "rules[1].destinations: a destination is listed twice" in _error(config_dir)
+
+    def test_invalid_niche_reference_points_at_the_key(self, config_dir: Path) -> None:
+        text = (config_dir / "routing.toml").read_text(encoding="utf-8")
+        _write(
+            config_dir, "routing.toml", text.replace('niche = "hardware"', 'niche = "Bad Niche"')
+        )
+        message = _error(config_dir)
+        assert message.startswith("routing.toml: rules[1].niche: String should match pattern")
+        assert "constrained" not in message
+        assert "literal" not in message
+
+    def test_non_utf8_file_names_the_file(self, config_dir: Path) -> None:
+        (config_dir / "niches.toml").write_bytes(
+            b'[[niches]]\nid = "hw"\nname = "V\xeddeo"\nkeywords = ["ssd"]\n'
+        )
+        assert _error(config_dir).startswith("niches.toml: not UTF-8 text")
 
     def test_rule_names_a_declared_niche(self, config_dir: Path) -> None:
         text = (config_dir / "routing.toml").read_text(encoding="utf-8")

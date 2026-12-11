@@ -111,6 +111,8 @@ Percent = Annotated[ExactDecimal, Field(ge=0, le=100)]
 Rating = Annotated[ExactDecimal, Field(ge=0, le=5)]
 NonNegativeInt = Annotated[StrictInt, Field(ge=0)]
 Identifier = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9_-]{0,63}$")]
+# One type (not a union) so an error points at the key itself, not at Pydantic's union branches.
+NicheReference = Annotated[str, StringConstraints(pattern=r"^(?:\*|[a-z0-9][a-z0-9_-]{0,63})$")]
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 MarketField = Annotated[Market, BeforeValidator(_market)]
 ProductKeyField = Annotated[ProductKey, BeforeValidator(_product_key)]
@@ -120,11 +122,12 @@ class _Model(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, arbitrary_types_allowed=True)
 
 
-def _require_unique(ids: Iterable[str], what: str) -> None:
+def _require_unique(ids: Iterable[str], where: str, what: str) -> None:
+    """Fail on the second occurrence, naming its position (``niches[1].id``)."""
     seen: set[str] = set()
-    for item_id in ids:
+    for index, item_id in enumerate(ids):
         if item_id in seen:
-            raise ValueError(f"duplicate {what} id {item_id!r}")
+            raise ValueError(f"{where}[{index}].id: duplicate {what} id {item_id!r}")
         seen.add(item_id)
 
 
@@ -150,7 +153,7 @@ class _NichesFile(_Model):
 
     @model_validator(mode="after")
     def _unique(self) -> _NichesFile:
-        _require_unique((n.id for n in self.niches), "niche")
+        _require_unique((n.id for n in self.niches), "niches", "niche")
         return self
 
 
@@ -180,7 +183,7 @@ class SellersConfig(_Model):
 
     @model_validator(mode="after")
     def _unique(self) -> SellersConfig:
-        _require_unique((r.id for r in self.retailers), "retailer")
+        _require_unique((r.id for r in self.retailers), "retailers", "retailer")
         return self
 
     def floors_for(self, retailer: str | None) -> SellerFloors:
@@ -232,7 +235,7 @@ class _CuratedFile(_Model):
 
     @model_validator(mode="after")
     def _unique(self) -> _CuratedFile:
-        _require_unique((i.id for i in self.items), "curated item")
+        _require_unique((i.id for i in self.items), "items", "curated item")
         return self
 
 
@@ -249,7 +252,7 @@ class RoutingRuleConfig(_Model):
     """A Routing Rule: (Market, Niche or ``*``, classification) to one or more Destinations."""
 
     market: MarketField
-    niche: Identifier | Literal["*"]
+    niche: NicheReference
     classification: Literal["promotion", "possible_price_bug", "resale_opportunity"]
     destinations: tuple[Identifier, ...] = Field(min_length=1)
 
@@ -260,12 +263,19 @@ class _RoutingFile(_Model):
 
     @model_validator(mode="after")
     def _references(self) -> _RoutingFile:
-        _require_unique((d.id for d in self.destinations), "destination")
+        _require_unique((d.id for d in self.destinations), "destinations", "destination")
         known = {d.id for d in self.destinations}
         for number, rule in enumerate(self.rules):
             for destination in rule.destinations:
                 if destination not in known:
-                    raise ValueError(f"rules[{number}] names unknown destination {destination!r}")
+                    raise ValueError(
+                        f"rules[{number}].destinations: unknown destination {destination!r}"
+                    )
+            if len(set(rule.destinations)) != len(rule.destinations):
+                raise ValueError(
+                    f"rules[{number}].destinations: a destination is listed twice"
+                    " (the offer would be published twice)"
+                )
         return self
 
 
@@ -281,7 +291,7 @@ class _SourcesFile(_Model):
 
     @model_validator(mode="after")
     def _unique(self) -> _SourcesFile:
-        _require_unique((s.id for s in self.sources), "source")
+        _require_unique((s.id for s in self.sources), "sources", "source")
         return self
 
 
@@ -322,7 +332,11 @@ def _describe(error: ValidationError, file_name: str) -> str:
             )
         )
     ]
-    problems = [f"{_location(e['loc'])}: {e['msg']}" for e in real]
+    problems = []
+    for e in real:
+        # Our own checks raise ValueError; Pydantic prefixes those with "Value error, ".
+        message = e["msg"].removeprefix("Value error, ")
+        problems.append(f"{_location(e['loc'])}: {message}" if e["loc"] else message)
     return f"{file_name}: " + "; ".join(problems)
 
 
@@ -335,6 +349,11 @@ def _read(directory: Path, file_name: str) -> dict[str, Any]:
             return tomllib.load(handle)
     except tomllib.TOMLDecodeError as exc:
         raise ConfigError(f"{file_name}: invalid TOML: {exc}") from None
+    except UnicodeDecodeError as exc:
+        raise ConfigError(
+            f"{file_name}: not UTF-8 text (save the file as UTF-8): {exc.reason} "
+            f"at byte {exc.start}"
+        ) from None
 
 
 _ModelT = TypeVar("_ModelT", bound=BaseModel)
