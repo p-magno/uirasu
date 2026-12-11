@@ -223,6 +223,8 @@ class TestNeonReviewRegressions:
             ("iPhone 16 E", "iPhone 16"),
             ("Samsung Galaxy A 55", "Samsung Galaxy 55"),
             ("Livro Friday Black", "Livro"),
+            ("Teclado Mecânico Keychron - 65%", "Teclado Mecânico Keychron - 75%"),
+            ("Chocolate 70%-85%", "Chocolate 70%"),
         ],
     )
     def test_distinct_products_stay_apart(self, left: str, right: str) -> None:
@@ -239,6 +241,9 @@ class TestNeonReviewRegressions:
             ("SSD M.2 NVMe 1TB", "SSD M2 NVMe 1TB"),
             ("SSD 1TB 350 BRL", "SSD 1TB"),
             ("SSD 1TB BRL 350", "SSD 1TB"),
+            ("Monitor 27″ 144Hz", 'Monitor 27" 144Hz'),
+            ("Monitor 27” 144Hz", 'Monitor 27" 144Hz'),
+            ("Teclado Keychron 65% (-15%)", "Teclado Keychron 65%"),
         ],
     )
     def test_same_product_gets_the_same_signature(self, left: str, right: str) -> None:

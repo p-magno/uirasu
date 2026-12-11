@@ -159,8 +159,10 @@ _CURRENCY_SUFFIX_RE = re.compile(
 )
 # Only discounts are noise ("15% OFF", "-15%", "15% de desconto"); other percentages identify the
 # product (a 65% keyboard is not a 75% keyboard, 70% chocolate is not 85%) and become "65pct".
+# A minus sign is a discount only when it is glued to the number and starts a word ("-15%"); a
+# spaced dash is a separator ("Keychron - 65%") and a dash between numbers is a range ("70%-85%").
 _DISCOUNT_RE = re.compile(
-    r"(?:-\s*" + _NUMBER_START + r"\d+(?:[.,]\d+)?\s*%)"
+    r"(?:(?<![^\s(\[])-" + _NUMBER_START + r"\d+(?:[.,]\d+)?\s*%)"
     r"|(?:" + _NUMBER_START + r"\d+(?:[.,]\d+)?\s*%\s*"
     r"(?:off\b|de\s+desconto\b|desconto\b|de\s+descuento\b|descuento\b|discount\b))"
 )
@@ -188,13 +190,16 @@ _NATIVE_VALUE_RE = re.compile(r"[a-z0-9_]+:\S+")
 # Trademark-like signs would otherwise decompose (NFKD) into letters glued to the word: "Core™"
 # would become "coretm".
 _MARKS = str.maketrans(dict.fromkeys("™®©℠℗", " "))
+_INCH_MARKS = str.maketrans(dict.fromkeys("”“″〃", '"'))
 
 
 def _fold(text: str) -> str:
     """Lowercase ASCII-ish text: diacritics stripped, compatibility forms and quotes unified."""
-    decomposed = unicodedata.normalize("NFKD", text.translate(_MARKS))
+    # Quotes and primes become '"' before NFKD, which would split the double prime into two primes.
+    unified = text.translate(_MARKS).translate(_INCH_MARKS)
+    decomposed = unicodedata.normalize("NFKD", unified)
     stripped = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
-    return stripped.casefold().replace("”", '"').replace("“", '"').replace("″", '"')
+    return stripped.casefold()
 
 
 def _drop_phrases(tokens: list[str]) -> list[str]:
