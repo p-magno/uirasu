@@ -31,7 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`.github/workflows/mutation.yml`) with floors of 70% on `src/uirasu/domain`
   and 50% elsewhere (`scripts/mutation_gate.py`); every undetected mutant is
   listed with its diff in the job summary and a 90-day report artifact (#13).
-- **Architecture Decision Records (`docs/adr/0001` – `docs/adr/0024`):**
+- **Architecture Decision Records (`docs/adr/0001` – `docs/adr/0025`):**
   - Core boundaries & domain decisions (`0001–0010`): public/private boundary
     and `entry_points`, All Rights Reserved license, permitted sources and
     egress gateway, resale-first hybrid radar, `Promotion` vs. `Possible Price
@@ -39,7 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     guard, cascading `Product Key`, configurable `Niches` and Two-Phase
     Publication, English Ubiquitous Language and Uirasu brand, and the
     `v0.1.0–v0.4.0` incremental roadmap.
-  - Technical & milestone decisions (`0011–0024`): `hatchling` + `uv`
+  - Technical & milestone decisions (`0011–0025`): `hatchling` + `uv`
     packaging, monthly GitHub DORA metrics script, dataclass core + Pydantic at
     the edges, numbered SQLite migrations via `PRAGMA user_version`, `aiohttp` +
     `protego` egress gateway, benchmark-selected optional local embeddings,
@@ -47,8 +47,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     optional `scikit-learn` + `skops` supervised ML, provider-agnostic async LLM
     enricher, pure-Python model router/cache/budget guard, official Python `mcp`
     SDK over `stdio`, OpenTelemetry `TelemetryPort` with Langfuse/Phoenix
-    exporters, and Discord webhooks first with gated evolution to Discord bot
-    and X API v2.
+    exporters, Discord webhooks first with gated evolution to Discord bot
+    and X API v2, and one TOML file per configuration subject.
 - **Quality pipeline:** GitHub Actions CI (Ruff, `pytest`, coverage, `pip-audit`),
   weekly Dependabot, and SonarQube Cloud with a mandatory quality gate (#9, #10).
 - **Pure domain core (`src/uirasu/domain/`, standard library only):**
@@ -60,6 +60,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     apart (`500GB` vs `1TB`, `RTX 4070` vs `RTX 4070 Ti`), with a precedence
     seam for EAN/GTIN keys and curated aliases (#17,
     [ADR 0007](docs/adr/0007-cascading-product-key-and-ean-evolution.md)).
+- **TOML configuration (`src/uirasu/config/`, `config/examples/`):** one file per
+  subject (`niches`, `sellers`, `curated`, `routing`, `sources`) read with `tomllib`
+  and validated with Pydantic v2 at the edge; unknown keys, float amounts, unknown
+  markets or product keys, and routing rules that name undeclared destinations or
+  niches stop loading with the file and key in the message (#19,
+  [ADR 0025](docs/adr/0025-one-toml-file-per-configuration-subject.md)).
 - **Specifications, plans, and vertical-slice tasks (`specs/`):**
   - `specs/001-v0-1-domain-core-and-quality-pipeline/` (`v0.1.0`)
   - `specs/002-v0-2-price-history-anomaly-egress-gateway/` (`v0.2.0`)

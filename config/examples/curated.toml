@@ -1,0 +1,27 @@
+# Curated Items for resale (ADR 0004, ADR 0025). Synthetic example: the real list lives only in
+# the private repository. Amounts are strings in the item's market currency, so they stay exact.
+# Net Margin = expected resale price - purchase price - shipping - marketplace fees.
+
+[[items]]
+id = "ssd-nv2-1tb"
+name = "SSD Kingston NV2 1TB"
+market = "BR"
+product_keys = ["native:amazon:B0EXAMPLE1", "title:1tb kingston nv2 ssd"]
+expected_resale_price = "450.00"
+shipping_cost = "25.00"
+marketplace_fee_percent = "12"
+marketplace_fee_fixed = "6.00"
+min_net_margin = "40.00"
+min_net_margin_percent = "10"
+
+[[items]]
+id = "mouse-g203"
+name = "Mouse Logitech G203"
+market = "BR"
+product_keys = ["title:g203 logitech mouse"]
+expected_resale_price = "140.00"
+shipping_cost = "18.00"
+marketplace_fee_percent = "12"
+marketplace_fee_fixed = "0"
+min_net_margin = "20.00"
+min_net_margin_percent = "15"

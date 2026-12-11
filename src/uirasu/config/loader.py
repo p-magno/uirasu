@@ -1,0 +1,396 @@
+"""TOML configuration loader and edge validation (ADR 0001, ADR 0013, ADR 0025).
+
+The engine's rules live in one TOML file per subject inside one directory:
+
+- ``niches.toml``: the Niche taxonomy (ADR 0008);
+- ``sellers.toml``: Seller Reliability floors per retailer (ADR 0005);
+- ``curated.toml``: Curated Items for resale (ADR 0004);
+- ``routing.toml``: Destinations and Routing Rules (ADR 0006, ADR 0010);
+- ``sources.toml``: the per-Source republication policy (ADR 0006).
+
+Files are parsed with the standard-library ``tomllib`` and validated with Pydantic v2, which is
+allowed here because this module is an adapter at the edge (ADR 0013). Every problem stops loading
+with a ``ConfigError`` naming the file and the key. Unknown keys are refused, so a typo never
+silently disables a rule, and amounts are written as strings so they stay exact ``Decimal`` values.
+"""
+
+from __future__ import annotations
+
+import tomllib
+from collections.abc import Iterable
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+from typing import Annotated, Any, Literal, TypeVar
+
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StrictInt,
+    StringConstraints,
+    ValidationError,
+    model_validator,
+)
+
+from uirasu.domain.money import InvalidMarketError, Market
+from uirasu.domain.product_key import ProductKey, ProductKeyKind
+
+__all__ = [
+    "CONFIG_FILES",
+    "ConfigError",
+    "CuratedItemConfig",
+    "DestinationConfig",
+    "NicheConfig",
+    "RetailerSellerPolicy",
+    "RoutingRuleConfig",
+    "SellerFloors",
+    "SellersConfig",
+    "SourcePolicyConfig",
+    "UirasuConfig",
+    "load_config",
+]
+
+CONFIG_FILES = ("niches.toml", "sellers.toml", "curated.toml", "routing.toml", "sources.toml")
+ANY_NICHE = "*"
+
+
+class ConfigError(ValueError):
+    """Raised when the configuration directory is missing a file or holds invalid values."""
+
+
+def _exact_decimal(value: object) -> Decimal:
+    if isinstance(value, bool | float):
+        raise ValueError(
+            'write amounts and percentages as strings (for example "450.00") so they stay exact'
+        )
+    if isinstance(value, Decimal):
+        number = value
+    elif isinstance(value, int):
+        return Decimal(value)
+    elif isinstance(value, str):
+        try:
+            number = Decimal(value.strip())
+        except InvalidOperation:
+            raise ValueError(f"not a decimal number: {value!r}") from None
+    else:
+        raise ValueError(f"expected a decimal string, got {type(value).__name__}")
+    if not number.is_finite():
+        raise ValueError(f"not a finite decimal number: {value!r}")
+    return number
+
+
+def _market(value: object) -> Market:
+    if isinstance(value, Market):
+        return value
+    if not isinstance(value, str):
+        raise ValueError(f"expected a market code such as 'BR', got {type(value).__name__}")
+    try:
+        return Market.for_country(value)
+    except InvalidMarketError as exc:
+        raise ValueError(str(exc)) from None
+
+
+def _product_key(value: object) -> ProductKey:
+    if isinstance(value, ProductKey):
+        return value
+    if not isinstance(value, str) or ":" not in value:
+        raise ValueError("expected 'native:<retailer>:<id>' or 'title:<signature>'")
+    kind, _, key = value.partition(":")
+    try:
+        return ProductKey(ProductKeyKind(kind), key)
+    except ValueError as exc:  # ProductKeyError is a ValueError, and so is an unknown kind
+        raise ValueError(f"invalid product key {value!r}: {exc}") from None
+
+
+ExactDecimal = Annotated[Decimal, BeforeValidator(_exact_decimal)]
+NonNegativeDecimal = Annotated[ExactDecimal, Field(ge=0)]
+PositiveDecimal = Annotated[ExactDecimal, Field(gt=0)]
+Percent = Annotated[ExactDecimal, Field(ge=0, le=100)]
+Rating = Annotated[ExactDecimal, Field(ge=0, le=5)]
+NonNegativeInt = Annotated[StrictInt, Field(ge=0)]
+Identifier = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9_-]{0,63}$")]
+# One type (not a union) so an error points at the key itself, not at Pydantic's union branches.
+NicheReference = Annotated[str, StringConstraints(pattern=r"^(?:\*|[a-z0-9][a-z0-9_-]{0,63})$")]
+Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+MarketField = Annotated[Market, BeforeValidator(_market)]
+ProductKeyField = Annotated[ProductKey, BeforeValidator(_product_key)]
+
+
+class _Model(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True, arbitrary_types_allowed=True)
+
+
+def _require_unique(ids: Iterable[str], where: str, what: str) -> None:
+    """Fail on the second occurrence, naming its position (``niches[1].id``)."""
+    seen: set[str] = set()
+    for index, item_id in enumerate(ids):
+        if item_id in seen:
+            raise ValueError(f"{where}[{index}].id: duplicate {what} id {item_id!r}")
+        seen.add(item_id)
+
+
+class NicheConfig(_Model):
+    """One Niche rule: matching keywords or brands, minus exclusions."""
+
+    id: Identifier
+    name: Text
+    priority: StrictInt = 0
+    keywords: tuple[Text, ...] = ()
+    brands: tuple[Text, ...] = ()
+    exclusions: tuple[Text, ...] = ()
+
+    @model_validator(mode="after")
+    def _has_something_to_match(self) -> NicheConfig:
+        if not self.keywords and not self.brands:
+            raise ValueError(f"niche {self.id!r} needs at least one keyword or brand")
+        return self
+
+
+class _NichesFile(_Model):
+    niches: tuple[NicheConfig, ...] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _unique(self) -> _NichesFile:
+        _require_unique((n.id for n in self.niches), "niches", "niche")
+        return self
+
+
+class SellerFloors(_Model):
+    """Default floors a seller's structured metrics must reach to be ``verified``."""
+
+    min_rating: Rating | None = None
+    min_sales: NonNegativeInt | None = None
+    official_store_is_verified: StrictBool = True
+
+
+class RetailerSellerPolicy(_Model):
+    """Per-retailer first-party sellers and floors; unset floors fall back to the defaults."""
+
+    id: Identifier
+    first_party_sellers: tuple[Text, ...] = ()
+    min_rating: Rating | None = None
+    min_sales: NonNegativeInt | None = None
+    official_store_is_verified: StrictBool | None = None
+
+
+class SellersConfig(_Model):
+    """The whole ``sellers.toml``: defaults plus per-retailer policies."""
+
+    defaults: SellerFloors
+    retailers: tuple[RetailerSellerPolicy, ...] = ()
+
+    @model_validator(mode="after")
+    def _unique(self) -> SellersConfig:
+        _require_unique((r.id for r in self.retailers), "retailers", "retailer")
+        return self
+
+    def floors_for(self, retailer: str | None) -> SellerFloors:
+        """Effective floors for a retailer: its own values over the defaults."""
+        policy = next((r for r in self.retailers if r.id == retailer), None)
+        if policy is None:
+            return self.defaults
+        return SellerFloors(
+            min_rating=self.defaults.min_rating if policy.min_rating is None else policy.min_rating,
+            min_sales=self.defaults.min_sales if policy.min_sales is None else policy.min_sales,
+            official_store_is_verified=(
+                self.defaults.official_store_is_verified
+                if policy.official_store_is_verified is None
+                else policy.official_store_is_verified
+            ),
+        )
+
+    def first_party_sellers(self, retailer: str | None) -> tuple[str, ...]:
+        """Sellers that count as the retailer itself (always ``verified``)."""
+        policy = next((r for r in self.retailers if r.id == retailer), None)
+        return () if policy is None else policy.first_party_sellers
+
+
+class CuratedItemConfig(_Model):
+    """A Curated Item: product keys, expected resale value, costs, and minimum Net Margin."""
+
+    id: Identifier
+    name: Text
+    market: MarketField
+    product_keys: tuple[ProductKeyField, ...] = Field(min_length=1)
+    expected_resale_price: PositiveDecimal
+    shipping_cost: NonNegativeDecimal = Decimal(0)
+    marketplace_fee_percent: Percent = Decimal(0)
+    marketplace_fee_fixed: NonNegativeDecimal = Decimal(0)
+    min_net_margin: NonNegativeDecimal | None = None
+    min_net_margin_percent: NonNegativeDecimal | None = None
+
+    @model_validator(mode="after")
+    def _has_a_margin_floor(self) -> CuratedItemConfig:
+        if self.min_net_margin is None and self.min_net_margin_percent is None:
+            raise ValueError(
+                f"curated item {self.id!r} needs min_net_margin and/or min_net_margin_percent"
+            )
+        return self
+
+
+class _CuratedFile(_Model):
+    items: tuple[CuratedItemConfig, ...]
+
+    @model_validator(mode="after")
+    def _unique(self) -> _CuratedFile:
+        _require_unique((i.id for i in self.items), "items", "curated item")
+        return self
+
+
+class DestinationConfig(_Model):
+    """A Destination: who owns the audience, which Publisher, and the address it understands."""
+
+    id: Identifier
+    kind: Literal["personal", "third_party"]
+    publisher: Identifier
+    target: Text
+
+
+class RoutingRuleConfig(_Model):
+    """A Routing Rule: (Market, Niche or ``*``, classification) to one or more Destinations."""
+
+    market: MarketField
+    niche: NicheReference
+    classification: Literal["promotion", "possible_price_bug", "resale_opportunity"]
+    destinations: tuple[Identifier, ...] = Field(min_length=1)
+
+
+class _RoutingFile(_Model):
+    destinations: tuple[DestinationConfig, ...] = Field(min_length=1)
+    rules: tuple[RoutingRuleConfig, ...] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _references(self) -> _RoutingFile:
+        _require_unique((d.id for d in self.destinations), "destinations", "destination")
+        known = {d.id for d in self.destinations}
+        for number, rule in enumerate(self.rules):
+            for destination in rule.destinations:
+                if destination not in known:
+                    raise ValueError(
+                        f"rules[{number}].destinations: unknown destination {destination!r}"
+                    )
+            if len(set(rule.destinations)) != len(rule.destinations):
+                raise ValueError(
+                    f"rules[{number}].destinations: a destination is listed twice"
+                    " (the offer would be published twice)"
+                )
+        return self
+
+
+class SourcePolicyConfig(_Model):
+    """Per-Source republication policy: ``third_party`` publication is opt-in."""
+
+    id: Identifier
+    third_party_republication: StrictBool = False
+
+
+class _SourcesFile(_Model):
+    sources: tuple[SourcePolicyConfig, ...] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _unique(self) -> _SourcesFile:
+        _require_unique((s.id for s in self.sources), "sources", "source")
+        return self
+
+
+class UirasuConfig(_Model):
+    """The validated configuration of one directory (ADR 0025)."""
+
+    niches: tuple[NicheConfig, ...]
+    sellers: SellersConfig
+    curated_items: tuple[CuratedItemConfig, ...]
+    destinations: tuple[DestinationConfig, ...]
+    routing_rules: tuple[RoutingRuleConfig, ...]
+    sources: tuple[SourcePolicyConfig, ...]
+
+    def republishes_to_third_party(self, source_id: str) -> bool:
+        """Whether a Source opted in to ``third_party`` publication (unknown sources never do)."""
+        return any(s.id == source_id and s.third_party_republication for s in self.sources)
+
+
+def _location(loc: tuple[int | str, ...]) -> str:
+    text = ""
+    for part in loc:
+        text += f"[{part}]" if isinstance(part, int) else (f".{part}" if text else str(part))
+    return text or "(file)"
+
+
+def _describe(error: ValidationError, file_name: str) -> str:
+    errors = error.errors(include_url=False)
+    # When an item of a list is invalid, Pydantic also reports the list as too short (it counts
+    # only the valid items). That echo hides the real cause, so it is dropped.
+    item_locs = [e["loc"] for e in errors]
+    real = [
+        e
+        for e in errors
+        if not (
+            e["type"] == "too_short"
+            and any(
+                loc[: len(e["loc"])] == e["loc"] and len(loc) > len(e["loc"]) for loc in item_locs
+            )
+        )
+    ]
+    problems = []
+    for e in real:
+        # Our own checks raise ValueError; Pydantic prefixes those with "Value error, ".
+        message = e["msg"].removeprefix("Value error, ")
+        problems.append(f"{_location(e['loc'])}: {message}" if e["loc"] else message)
+    return f"{file_name}: " + "; ".join(problems)
+
+
+def _read(directory: Path, file_name: str) -> dict[str, Any]:
+    path = directory / file_name
+    if not path.is_file():
+        raise ConfigError(f"{file_name}: file not found in {directory}")
+    try:
+        with path.open("rb") as handle:
+            return tomllib.load(handle)
+    except tomllib.TOMLDecodeError as exc:
+        raise ConfigError(f"{file_name}: invalid TOML: {exc}") from None
+    except UnicodeDecodeError as exc:
+        raise ConfigError(
+            f"{file_name}: not UTF-8 text (save the file as UTF-8): {exc.reason} "
+            f"at byte {exc.start}"
+        ) from None
+
+
+_ModelT = TypeVar("_ModelT", bound=BaseModel)
+
+
+def _validate(model: type[_ModelT], data: dict[str, Any], file_name: str) -> _ModelT:
+    try:
+        return model.model_validate(data)
+    except ValidationError as exc:
+        raise ConfigError(_describe(exc, file_name)) from None
+
+
+def load_config(directory: str | Path) -> UirasuConfig:
+    """Load and validate the five configuration files of ``directory``.
+
+    Raises:
+        ConfigError: naming the file and the key of the first file with problems, or a rule
+            that names a niche missing from ``niches.toml``.
+    """
+    folder = Path(directory)
+    niches = _validate(_NichesFile, _read(folder, "niches.toml"), "niches.toml")
+    sellers = _validate(SellersConfig, _read(folder, "sellers.toml"), "sellers.toml")
+    curated = _validate(_CuratedFile, _read(folder, "curated.toml"), "curated.toml")
+    routing = _validate(_RoutingFile, _read(folder, "routing.toml"), "routing.toml")
+    sources = _validate(_SourcesFile, _read(folder, "sources.toml"), "sources.toml")
+    niche_ids = {n.id for n in niches.niches}
+    for number, rule in enumerate(routing.rules):
+        if rule.niche != ANY_NICHE and rule.niche not in niche_ids:
+            raise ConfigError(
+                f"routing.toml: rules[{number}].niche: unknown niche {rule.niche!r}"
+                " (not in niches.toml)"
+            )
+    return UirasuConfig(
+        niches=niches.niches,
+        sellers=sellers,
+        curated_items=curated.items,
+        destinations=routing.destinations,
+        routing_rules=routing.rules,
+        sources=sources.sources,
+    )

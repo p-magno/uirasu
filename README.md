@@ -1,5 +1,7 @@
 # Uirasu
 
+[![CI](https://github.com/p-magno/uirasu/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/p-magno/uirasu/actions/workflows/ci.yml)
+[![Mutation](https://github.com/p-magno/uirasu/actions/workflows/mutation.yml/badge.svg?branch=main)](https://github.com/p-magno/uirasu/actions/workflows/mutation.yml)
 [![License: All Rights Reserved](https://img.shields.io/badge/License-All%20Rights%20Reserved-374151)](./LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB)](./docs/adr/0011-packaging-hatchling-and-uv.md)
 [![Status: v0.1.0 in progress](https://img.shields.io/badge/Status-v0.1.0%20in%20progress-D97706)](./specs/001-v0-1-domain-core-and-quality-pipeline/spec.md)
@@ -8,9 +10,9 @@
 
 It ingests **Offers** from permitted **Sources**, normalizes multi-currency pricing and **Canonical URLs**, evaluates **Seller Reliability**, separates **Promotions** from **Possible Price Bugs**, calculates exact **Net Margin** for curated resale tracking, and routes alerts to personal or public **Destinations** with compliance enforced by design.
 
-> **Current status & origin:** An initial collector/forwarder prototype was built in a separate private repository on **2026-12-07 – 2026-12-08**. This public engine repository started on **2026-12-09** and is being built cleanly, **issue by issue**, from its domain glossary, 24 Architecture Decision Records, and milestone specifications.
+> **Current status & origin:** An initial collector/forwarder prototype was built in a separate private repository on **2026-12-07 – 2026-12-08**. This public engine repository started on **2026-12-09** and is being built cleanly, **issue by issue**, from its domain glossary, Architecture Decision Records, and milestone specifications.
 >
-> Today, `main` contains the complete domain glossary, ADRs `0001–0024`, specifications/plans/tasks for `v0.1.0–v0.4.0`, and repository governance. The installable Python package, CI quality gates, pure domain core, and offline demo are being implemented next under milestone `v0.1.0`.
+> Today, `main` contains the domain glossary, ADRs `0001–0025`, specifications/plans/tasks for `v0.1.0–v0.4.0`, repository governance, the installable package, CI quality gates (Ruff, `pytest` with coverage, `pip-audit`, SonarQube Cloud, weekly mutation testing), the first pure domain slices (`Money`/`Market`, `CanonicalUrl`, cascading `ProductKey`), and the TOML configuration loader. The rest of the domain core and the offline demo are being implemented under milestone `v0.1.0`.
 
 ---
 
@@ -75,7 +77,7 @@ Uirasu is organized into four incremental milestones ([ADR 0010](./docs/adr/0010
 | Resource | Purpose |
 | --- | --- |
 | [`GLOSSARY.md`](./GLOSSARY.md) | Canonical Ubiquitous Language shared across docs, specs, and code |
-| [`docs/adr/`](./docs/adr/) | 24 accepted Architecture Decision Records (`0001`–`0024`) with options and owner rationale |
+| [`docs/adr/`](./docs/adr/) | 25 accepted Architecture Decision Records (`0001`–`0025`) with options and owner rationale |
 | [`specs/`](./specs/) | Feature specifications, implementation plans, and vertical-slice TDD tasks for `v0.1.0–v0.4.0` |
 | [`SECURITY.md`](./SECURITY.md) | Private vulnerability reporting policy and security boundaries |
 | [`AI-USAGE.md`](./AI-USAGE.md) | Transparent record of AI-assisted work and owner review |
