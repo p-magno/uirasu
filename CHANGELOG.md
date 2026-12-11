@@ -66,6 +66,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     at the same price inside a time window (late arrivals included) while letting
     price changes and expired windows through; memory is capped by
     `max_entries` and never depends on the offers' own clocks (#18).
+- **Seller Reliability (`src/uirasu/domain/seller.py`):** `verified` (first-party
+  seller, official store, or the reported metrics meeting their floors),
+  `caution` with the reason (a reported metric below its floor; suppresses
+  automatic resale alerts), and `unreported` (no seller data, never discarded),
+  with per-retailer thresholds from `sellers.toml` (#21, ADR 0005,
+  [ADR 0026](docs/adr/0026-seller-reliability-precedence-and-partial-metrics.md)).
 - **TOML configuration (`src/uirasu/config/`, `config/examples/`):** one file per
   subject (`niches`, `sellers`, `curated`, `routing`, `sources`) read with `tomllib`
   and validated with Pydantic v2 at the edge; unknown keys, float amounts, unknown

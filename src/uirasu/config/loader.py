@@ -36,6 +36,7 @@ from pydantic import (
 
 from uirasu.domain.money import InvalidMarketError, Market
 from uirasu.domain.product_key import ProductKey, ProductKeyKind
+from uirasu.domain.seller import SellerThresholds
 
 __all__ = [
     "CONFIG_FILES",
@@ -205,6 +206,16 @@ class SellersConfig(_Model):
         """Sellers that count as the retailer itself (always ``verified``)."""
         policy = next((r for r in self.retailers if r.id == retailer), None)
         return () if policy is None else policy.first_party_sellers
+
+    def thresholds_for(self, retailer: str | None) -> SellerThresholds:
+        """The domain thresholds Seller Reliability uses for a retailer (#21)."""
+        floors = self.floors_for(retailer)
+        return SellerThresholds(
+            first_party_sellers=frozenset(self.first_party_sellers(retailer)),
+            min_rating=floors.min_rating,
+            min_sales=floors.min_sales,
+            official_store_is_verified=floors.official_store_is_verified,
+        )
 
 
 class CuratedItemConfig(_Model):
