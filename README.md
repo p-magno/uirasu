@@ -12,7 +12,7 @@ It ingests **Offers** from permitted **Sources**, normalizes multi-currency pric
 
 > **Current status & origin:** An initial collector/forwarder prototype was built in a separate private repository on **2026-12-07 – 2026-12-08**. This public engine repository started on **2026-12-09** and is being built cleanly, **issue by issue**, from its domain glossary, Architecture Decision Records, and milestone specifications.
 >
-> Today, `main` contains the domain glossary, ADRs `0001–0025`, specifications/plans/tasks for `v0.1.0–v0.4.0`, repository governance, the installable package, CI quality gates (Ruff, `pytest` with coverage, `pip-audit`, SonarQube Cloud, weekly mutation testing), the first pure domain slices (`Money`/`Market`, `CanonicalUrl`, cascading `ProductKey`), and the TOML configuration loader. The rest of the domain core and the offline demo are being implemented under milestone `v0.1.0`.
+> Today, `main` contains the domain glossary, ADRs `0001–0026`, specifications/plans/tasks for `v0.1.0–v0.4.0`, repository governance, the installable package, CI quality gates (Ruff, `pytest` with coverage, `pip-audit`, SonarQube Cloud, weekly mutation testing), the first pure domain slices (`Money`/`Market`, `CanonicalUrl`, cascading `ProductKey`), and the TOML configuration loader. The rest of the domain core and the offline demo are being implemented under milestone `v0.1.0`.
 
 ---
 
@@ -77,7 +77,7 @@ Uirasu is organized into four incremental milestones ([ADR 0010](./docs/adr/0010
 | Resource | Purpose |
 | --- | --- |
 | [`GLOSSARY.md`](./GLOSSARY.md) | Canonical Ubiquitous Language shared across docs, specs, and code |
-| [`docs/adr/`](./docs/adr/) | 25 accepted Architecture Decision Records (`0001`–`0025`) with options and owner rationale |
+| [`docs/adr/`](./docs/adr/) | 26 accepted Architecture Decision Records (`0001`–`0026`) with options and owner rationale |
 | [`specs/`](./specs/) | Feature specifications, implementation plans, and vertical-slice TDD tasks for `v0.1.0–v0.4.0` |
 | [`SECURITY.md`](./SECURITY.md) | Private vulnerability reporting policy and security boundaries |
 | [`AI-USAGE.md`](./AI-USAGE.md) | Transparent record of AI-assisted work and owner review |
