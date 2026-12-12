@@ -1,65 +1,134 @@
-"""ETag / If-None-Match conditional HTTP cache (ADR 0003).
+"""ETag / If-None-Match conditional HTTP cache (ADR 0003, RFC 9111).
 
-The gateway asks ``conditional_headers(url)`` before a GET and sends ``If-None-Match`` when it has
-an ETag; ``resolve(url, response)`` then returns the cached response (marked ``from_cache``) on
-``304 Not Modified``, stores a fresh ``200`` that carries an ETag (unless ``Cache-Control:
-no-store``), and passes everything else through. The cache lives in memory and keeps at most
-``max_entries`` URLs, dropping the least recently used.
+A private, in-memory cache for the gateway's GET requests:
+
+- ``conditional_headers(request)`` gives ``If-None-Match`` when the URL has a stored ETag;
+- ``resolve(request, response)`` returns the stored response (marked ``from_cache``) on
+  ``304 Not Modified``, with the headers the 304 carries merged in (RFC 9111 §4.3.4); stores a fresh
+  ``200`` with an ETag; and drops the stored entry when any other response arrives for the URL,
+  since the old copy may be stale.
+
+Only plain GETs are cached: HEAD, requests with ``Authorization``, and responses with ``Vary`` or
+``Cache-Control: no-store`` are never stored, and a successful POST or PATCH drops the URL's entry
+(RFC 9111 §4.4). URLs are compared with a lowercase scheme and host, the default port dropped,
+an empty path as ``/``, and no fragment. Size is bounded by entry count and total body bytes,
+least recently used out first.
 """
 
 from __future__ import annotations
 
 from collections import OrderedDict
 from dataclasses import dataclass, field, replace
+from urllib.parse import urlsplit, urlunsplit
 
-from uirasu.ports.http_client import HttpResponse
+from uirasu.ports.http_client import HttpRequest, HttpResponse
 
 __all__ = ["HttpCache"]
 
 _NOT_MODIFIED = 304
 _OK = 200
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+_UNSAFE = frozenset({"POST", "PATCH"})
+_NOT_MERGED = frozenset({"content-length"})  # a 304 says nothing about the stored body's size
+
+
+def _cache_key(url: str) -> str:
+    parts = urlsplit(url)
+    scheme = parts.scheme.lower()
+    netloc = (parts.hostname or "").lower()
+    if ":" in netloc:
+        netloc = f"[{netloc}]"
+    if parts.port is not None and parts.port != _DEFAULT_PORTS.get(scheme):
+        netloc = f"{netloc}:{parts.port}"
+    return urlunsplit((scheme, netloc, parts.path or "/", parts.query, ""))
+
+
+def _no_store(response: HttpResponse) -> bool:
+    return "no-store" in (response.header("cache-control") or "").lower()
+
+
+def _positive_int(value: object, name: str) -> None:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ValueError(f"{name} must be a positive int.")
 
 
 @dataclass
 class HttpCache:
-    """In-memory, size-bounded ETag cache keyed by request URL."""
+    """Private, size-bounded ETag cache for GET requests."""
 
     max_entries: int = 1000
-    _entries: OrderedDict[str, tuple[str, HttpResponse]] = field(
-        default_factory=OrderedDict, repr=False
-    )
+    max_bytes: int = 32 * 1024 * 1024
+    _entries: OrderedDict[str, HttpResponse] = field(default_factory=OrderedDict, repr=False)
+    _bytes: int = field(default=0, repr=False)
 
     def __post_init__(self) -> None:
-        if (
-            isinstance(self.max_entries, bool)
-            or not isinstance(self.max_entries, int)
-            or self.max_entries < 1
-        ):
-            raise ValueError("max_entries must be a positive int.")
+        _positive_int(self.max_entries, "max_entries")
+        _positive_int(self.max_bytes, "max_bytes")
 
-    def conditional_headers(self, url: str) -> dict[str, str]:
-        """``{"if-none-match": etag}`` when ``url`` is cached, else ``{}``."""
-        entry = self._entries.get(url)
-        return {} if entry is None else {"if-none-match": entry[0]}
+    @staticmethod
+    def _cacheable(request: HttpRequest) -> bool:
+        return request.method == "GET" and "authorization" not in request.headers
 
-    def resolve(self, url: str, response: HttpResponse) -> HttpResponse:
+    def conditional_headers(self, request: HttpRequest) -> dict[str, str]:
+        """``{"if-none-match": etag}`` when the request's URL is cached, else ``{}``."""
+        if not self._cacheable(request):
+            return {}
+        stored = self._entries.get(_cache_key(request.url))
+        etag = None if stored is None else stored.header("etag")
+        return {} if etag is None else {"if-none-match": etag}
+
+    def resolve(self, request: HttpRequest, response: HttpResponse) -> HttpResponse:
         """The response to hand to the caller, updating the cache on the way."""
+        key = _cache_key(request.url)
+        if request.method in _UNSAFE and response.status < 400:  # an error changes nothing
+            self._drop(key)
+            return response
+        if not self._cacheable(request):
+            return response
         if response.status == _NOT_MODIFIED:
-            entry = self._entries.get(url)
-            if entry is None:
-                return response  # nothing cached: the caller sees the 304 itself
-            self._entries.move_to_end(url)
-            return replace(entry[1], latency_ms=response.latency_ms, from_cache=True)
-        etag = response.header("etag")
-        cache_control = (response.header("cache-control") or "").lower()
-        if response.status == _OK and etag and "no-store" not in cache_control:
-            self._entries[url] = (etag, response)
-            self._entries.move_to_end(url)
-            while len(self._entries) > self.max_entries:
-                self._entries.popitem(last=False)
-        elif "no-store" in cache_control:
-            self._entries.pop(url, None)
+            return self._revalidated(key, response)
+        storable = (
+            response.status == _OK
+            and response.header("etag") is not None
+            and response.header("vary") is None
+            and not _no_store(response)
+            and len(response.body) <= self.max_bytes
+        )
+        self._drop(key)
+        if storable:
+            self._store(key, response)
         return response
+
+    def _revalidated(self, key: str, not_modified: HttpResponse) -> HttpResponse:
+        stored = self._entries.get(key)
+        if stored is None:
+            return not_modified  # nothing cached: the caller sees the 304 itself
+        headers = dict(stored.headers)
+        headers.update(
+            (name, value) for name, value in not_modified.headers.items() if name not in _NOT_MERGED
+        )
+        updated = replace(stored, headers=headers)
+        self._drop(key)
+        if not _no_store(updated) and updated.header("vary") is None:
+            self._store(key, updated)
+        return replace(updated, latency_ms=not_modified.latency_ms, from_cache=True)
+
+    def _store(self, key: str, response: HttpResponse) -> None:
+        self._entries[key] = response
+        self._bytes += len(response.body)
+        while len(self._entries) > self.max_entries or self._bytes > self.max_bytes:
+            _, oldest = self._entries.popitem(last=False)
+            self._bytes -= len(oldest.body)
+
+    def _drop(self, key: str) -> None:
+        stored = self._entries.pop(key, None)
+        if stored is not None:
+            self._bytes -= len(stored.body)
 
     def __len__(self) -> int:
         return len(self._entries)
+
+    @property
+    def size_bytes(self) -> int:
+        """Total body bytes currently stored."""
+        return self._bytes
