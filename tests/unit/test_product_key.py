@@ -310,3 +310,40 @@ def test_long_runs_of_blanks_between_number_and_unit_are_linear() -> None:
 @pytest.mark.unit
 def test_is_title_signature_rejects_non_strings() -> None:
     assert not is_title_signature(None)  # type: ignore[arg-type]
+
+
+@pytest.mark.unit
+class TestGtinLayer:
+    """A valid GTIN unifies the same product across stores and outranks native IDs (#39)."""
+
+    def test_gtin_outranks_native_and_title(self) -> None:
+        assert ProductKeyKind.GTIN.precedence > ProductKeyKind.NATIVE.precedence
+
+    def test_same_ean_in_two_stores_is_one_product(self) -> None:
+        amazon = CanonicalUrl.parse("https://www.amazon.com.br/dp/B0BBWH1R8H")
+        title = "SSD Kingston NV2 1TB"
+        one = resolve_product_key(url=amazon, title=title, gtin="7891000100103")
+        other = resolve_product_key(url=None, title="Kingston NV2 1 TB", gtin="07891000100103")
+        assert one == other == ProductKey(ProductKeyKind.GTIN, "07891000100103")
+
+    @pytest.mark.parametrize("gtin", ["7891000100104", "2000000000008", "", "not a code"])
+    def test_invalid_gtin_falls_back_to_native_id(self, gtin: str) -> None:
+        amazon = CanonicalUrl.parse("https://www.amazon.com.br/dp/B0BBWH1R8H")
+        key = resolve_product_key(url=amazon, title="SSD", gtin=gtin)
+        assert key == ProductKey(ProductKeyKind.NATIVE, "amazon:B0BBWH1R8H")
+
+    def test_invalid_gtin_falls_back_to_the_title(self) -> None:
+        key = resolve_product_key(title="SSD Kingston NV2 1TB", gtin="123")
+        assert key.kind is ProductKeyKind.TITLE
+
+    @pytest.mark.parametrize("value", ["7891000100103", "07891000100104", "gtin:07891000100103"])
+    def test_gtin_key_value_must_be_normalized(self, value: str) -> None:
+        with pytest.raises(ProductKeyError, match="normalize_gtin"):
+            ProductKey(ProductKeyKind.GTIN, value)
+
+    def test_gtin_key_prints_with_its_kind(self) -> None:
+        assert str(ProductKey(ProductKeyKind.GTIN, "07891000100103")) == "gtin:07891000100103"
+
+    def test_error_names_every_layer(self) -> None:
+        with pytest.raises(ProductKeyError, match="GTIN, retailer native ID, or title"):
+            resolve_product_key(gtin="bad")
