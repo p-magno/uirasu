@@ -18,6 +18,7 @@ from uirasu.domain.money import (
     Money,
     MoneyError,
     PriceParseError,
+    currency_symbol,
     format_price,
     parse_price,
 )
@@ -40,6 +41,7 @@ __all__ = [
     "Money",
     "MoneyError",
     "PriceParseError",
+    "currency_symbol",
     "format_price",
     "parse_price",
 ]

@@ -54,6 +54,7 @@ dev = [
 # register themselves via standard Python entry_points groups.
 [project.entry-points."uirasu.sources"]
 example = "uirasu.adapters.example_source:example_source"
+rss = "uirasu.sources.rss_feed:rss_source"
 
 [project.entry-points."uirasu.publishers"]
 terminal = "uirasu.adapters.terminal_publisher:terminal_publisher"

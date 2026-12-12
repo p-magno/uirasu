@@ -1,0 +1,16 @@
+# Feeds read by the `rss` Source plugin (ADR 0040). The plugin finds this file through the
+# environment variable UIRASU_FEEDS, so your real list of feeds can live outside the repository.
+# To use it, add to sources.toml a Source whose `plugin = "rss"` and whose `id` is a `source` below.
+#
+# `poll_minutes` (1-1440, default 10) is the wait between polls; items published more than
+# `max_age_hours` ago (default 24) are not published. Without `price_field`, the price comes from
+# a title with exactly one price; titles with none, several, or installments are skipped and
+# logged (ADR 0041). `price_field` names the element holding the price, or one of its attributes.
+# The engine runs one Market (Brazil) until #47/#48, so only BR feeds can be published.
+
+[[feeds]]
+source = "example-feed"
+url = "https://deals.example/feed.xml"  # synthetic: replace with a feed you are allowed to read
+market = "BR"
+poll_minutes = 10
+max_age_hours = 24
