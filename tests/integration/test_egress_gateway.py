@@ -372,8 +372,10 @@ def test_production_resolver_refuses_a_name_that_points_inside() -> None:
     """With the SSRF-safe resolver, the same loopback mapping is refused before connecting."""
 
     async def test(gateway: EgressHttpGateway, _: Site) -> None:
-        with pytest.raises(SsrfViolationError):
+        with pytest.raises(SsrfViolationError) as caught:
             await gateway.fetch(HttpRequest(url="http://example.com/feed.xml"))
+        assert caught.value.url == "http://example.com/robots.txt"  # the first request made
+        assert "127.0.0.1" in str(caught.value)
 
     site = Site()
 

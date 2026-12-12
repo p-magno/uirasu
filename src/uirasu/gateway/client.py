@@ -53,6 +53,7 @@ from uirasu.ports.http_client import (
     HttpResponse,
     RateLimitExhaustedError,
     ResponseTooLargeError,
+    SsrfViolationError,
     TransportError,
 )
 
@@ -81,7 +82,8 @@ class SsrfSafeResolver(AbstractResolver):
         if self._inner is None:
             self._inner = aiohttp.ThreadedResolver()
         results = await self._inner.resolve(host, port, family)
-        check_resolved(f"http://{host}/", [result["host"] for result in results])
+        # The resolver only knows the host; the gateway re-raises with the URL being requested.
+        check_resolved(host, [result["host"] for result in results])
         return results
 
     async def close(self) -> None:
@@ -279,6 +281,8 @@ class EgressHttpGateway:
                     body=body,
                     final_url=hop.url,
                 )
+        except SsrfViolationError as error:  # from SsrfSafeResolver, which only knows the host
+            raise SsrfViolationError(str(error), url=hop.url) from None
         except EgressError:
             raise
         except (aiohttp.ClientError, OSError, ValueError) as error:
