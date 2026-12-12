@@ -1,5 +1,5 @@
 # Niche taxonomy (ADR 0008, ADR 0025). Example for the Brazilian market: generic product words only,
-# no personal data. Measured on 93,629 offers from the last 90 days of the monitored channels
+# no personal data. Measured on 93,630 offers from the last 90 days of the monitored channels
 # (11/12/2026): 84.5% get a niche. An offer matches a niche when its title has one of the keywords or brands (whole
 # words, accents and case ignored; simple plurals match too) and none of the exclusions. When
 # several niches match, the highest `priority` wins, so specific niches sit above broad ones.
@@ -10,9 +10,9 @@
 id = "collectibles"
 name = "Collectibles and trading cards"
 priority = 70
-keywords = ["pokemon tcg", "elite trainer", "booster box", "booster pokemon", "binder", "tcg", "carta colecionavel", "minilata", "colecao especial", "action figure", "funko"]
+keywords = ["pokemon tcg", "elite trainer", "booster box", "booster pokemon", "pasta para cartas", "tcg", "carta colecionavel", "minilata", "action figure", "funko"]
 brands = ["pokemon"]
-exclusions = ["nintendo", "switch", "jogo", "game", "camiseta", "moletom", "pijama", "fantasia", "mochila", "copo", "garrafa", "tenis", "meia"]
+exclusions = ["nintendo", "switch", "jogo", "game", "camiseta", "moletom", "pijama", "fantasia", "mochila", "copo", "garrafa", "tenis", "meia", "pelucia"]
 
 [[niches]]
 id = "notebooks"
@@ -20,7 +20,7 @@ name = "Notebooks"
 priority = 60
 keywords = ["notebook", "laptop", "chromebook", "ultrabook"]
 brands = ["macbook"]
-exclusions = ["mochila", "capa", "case", "bolsa", "suporte", "cooler", "base", "carregador", "fonte", "pelicula", "teclado", "mouse"]
+exclusions = ["mochila", "capa", "case", "bolsa", "suporte", "cooler", "base", "carregador", "fonte", "pelicula", "teclado para notebook", "mouse para notebook"]
 
 [[niches]]
 id = "tablets"
@@ -36,7 +36,7 @@ name = "Phones and wearables"
 priority = 55
 keywords = ["smartphone", "celular", "smartwatch", "smartband"]
 brands = ["iphone", "galaxy", "redmi", "poco"]
-exclusions = ["capa", "capinha", "case", "pelicula", "suporte", "carregador", "cabo", "pulseira", "fone", "buds", "tablet", "tab", "pad"]
+exclusions = ["capa", "capinha", "case", "pelicula", "suporte", "carregador", "cabo", "pulseira", "fone", "buds", "tablet", "tab", "pad", "power bank", "microfone"]
 
 [[niches]]
 id = "printing_3d"
@@ -50,9 +50,9 @@ exclusions = []
 id = "games"
 name = "Games and consoles"
 priority = 45
-keywords = ["video game", "videogame", "console playstation", "console xbox", "dualsense", "dualshock", "controle ps5", "controle ps4", "controle xbox", "controle gamer", "controle sem fio", "controle bluetooth", "controle para pc", "joystick", "nintendo switch", "jogo para pc"]
-brands = ["playstation", "ps5", "ps4", "xbox", "nintendo", "8bitdo", "steam"]
-exclusions = ["cadeira", "mesa", "headset", "mouse", "teclado", "monitor", "suporte para controle", "capa", "controle remoto", "ar condicionado"]
+keywords = ["video game", "videogame", "console playstation", "console xbox", "dualsense", "dualshock", "controle ps5", "controle ps4", "controle xbox", "controle gamer", "controle sem fio", "controle bluetooth", "controle para pc", "joystick", "nintendo switch", "jogo para pc", "steam deck"]
+brands = ["playstation", "ps5", "ps4", "xbox", "nintendo", "8bitdo"]
+exclusions = ["cadeira", "mesa", "headset", "mouse", "teclado", "monitor", "suporte para controle", "capa", "controle remoto", "ar condicionado", "ssd", "nvme", "fone", "cabo hdmi", "portao"]
 
 [[niches]]
 id = "monitors_tvs"
@@ -60,7 +60,7 @@ name = "Monitors, TVs, and projectors"
 priority = 40
 keywords = ["monitor", "smart tv", "tv", "televisao", "projetor"]
 brands = []
-exclusions = ["suporte", "monitor de audio", "monitor de referencia", "monitor de pressao", "monitor cardiaco", "baba eletronica", "soundbar", "rack", "painel para tv", "painel de tv", "tv box", "tv stick", "antena", "controle remoto"]
+exclusions = ["suporte", "monitor de audio", "monitor de referencia", "monitor de pressao", "monitor cardiaco", "baba eletronica", "soundbar", "rack", "painel para tv", "painel de tv", "tv box", "tv stick", "apple tv", "antena", "controle remoto", "cabo hdmi", "estante", "fita led"]
 
 [[niches]]
 id = "hardware"
@@ -97,7 +97,7 @@ exclusions = []
 [[niches]]
 id = "power"
 name = "Chargers and power"
-priority = 20
+priority = 8
 keywords = ["power bank", "carregador", "nobreak", "estabilizador", "filtro de linha", "pilha", "cabo usb"]
 brands = []
 exclusions = []
@@ -108,12 +108,12 @@ name = "Chairs and furniture"
 priority = 20
 keywords = ["cadeira", "mesa gamer", "escrivaninha", "poltrona", "estante", "sofa", "rack"]
 brands = []
-exclusions = ["cadeira de praia", "cadeira de carro", "cadeirinha", "cadeira de alimentacao", "bebe"]
+exclusions = ["cadeira de praia", "cadeira de carro", "cadeirinha", "cadeira de alimentacao", "bebe", "camping", "rack de teto", "capa"]
 
 [[niches]]
 id = "smart_home"
 name = "Smart home"
-priority = 20
+priority = 27
 keywords = ["lampada inteligente", "tomada inteligente", "camera de seguranca", "camera wifi", "fechadura digital", "echo dot", "echo show", "amazon echo"]
 brands = []
 exclusions = []
@@ -130,9 +130,9 @@ exclusions = []
 id = "appliances"
 name = "Home appliances"
 priority = 15
-keywords = ["geladeira", "refrigerador", "fogao", "micro ondas", "microondas", "lava e seca", "lavadora", "maquina de lavar", "aspirador", "ventilador", "ar condicionado", "purificador", "climatizador"]
+keywords = ["geladeira", "refrigerador", "adega", "fogao", "micro ondas", "microondas", "lava e seca", "lavadora", "maquina de lavar", "aspirador", "ventilador", "ar condicionado", "purificador", "climatizador"]
 brands = []
-exclusions = ["aspirador automotivo", "alta pressao"]
+exclusions = ["aspirador automotivo", "alta pressao", "pote", "organizador", "capa"]
 
 [[niches]]
 id = "fashion"
@@ -140,7 +140,7 @@ name = "Clothing, shoes, and accessories"
 priority = 15
 keywords = ["camiseta", "camisa", "blusa", "calca", "bermuda", "shorts", "short feminino", "short masculino", "vestido", "jaqueta", "moletom", "meia", "cueca", "pijama", "tenis", "sapato", "chinelo", "sandalia", "bota", "mochila", "bolsa", "oculos de sol", "relogio"]
 brands = ["nike", "adidas", "puma", "olympikus", "mizuno", "crocs", "havaianas", "invicta"]
-exclusions = ["tenis de mesa", "meia noite", "relogio de parede", "despertador", "bolsa termica", "camisa de forca"]
+exclusions = ["tenis de mesa", "raquete", "bola de tenis", "meia noite", "meia garrafa", "bota fora", "relogio de parede", "despertador", "bolsa termica", "camisa de forca"]
 
 [[niches]]
 id = "supplements"
@@ -148,13 +148,13 @@ name = "Supplements and health"
 priority = 15
 keywords = ["whey", "creatina", "suplemento", "multivitaminico", "vitamina d3", "colageno hidrolisado", "pre treino", "hipercalorico", "barra de proteina", "omega 3"]
 brands = ["max titanium", "integralmedica", "dux nutrition", "growth supplements", "probiotica"]
-exclusions = ["serum", "facial", "hidratante", "shampoo", "racao", "creme"]
+exclusions = ["serum", "facial", "hidratante", "shampoo", "racao", "creme", "para caes", "para gatos", "pet"]
 
 [[niches]]
 id = "kitchen_home"
 name = "Kitchen and home"
 priority = 10
-keywords = ["panela", "air fryer", "airfryer", "fritadeira", "liquidificador", "cafeteira", "batedeira", "garrafa termica", "copo termico", "jogo de cama", "jogo de facas", "toalha", "moedor de cafe", "xicara", "relogio de parede"]
+keywords = ["panela", "air fryer", "airfryer", "fritadeira", "liquidificador", "cafeteira", "batedeira", "garrafa termica", "copo termico", "jogo de cama", "jogo de facas", "toalha", "moedor de cafe", "xicara", "relogio de parede", "taca", "prensa francesa", "pote", "organizador", "manga de confeitar"]
 brands = []
 exclusions = []
 
@@ -178,7 +178,7 @@ exclusions = []
 id = "sports"
 name = "Sports and outdoors"
 priority = 10
-keywords = ["bicicleta", "patinete", "halter", "kettlebell", "barraca", "caixa termica", "cooler termico"]
+keywords = ["bicicleta", "patinete", "halter", "kettlebell", "barraca", "camping", "raquete", "caixa termica", "cooler termico"]
 brands = []
 exclusions = []
 
@@ -186,17 +186,17 @@ exclusions = []
 id = "automotive"
 name = "Automotive"
 priority = 10
-keywords = ["pneu", "oleo de motor", "som automotivo", "aspirador automotivo", "console central"]
+keywords = ["pneu", "oleo de motor", "som automotivo", "aspirador automotivo", "console central", "rack de teto"]
 brands = []
 exclusions = []
 
 [[niches]]
 id = "books"
 name = "Books"
-priority = 10
+priority = 11
 keywords = ["livro", "box de livros", "manga", "hq"]
 brands = []
-exclusions = ["manga longa", "manga curta", "sem manga", "regata", "sabor manga", "cerveja", "suco"]
+exclusions = ["manga longa", "manga curta", "sem manga", "regata", "sabor manga", "manga de confeitar", "cerveja", "suco", "cha"]
 
 [[niches]]
 id = "groceries"
@@ -204,7 +204,7 @@ name = "Groceries and drinks"
 priority = 5
 keywords = ["cerveja", "vinho", "whisky", "chocolate", "cafe em graos", "cafe", "azeite", "sabao", "amaciante", "papel higienico"]
 brands = []
-exclusions = ["cafeteira", "moedor", "xicara", "caneca", "chaleira", "maquina de cafe"]
+exclusions = ["cafeteira", "moedor", "xicara", "caneca", "chaleira", "maquina de cafe", "prensa francesa", "filtro de papel", "taca", "adega", "cor vinho", "batom"]
 
 [[niches]]
 id = "pets"
