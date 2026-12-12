@@ -5,7 +5,8 @@ The engine's rules live in one TOML file per subject inside one directory:
 - ``niches.toml``: the Niche taxonomy (ADR 0008);
 - ``sellers.toml``: Seller Reliability floors per retailer (ADR 0005);
 - ``curated.toml``: Curated Items for resale (ADR 0004);
-- ``routing.toml``: Destinations and Routing Rules (ADR 0006, ADR 0010);
+- ``routing.toml``: Destinations, Routing Rules, and the Great Deal policy (ADR 0006, ADR 0010,
+  ADR 0030);
 - ``sources.toml``: the per-Source republication policy (ADR 0006);
 - ``classification.toml``: Promotion vs. Possible Price Bug triggers (ADR 0005).
 
@@ -36,6 +37,7 @@ from pydantic import (
 )
 
 from uirasu.domain.classification import PriceBugRules
+from uirasu.domain.great_deal import CommunitySignalRules, GreatDealPolicy, TargetPrice
 from uirasu.domain.money import InvalidMarketError, Market, Money
 from uirasu.domain.niche import Niche, RuleNicheClassifier
 from uirasu.domain.product_key import ProductKey, ProductKeyKind
@@ -314,9 +316,43 @@ class RoutingRuleConfig(_Model):
     great_deals_only: StrictBool = False
 
 
+class TargetPriceConfig(_Model):
+    """A product and the price at or below which it is a Great Deal (ADR 0030)."""
+
+    id: Identifier
+    name: Text
+    market: MarketField
+    product_keys: tuple[ProductKeyField, ...] = Field(min_length=1)
+    max_price: PositiveDecimal
+
+    def to_target(self) -> TargetPrice:
+        return TargetPrice(
+            id=self.id,
+            name=self.name,
+            market=self.market,
+            product_keys=frozenset(self.product_keys),
+            max_price=Money(self.max_price, self.market.currency),
+        )
+
+
+class GreatDealsConfig(_Model):
+    """The Great Deal policy: purchase words, the community-signal thresholds, and targets."""
+
+    purchase_words: tuple[Text, ...] = Field(min_length=1)
+    min_purchase_comments: Annotated[StrictInt, Field(ge=1)]
+    window_minutes: Annotated[StrictInt, Field(ge=1, le=1440)]
+    targets: tuple[TargetPriceConfig, ...] = ()
+
+    @model_validator(mode="after")
+    def _unique_targets(self) -> GreatDealsConfig:
+        _require_unique((t.id for t in self.targets), "targets", "target")
+        return self
+
+
 class _RoutingFile(_Model):
     destinations: tuple[DestinationConfig, ...] = Field(min_length=1)
     rules: tuple[RoutingRuleConfig, ...] = Field(min_length=1)
+    great_deals: GreatDealsConfig | None = None
 
     @model_validator(mode="after")
     def _references(self) -> _RoutingFile:
@@ -381,10 +417,28 @@ class UirasuConfig(_Model):
     routing_rules: tuple[RoutingRuleConfig, ...]
     sources: tuple[SourcePolicyConfig, ...]
     price_bug: PriceBugConfig
+    great_deals: GreatDealsConfig | None = None
 
     def price_bug_rules(self) -> PriceBugRules:
         """The domain rules for Promotion vs. Possible Price Bug (#22)."""
         return self.price_bug.to_rules()
+
+    def great_deal_policy(self) -> GreatDealPolicy:
+        """The domain Great Deal policy from ``routing.toml`` (ADR 0030).
+
+        Without a ``[great_deals]`` section only Possible Price Bugs are Great Deals.
+        """
+        if self.great_deals is None:
+            return GreatDealPolicy(targets=(), community=None)
+        section = self.great_deals
+        return GreatDealPolicy(
+            targets=tuple(t.to_target() for t in section.targets),
+            community=CommunitySignalRules(
+                purchase_words=section.purchase_words,
+                min_purchase_comments=section.min_purchase_comments,
+                window_minutes=section.window_minutes,
+            ),
+        )
 
     def router(self) -> Router:
         """The domain Router built from ``routing.toml`` and ``sources.toml`` (#24)."""
@@ -510,4 +564,5 @@ def load_config(directory: str | Path) -> UirasuConfig:
         routing_rules=routing.rules,
         sources=sources.sources,
         price_bug=classification.price_bug,
+        great_deals=routing.great_deals,
     )

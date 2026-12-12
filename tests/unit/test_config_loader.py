@@ -315,3 +315,53 @@ def test_curated_item_accepts_domain_objects_built_in_code() -> None:
         }
     )
     assert (item.market, item.product_keys) == (MARKET_BR, (key,))
+
+
+@pytest.mark.unit
+class TestGreatDealsSection:
+    """routing.toml [great_deals] (ADR 0030, #106)."""
+
+    def test_sample_policy(self) -> None:
+        policy = load_config(EXAMPLES).great_deal_policy()
+        assert [t.id for t in policy.targets] == ["console-example"]
+        assert policy.targets[0].max_price.currency == "BRL"
+        assert policy.community is not None
+        assert (policy.community.min_purchase_comments, policy.community.window_minutes) == (2, 15)
+
+    def test_without_the_section_only_price_bugs_count(self, config_dir: Path) -> None:
+        text = (config_dir / "routing.toml").read_text(encoding="utf-8")
+        _write(config_dir, "routing.toml", text[: text.index("# Great Deal policy")])
+        policy = load_config(config_dir).great_deal_policy()
+        assert (policy.targets, policy.community) == ((), None)
+
+    @pytest.mark.parametrize(
+        ("old", "new", "where"),
+        [
+            ("min_purchase_comments = 2", "min_purchase_comments = 0", "min_purchase_comments"),
+            ("min_purchase_comments = 2", 'min_purchase_comments = "2"', "min_purchase_comments"),
+            ("window_minutes = 15", "window_minutes = 2000", "window_minutes"),
+            ('max_price = "1500.00"', "max_price = 1500.0", "targets[0].max_price"),
+            ('max_price = "1500.00"', 'max_price = "0"', "targets[0].max_price"),
+            (
+                'market = "BR"\nproduct_keys = ["title',
+                'market = "XX"\nproduct_keys = ["title',
+                "market",
+            ),
+            ('id = "console-example"', 'id = "Console"', "targets[0].id"),
+        ],
+    )
+    def test_invalid_values_point_at_the_key(
+        self, config_dir: Path, old: str, new: str, where: str
+    ) -> None:
+        text = (config_dir / "routing.toml").read_text(encoding="utf-8")
+        assert text.count(old) == 1
+        _write(config_dir, "routing.toml", text.replace(old, new))
+        message = _error(config_dir)
+        assert message.startswith("routing.toml: great_deals.")
+        assert where in message
+
+    def test_duplicate_target_ids(self, config_dir: Path) -> None:
+        text = (config_dir / "routing.toml").read_text(encoding="utf-8")
+        target = text[text.index("[[great_deals.targets]]") :]
+        _write(config_dir, "routing.toml", text + "\n" + target)
+        assert "target" in _error(config_dir)
