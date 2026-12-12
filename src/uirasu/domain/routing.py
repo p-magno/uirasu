@@ -124,6 +124,8 @@ class RoutingRule:
     def matches(
         self, market: Market, niche: str, kind: AlertKind, *, great_deal: bool = False
     ) -> bool:
+        if not isinstance(great_deal, bool):
+            raise TypeError(f"great_deal must be a bool, got {type(great_deal).__name__}.")
         return (
             self.market == market
             and self.kind is kind

@@ -47,3 +47,10 @@ niche = "*"
 classification = "promotion"
 destinations = ["public-general"]
 great_deals_only = true
+
+[[rules]]
+market = "BR"
+niche = "*"
+classification = "possible_price_bug"
+destinations = ["public-general"]
+great_deals_only = true

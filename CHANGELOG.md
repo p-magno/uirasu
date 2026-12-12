@@ -127,8 +127,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Bugs (both triggers, the threshold boundary, the warning, the price
   baseline), seller reliability (`caution` alerts, missing data as
   `caution`), and routing (self-referral through the Affiliator, republication
-  without opt-in, the general channel without its great-deals gate), each planted in an isolated copy of the source tree and caught by
-  the guarding tests, with a defect-free control run (#28).
+  without opt-in, the general channel without its great-deals gate), each
+  planted in an isolated copy of the source tree and caught by the guarding
+  tests, with a defect-free control run (#28).
 - **GTIN layer in the Product Key (`src/uirasu/domain/gtin.py`):** a valid GS1
   barcode (EAN-13, UPC-A, EAN-8, GTIN-14) now outranks the retailer native ID and
   unifies the same product across stores in its 14-digit form; wrong check digits,

@@ -240,6 +240,10 @@ def test_router_from_the_example_configuration_has_no_hardcoded_destinations() -
         market=MARKET_BR, niche="supplements", kind=PROMO, source="example", great_deal=True
     )
     assert [d.id for d in whey] == ["public-general"]
+    bug = router.route(
+        market=MARKET_BR, niche="hardware", kind=BUG, source="example", great_deal=True
+    )
+    assert [d.id for d in bug] == ["personal-resale", "public-general"]
     blocked = router.route(market=MARKET_BR, niche="hardware", kind=PROMO, source="curated-channel")
     assert blocked == ()
     resale = router.route(market=MARKET_BR, niche="games", kind=RESALE, source="curated-channel")
@@ -286,6 +290,11 @@ class TestGreatDealsOnly:
 
     def test_republication_policy_still_applies_to_great_deals(self) -> None:
         assert gated("hardware", great_deal=True, source="not-opted-in") == []
+
+    def test_matches_also_checks_great_deal(self) -> None:
+        rule = RoutingRule(MARKET_BR, ANY_NICHE, PROMO, ("general",), great_deals_only=True)
+        with pytest.raises(TypeError, match="great_deal"):
+            rule.matches(MARKET_BR, "hardware", PROMO, great_deal=1)  # type: ignore[arg-type]
 
     def test_great_deal_must_be_a_bool(self) -> None:
         with pytest.raises(TypeError, match="great_deal"):
