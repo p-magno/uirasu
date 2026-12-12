@@ -36,9 +36,10 @@ from pydantic import (
 )
 
 from uirasu.domain.classification import PriceBugRules
-from uirasu.domain.money import InvalidMarketError, Market
+from uirasu.domain.money import InvalidMarketError, Market, Money
 from uirasu.domain.niche import Niche, RuleNicheClassifier
 from uirasu.domain.product_key import ProductKey, ProductKeyKind
+from uirasu.domain.resale import CuratedItem
 from uirasu.domain.seller import SellerThresholds
 
 __all__ = [
@@ -263,6 +264,26 @@ class CuratedItemConfig(_Model):
             )
         return self
 
+    def to_item(self) -> CuratedItem:
+        """The domain Curated Item, with amounts in the market currency (#23)."""
+        currency = self.market.currency
+
+        def money(amount: Decimal) -> Money:
+            return Money(amount, currency)
+
+        return CuratedItem(
+            id=self.id,
+            name=self.name,
+            market=self.market,
+            product_keys=frozenset(self.product_keys),
+            expected_resale_price=money(self.expected_resale_price),
+            shipping_cost=money(self.shipping_cost),
+            marketplace_fee_percent=self.marketplace_fee_percent,
+            marketplace_fee_fixed=money(self.marketplace_fee_fixed),
+            min_net_margin=None if self.min_net_margin is None else money(self.min_net_margin),
+            min_net_margin_percent=self.min_net_margin_percent,
+        )
+
 
 class _CuratedFile(_Model):
     items: tuple[CuratedItemConfig, ...]
@@ -362,6 +383,10 @@ class UirasuConfig(_Model):
     def price_bug_rules(self) -> PriceBugRules:
         """The domain rules for Promotion vs. Possible Price Bug (#22)."""
         return self.price_bug.to_rules()
+
+    def curated_items_for_radar(self) -> tuple[CuratedItem, ...]:
+        """The domain Curated Items for the resale radar (#23)."""
+        return tuple(item.to_item() for item in self.curated_items)
 
     def niche_classifier(self) -> RuleNicheClassifier:
         """The Stage 1 rule classifier built from ``niches.toml`` (#20)."""
