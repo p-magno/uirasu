@@ -1,0 +1,76 @@
+"""Alert text catalogs per locale (ADR 0032).
+
+Every phrase an alert uses comes from a catalog keyed by locale (``pt-BR`` first). A missing locale
+or phrase is an error, never a silent fallback to another language.
+"""
+
+from __future__ import annotations
+
+import string
+from collections.abc import Mapping
+
+from uirasu.formatting.texts_pt_br import PT_BR
+
+__all__ = [
+    "CATALOGS",
+    "TEXT_KEYS",
+    "MissingTextError",
+    "catalog_for",
+    "check_catalogs",
+    "phrase",
+]
+
+TEXT_KEYS = frozenset(
+    {
+        "decimal_separator",
+        "thousands_separator",
+        "coupon",
+        "seller_verified",
+        "seller_caution",
+        "seller_unreported",
+        "price_bug_warning",
+        "physical_receipt",
+        "resale_item",
+        "resale_margin",
+        "resale_manual",
+        "ended",
+    }
+)
+
+CATALOGS: Mapping[str, Mapping[str, str]] = {"pt-BR": PT_BR}
+
+
+class MissingTextError(LookupError):
+    """A locale has no catalog, or a catalog lacks a phrase."""
+
+
+def check_catalogs(catalogs: Mapping[str, Mapping[str, str]]) -> None:
+    """Every catalog must define exactly ``TEXT_KEYS`` (ADR 0032)."""
+    for locale, catalog in catalogs.items():
+        missing = TEXT_KEYS - set(catalog)
+        extra = set(catalog) - TEXT_KEYS
+        if missing or extra:
+            raise MissingTextError(
+                f"catalog {locale!r}: missing {sorted(missing)}, unknown {sorted(extra)}."
+            )
+
+
+def catalog_for(
+    locale: str, catalogs: Mapping[str, Mapping[str, str]] = CATALOGS
+) -> Mapping[str, str]:
+    """The catalog of ``locale``; ``MissingTextError`` when there is none."""
+    catalog = catalogs.get(locale)
+    if catalog is None:
+        raise MissingTextError(f"no alert text catalog for locale {locale!r}.")
+    return catalog
+
+
+def phrase(catalog: Mapping[str, str], key: str, **values: str) -> str:
+    """The phrase ``key`` with its placeholders filled; every placeholder must be given."""
+    template = catalog.get(key)
+    if template is None:
+        raise MissingTextError(f"the catalog has no phrase {key!r}.")
+    needed = {name for _, name, _, _ in string.Formatter().parse(template) if name}
+    if needed != set(values):
+        raise MissingTextError(f"phrase {key!r} needs {sorted(needed)}, got {sorted(values)}.")
+    return template.format(**values)

@@ -96,8 +96,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Promotion vs. Possible Price Bug (`src/uirasu/domain/classification.py`):** an
   offer at least the configured percentage below its reference price, or with a
   pricing-error signal (`bug`, `promobug`, `price error`, whole words), is a
-  Possible Price Bug: excluded from future baselines and carrying the
-  cancellation and physical-receipt warning (#22, ADR 0005).
+  Possible Price Bug: excluded from future baselines, and its alert carries the
+  cancellation and physical-receipt warning from the Formatter (#22, #26, ADR
+  0005).
 - **Niche classification (`src/uirasu/ports/classifier.py`, `src/uirasu/domain/niche.py`):**
   the `NicheClassifier` port and the Stage 1 deterministic rule classifier built
   only from `niches.toml` (whole-word keywords and brands, exclusions that cancel
@@ -123,7 +124,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   dates), retries only for 429/503 with `Retry-After` and never for 403 or CAPTCHA
   walls, and an in-memory, size-bounded ETag cache that answers `304 Not Modified`
   with the stored body (#36, ADR 0003).
-- **Domain sabotage suite (`tests/sabotage/test_domain_sabotage.py`):** twenty-eight
+- **Domain sabotage suite (`tests/sabotage/test_domain_sabotage.py`):** thirty
   hand-written "from -> to" defects on Net Margin (float, missing costs, wrong
   percentage base, ignored minimums), Money across currencies, Possible Price
   Bugs (both triggers, the threshold boundary, the warning, the price
@@ -170,6 +171,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `OfferRepository` of posts and their publications with an in-memory adapter
   (ADR 0034). `link_for` now takes a ready `AffiliateLink`. Reusable contract
   checks run against in-memory doubles (#25).
+- **Formatter (`src/uirasu/formatting/`):** turns an Offer into the named parts
+  of an `AlertMessage` (ADR 0031) from a text catalog per locale, `pt-BR` first
+  (ADR 0032): price in the market format, coupon, niche tag, the Seller
+  Reliability note (a neutral reminder for `unreported`), the cancellation and
+  physical-receipt warnings of a Possible Price Bug, the physical-receipt
+  reminder and Net Margin of a Resale Opportunity, and Phase 2 enrichment or an
+  ended offer as the whole new message (ADR 0036). The domain no longer holds
+  user-facing text (#26).
 - **TOML configuration (`src/uirasu/config/`, `config/examples/`):** one file per
   subject (`niches`, `sellers`, `curated`, `routing`, `sources`, `classification`) read with `tomllib`
   and validated with Pydantic v2 at the edge; unknown keys, float amounts, unknown
