@@ -19,14 +19,15 @@ Pure and zero-I/O; standard library only (ADR 0013).
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import Context, Decimal, localcontext
 from fractions import Fraction
 
 from uirasu.domain.money import CurrencyMismatchError, Market, Money
 from uirasu.domain.offer import Offer
-from uirasu.domain.product_key import ProductKey
+from uirasu.domain.product_key import ProductKey, ProductKeyError, ProductKeyKind, title_signature
 from uirasu.domain.seller import SellerReliability
 
 __all__ = [
@@ -38,6 +39,15 @@ __all__ = [
 ]
 
 _HUNDRED = Decimal(100)
+# Every amount here has a handful of digits, so this precision makes sums, products, and the fee
+# percentage exact whatever the caller's Decimal context is.
+_EXACT = Context(prec=100)
+
+
+@contextmanager
+def _exact() -> Iterator[None]:
+    with localcontext(_EXACT):
+        yield
 
 
 def _money_in(value: object, currency: str, what: str, *, positive: bool = False) -> Money:
@@ -105,12 +115,31 @@ class CuratedItem:
     @property
     def marketplace_fees(self) -> Money:
         """Fees charged on the expected resale price: percentage plus fixed fee."""
-        percent_part = self.expected_resale_price.amount * self.marketplace_fee_percent / _HUNDRED
-        return Money(percent_part + self.marketplace_fee_fixed.amount, self.market.currency)
+        with _exact():
+            percent_part = (
+                self.expected_resale_price.amount * self.marketplace_fee_percent / _HUNDRED
+            )
+            return Money(percent_part + self.marketplace_fee_fixed.amount, self.market.currency)
 
     def matches(self, offer: Offer) -> bool:
-        """Whether ``offer`` is this item: one of its Product Keys, in the same Market."""
-        return offer.market == self.market and offer.product_key in self.product_keys
+        """Whether ``offer`` is this item, in the same Market (ADR 0007).
+
+        It matches through the Offer's own Product Key (usually the store's native ID), or, when
+        the item lists title keys (aliases for linkless posts and stores without native IDs),
+        through the signature of the Offer title, so a title alias also matches an Offer that
+        carries a store link.
+        """
+        if offer.market != self.market:
+            return False
+        if offer.product_key in self.product_keys:
+            return True
+        if not any(k.kind is ProductKeyKind.TITLE for k in self.product_keys):
+            return False
+        try:
+            alias = ProductKey(ProductKeyKind.TITLE, title_signature(offer.title))
+        except ProductKeyError:
+            return False
+        return alias in self.product_keys
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,13 +150,31 @@ class NetMargin:
     purchase_price: Money
     fees: Money
 
+    def __post_init__(self) -> None:
+        for name in ("amount", "purchase_price", "fees"):
+            if not isinstance(getattr(self, name), Money):
+                raise ValueError(f"{name} must be Money.")
+        currency = self.purchase_price.currency
+        if self.amount.currency != currency or self.fees.currency != currency:
+            raise CurrencyMismatchError("amount, purchase_price, and fees must share a currency.")
+        if not self.purchase_price.is_positive:
+            raise ValueError(
+                f"purchase_price must be greater than zero, got {self.purchase_price}."
+            )
+
     @property
     def percent(self) -> Decimal:
         """Net Margin as a percentage of the purchase price (ADR 0028)."""
-        return self.amount.amount * _HUNDRED / self.purchase_price.amount
+        with _exact():
+            return self.amount.amount * _HUNDRED / self.purchase_price.amount
 
     def reaches(self, item: CuratedItem) -> bool:
         """Whether every minimum the item configures is reached (exact comparison)."""
+        if item.market.currency != self.purchase_price.currency:
+            raise CurrencyMismatchError(
+                f"margin is in {self.purchase_price.currency}, item {item.id!r} in "
+                f"{item.market.currency}."
+            )
         if item.min_net_margin is not None and self.amount < item.min_net_margin:
             return False
         if item.min_net_margin_percent is not None:
@@ -157,7 +204,8 @@ def net_margin(item: CuratedItem, purchase_price: Money) -> NetMargin:
     if not purchase_price.is_positive:
         raise ValueError(f"purchase_price must be greater than zero, got {purchase_price}.")
     fees = item.marketplace_fees
-    amount = item.expected_resale_price - purchase_price - item.shipping_cost - fees
+    with _exact():
+        amount = item.expected_resale_price - purchase_price - item.shipping_cost - fees
     return NetMargin(amount=amount, purchase_price=purchase_price, fees=fees)
 
 

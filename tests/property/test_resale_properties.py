@@ -49,22 +49,42 @@ def test_accounting_identity_holds_exactly(
 
 
 @pytest.mark.property
-@given(_CENTS, _CENTS, _FEE, _CENTS, _CENTS)
-def test_paying_more_never_increases_the_margin(
-    resale: Decimal, shipping: Decimal, fee_percent: Decimal, price: Decimal, extra: Decimal
+@given(_CENTS, _CENTS, _CENTS, _FEE, _CENTS, _CENTS)
+def test_paying_more_lowers_the_amount_and_moves_the_percentage_predictably(
+    resale: Decimal,
+    shipping: Decimal,
+    fixed: Decimal,
+    fee_percent: Decimal,
+    price: Decimal,
+    extra: Decimal,
 ) -> None:
-    item = _item(resale, shipping, fee_percent, Decimal(0))
+    item = _item(resale, shipping, fee_percent, fixed)
     cheaper = net_margin(item, _brl(price))
     dearer = net_margin(item, _brl(price + extra))
     assert dearer.amount < cheaper.amount
-    assert dearer.percent < cheaper.percent or cheaper.percent <= 0
+    # percent = proceeds / price - 1, where proceeds = resale - shipping - fees: it falls as the
+    # price rises when proceeds are positive, rises when they are negative, and stays at -100%
+    # when they are zero.
+    proceeds = item.expected_resale_price - item.shipping_cost - item.marketplace_fees
+    if proceeds.is_positive:
+        assert dearer.percent < cheaper.percent
+    elif proceeds.is_negative:
+        assert dearer.percent > cheaper.percent
+    else:
+        assert dearer.percent == cheaper.percent == Decimal(-100)
 
 
 @pytest.mark.property
-@given(_CENTS, _CENTS, _FEE, _CENTS, _CENTS)
+@given(_CENTS, _CENTS, _CENTS, _FEE, _CENTS, _CENTS)
 def test_a_higher_resale_price_never_lowers_the_margin(
-    resale: Decimal, shipping: Decimal, fee_percent: Decimal, price: Decimal, extra: Decimal
+    resale: Decimal,
+    shipping: Decimal,
+    fixed: Decimal,
+    fee_percent: Decimal,
+    price: Decimal,
+    extra: Decimal,
 ) -> None:
-    low = net_margin(_item(resale, shipping, fee_percent, Decimal(0)), _brl(price))
-    high = net_margin(_item(resale + extra, shipping, fee_percent, Decimal(0)), _brl(price))
+    low = net_margin(_item(resale, shipping, fee_percent, fixed), _brl(price))
+    high = net_margin(_item(resale + extra, shipping, fee_percent, fixed), _brl(price))
     assert high.amount >= low.amount
+    assert high.percent >= low.percent

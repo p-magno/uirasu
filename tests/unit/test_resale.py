@@ -100,8 +100,7 @@ class TestThresholds:
         [("300,00", True), ("319,00", True), ("319,01", False), ("380,00", False)],
     )
     def test_amount_floor(self, price: str, reaches: bool) -> None:
-        # 450 - 25 - 60 = 365 left before the purchase; R$ 40 minimum -> price <= 325.
-        # 10% of the purchase price: 365 - p >= 0.1 p -> p <= 331.81; the amount floor binds first.
+        # 450 - 25 - 60 = 365 left before the purchase; a R$ 46 minimum means price <= 319.00.
         it = item(min_net_margin_percent=None, min_net_margin=brl("46.00"))
         assert net_margin(it, offer(price).price).reaches(it) is reaches
 
@@ -116,6 +115,30 @@ class TestThresholds:
         margin = net_margin(it, brl("300.00"))  # 65 left: 21.7% passes, R$ 100 does not
         assert margin.percent > it.min_net_margin_percent  # type: ignore[operator]
         assert margin.reaches(it) is False
+
+    def test_accounting_does_not_depend_on_decimal_precision(self) -> None:
+        import decimal
+
+        it = item(
+            expected_resale_price=brl("451.23"),
+            min_net_margin=brl("66.0876"),
+            min_net_margin_percent=None,
+        )
+        # fees = 451.23 x 12% + 6 = 60.1476; margin = 451.23 - 300 - 25 - 60.1476 = 66.0824
+        with decimal.localcontext(prec=4):
+            margin = net_margin(it, brl("300.00"))
+        assert margin.amount == brl("66.0824")
+        assert margin.reaches(it) is False
+        assert (
+            margin.reaches(
+                item(
+                    expected_resale_price=brl("451.23"),
+                    min_net_margin=brl("66.0824"),
+                    min_net_margin_percent=None,
+                )
+            )
+            is True
+        )
 
     def test_percent_comparison_does_not_depend_on_decimal_precision(self) -> None:
         import decimal
@@ -158,6 +181,34 @@ class TestRadar:
             )
         )
         assert find_resale_opportunities(us, [item()], VERIFIED) == ()
+
+    def test_title_alias_matches_an_offer_with_a_store_link(self) -> None:
+        """Review case: a curated title key must also match offers that carry a native ID."""
+        alias_only = item(
+            product_keys=frozenset({ProductKey(ProductKeyKind.TITLE, "1tb kingston nv2 ssd")})
+        )
+        found = find_resale_opportunities(offer("300,00"), [alias_only], VERIFIED)
+        assert len(found) == 1
+
+    def test_title_alias_ignores_titles_without_identity(self) -> None:
+        alias_only = item(
+            product_keys=frozenset({ProductKey(ProductKeyKind.TITLE, "1tb kingston nv2 ssd")})
+        )
+        noisy = OfferNormalizer(MARKET_BR).normalize(
+            RawOffer(
+                title="🔥 Oferta!",
+                price="300,00",
+                source="example",
+                observed_at=T0,
+                url="https://www.amazon.com.br/dp/B0BBWH1R8H",
+            )
+        )
+        assert alias_only.matches(noisy) is False
+
+    def test_unreported_seller_keeps_the_automatic_alert(self) -> None:
+        unreported = SellerReliability(ReliabilityLevel.UNREPORTED, "no seller data")
+        found = find_resale_opportunities(offer("300,00"), [item()], unreported)
+        assert found[0].automatic_alert is True
 
     def test_caution_seller_suppresses_the_automatic_alert(self) -> None:
         found = find_resale_opportunities(offer("300,00"), [item()], CAUTION)
@@ -258,3 +309,36 @@ def test_curated_items_from_the_example_configuration() -> None:
     assert ssd.min_net_margin == brl("40.00")
     assert ssd.min_net_margin_percent == Decimal("10")
     assert ProductKey(ProductKeyKind.NATIVE, "amazon:B0EXAMPLE1") in ssd.product_keys
+
+
+@pytest.mark.unit
+class TestNetMarginInvariants:
+    """NetMargin built directly still refuses mixed currencies and non-positive prices."""
+
+    @pytest.mark.parametrize(
+        ("kwargs", "error"),
+        [
+            ({"amount": Money(Decimal("50"), "USD")}, CurrencyMismatchError),
+            ({"fees": Money(Decimal("0"), "USD")}, CurrencyMismatchError),
+            ({"purchase_price": brl("0")}, ValueError),
+            ({"amount": Decimal("50")}, ValueError),
+        ],
+    )
+    def test_invalid(self, kwargs: dict[str, object], error: type[Exception]) -> None:
+        base: dict[str, object] = {
+            "amount": brl("50"),
+            "purchase_price": brl("100"),
+            "fees": brl("0"),
+        }
+        base.update(kwargs)
+        with pytest.raises(error):
+            NetMargin(**base)  # type: ignore[arg-type]
+
+    def test_reaches_checks_the_item_currency(self) -> None:
+        usd = NetMargin(
+            amount=Money(Decimal("50"), "USD"),
+            purchase_price=Money(Decimal("100"), "USD"),
+            fees=Money(Decimal("0"), "USD"),
+        )
+        with pytest.raises(CurrencyMismatchError):
+            usd.reaches(item(min_net_margin=None))
