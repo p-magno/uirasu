@@ -8,9 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > **Project history note:** An initial collector/forwarder prototype was built
 > in a separate private repository on 2026-12-07 and 2026-12-08. This public
 > engine repository started on 2026-12-09 and is being constructed
-> incrementally issue by issue toward `v0.1.0`.
+> incrementally issue by issue; `v0.1.0` is its first release.
 
 ## [Unreleased]
+
+## [0.1.0] - 2026-12-12
 
 ### Changed
 
@@ -286,4 +288,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   by `uirasu.engine` with the text in a `note` field, so `python -m uirasu run`
   shows it in its JSON logs; `Engine.notes` keeps only the latest 1000 (#121).
 
-[Unreleased]: https://github.com/p-magno/uirasu/commits/main
+[Unreleased]: https://github.com/p-magno/uirasu/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/p-magno/uirasu/releases/tag/v0.1.0
