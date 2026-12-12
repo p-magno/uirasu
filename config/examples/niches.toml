@@ -1,6 +1,6 @@
 # Niche taxonomy (ADR 0008, ADR 0025). Example for the Brazilian market: generic product words only,
-# no personal data. Measured on 93,630 offers from the last 90 days of the monitored channels
-# (11/12/2026): 84.5% get a niche. An offer matches a niche when its title has one of the keywords or brands (whole
+# no personal data. Measured on 93,631 offers from the last 90 days of the monitored channels
+# (11/12/2026): 84.7% get a niche. An offer matches a niche when its title has one of the keywords or brands (whole
 # words, accents and case ignored; simple plurals match too) and none of the exclusions. When
 # several niches match, the highest `priority` wins, so specific niches sit above broad ones.
 # Short or ambiguous words ("hd", "fonte", "controle", "vitamina", "serra") only appear inside

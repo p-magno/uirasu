@@ -84,7 +84,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   only from `niches.toml` (whole-word keywords and brands, exclusions that cancel
   their own niche, priority precedence, explicit `uncategorized`) and a sample
   taxonomy of 27 niches (hardware, peripherals, fashion, supplements, collectibles,
-  appliances, store campaigns, and more) that assigns a niche to 84.5% of 93,630
+  appliances, store campaigns, and more) that assigns a niche to 84.7% of 93,631
   real offers from 90 days (#20, ADR 0008,
   [ADR 0027](docs/adr/0027-niche-classifier-port-takes-the-offer-title.md)).
 - **TOML configuration (`src/uirasu/config/`, `config/examples/`):** one file per
