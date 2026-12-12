@@ -99,6 +99,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and typed refusals (`SsrfViolationError`, `RobotsDisallowedError`,
   `RateLimitExhaustedError`, `RedirectLimitError`), plus reusable contract checks
   for the future gateway adapter (#34, ADR 0003, ADR 0015).
+- **SSRF guard (`src/uirasu/gateway/ssrf.py`, `v0.2.0`):** pure checks that refuse
+  private, loopback, link-local, unspecified, multicast, CGNAT, reserved, and
+  documentation addresses, IPv6 forms that embed such an IPv4, legacy IPv4 spellings
+  (`2130706433`, `0x7f.1`, `127.1`), and `localhost` names; every resolved address
+  must be public; a redirect policy validates each hop with a hop limit and loop
+  detection (#35, ADR 0003, ADR 0015).
 - **TOML configuration (`src/uirasu/config/`, `config/examples/`):** one file per
   subject (`niches`, `sellers`, `curated`, `routing`, `sources`, `classification`) read with `tomllib`
   and validated with Pydantic v2 at the edge; unknown keys, float amounts, unknown
