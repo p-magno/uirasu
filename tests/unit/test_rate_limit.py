@@ -238,3 +238,17 @@ class TestBoundaries:
 
     def test_retry_after_reads_http_dates(self) -> None:
         assert retry_after(503, {"Retry-After": "Sat, 12 Dec 2026 12:00:30 GMT"}, NOW) == 30.0
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("value", "seconds"),
+    [
+        ("9" * 4301, MAX_RETRY_AFTER_SECONDS),  # past int()'s digit limit
+        ("0" * 4301, 0.0),
+        ("0" * 20 + "45", 45.0),
+        ("Fri, 31 Dec 9999 23:59:59 GMT", MAX_RETRY_AFTER_SECONDS),
+    ],
+)
+def test_retry_after_extremes_are_capped_not_crashing(value: str, seconds: float) -> None:
+    assert parse_retry_after(value, NOW) == seconds

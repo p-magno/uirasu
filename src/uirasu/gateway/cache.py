@@ -5,8 +5,8 @@ A private, in-memory cache for the gateway's GET requests:
 - ``conditional_headers(request)`` gives ``If-None-Match`` when the URL has a stored ETag;
 - ``resolve(request, response)`` returns the stored response (marked ``from_cache``) on
   ``304 Not Modified``, with the headers the 304 carries merged in (RFC 9111 §4.3.4); stores a fresh
-  ``200`` with an ETag; and drops the stored entry when any other response arrives for the URL,
-  since the old copy may be stale.
+  ``200`` with a non-blank ETag; and drops the stored entry when any other response arrives for
+  the URL, since the old copy may be stale, except a 429 or a 5xx, which says nothing about it.
 
 Only plain GETs are cached: HEAD, requests with ``Authorization``, and responses with ``Vary`` or
 ``Cache-Control: no-store`` are never stored, and a successful POST or PATCH drops the URL's entry
@@ -30,6 +30,8 @@ _OK = 200
 _DEFAULT_PORTS = {"http": 80, "https": 443}
 _UNSAFE = frozenset({"POST", "PATCH"})
 _NOT_MERGED = frozenset({"content-length"})  # a 304 says nothing about the stored body's size
+_TOO_MANY_REQUESTS = 429
+_SERVER_ERROR = 500
 
 
 def _cache_key(url: str) -> str:
@@ -41,6 +43,12 @@ def _cache_key(url: str) -> str:
     if parts.port is not None and parts.port != _DEFAULT_PORTS.get(scheme):
         netloc = f"{netloc}:{parts.port}"
     return urlunsplit((scheme, netloc, parts.path or "/", parts.query, ""))
+
+
+def _etag(response: HttpResponse) -> str | None:
+    """The response's ETag, or ``None`` when it is missing or blank."""
+    value = (response.header("etag") or "").strip()
+    return value or None
 
 
 def _no_store(response: HttpResponse) -> bool:
@@ -74,7 +82,7 @@ class HttpCache:
         if not self._cacheable(request):
             return {}
         stored = self._entries.get(_cache_key(request.url))
-        etag = None if stored is None else stored.header("etag")
+        etag = None if stored is None else _etag(stored)
         return {} if etag is None else {"if-none-match": etag}
 
     def resolve(self, request: HttpRequest, response: HttpResponse) -> HttpResponse:
@@ -89,12 +97,14 @@ class HttpCache:
             return self._revalidated(key, response)
         storable = (
             response.status == _OK
-            and response.header("etag") is not None
+            and _etag(response) is not None
             and response.header("vary") is None
             and not _no_store(response)
             and len(response.body) <= self.max_bytes
         )
-        self._drop(key)
+        transient = response.status == _TOO_MANY_REQUESTS or response.status >= _SERVER_ERROR
+        if not transient:  # a 429 or 5xx says nothing about the stored copy: keep it for the retry
+            self._drop(key)
         if storable:
             self._store(key, response)
         return response
@@ -109,7 +119,7 @@ class HttpCache:
         )
         updated = replace(stored, headers=headers)
         self._drop(key)
-        if not _no_store(updated) and updated.header("vary") is None:
+        if not _no_store(updated) and updated.header("vary") is None and _etag(updated):
             self._store(key, updated)
         return replace(updated, latency_ms=not_modified.latency_ms, from_cache=True)
 

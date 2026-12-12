@@ -66,14 +66,17 @@ def parse_retry_after(value: str | None, now: datetime) -> float | None:
         return None
     text = value.strip()
     if text.isascii() and text.isdigit():
-        return float(min(int(text), MAX_RETRY_AFTER_SECONDS))
+        digits = text.lstrip("0") or "0"
+        if len(digits) > len(str(MAX_RETRY_AFTER_SECONDS)):  # int() refuses 4,300+ digits
+            return float(MAX_RETRY_AFTER_SECONDS)
+        return float(min(int(digits), MAX_RETRY_AFTER_SECONDS))
     try:
         when = parsedate_to_datetime(text)
     except (TypeError, ValueError, IndexError):
         return None
     if when.tzinfo is None:
         when = when.replace(tzinfo=UTC)  # RFC 9110 dates are GMT
-    return max(0.0, (when - now).total_seconds())
+    return min(max(0.0, (when - now).total_seconds()), float(MAX_RETRY_AFTER_SECONDS))
 
 
 def retry_after(status: int, headers: Mapping[str, str], now: datetime) -> float | None:

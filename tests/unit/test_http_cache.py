@@ -216,3 +216,33 @@ class TestBoundaries:
         cache.resolve(get(), response(ETag='"v1"'))
         cache.resolve(get(method="PATCH"), response(status=400))
         assert cache.conditional_headers(get()) == {"if-none-match": '"v1"'}
+
+
+@pytest.mark.unit
+class TestSecondReview:
+    @pytest.mark.parametrize("etag", ["", "   "])
+    def test_blank_etags_are_not_stored(self, etag: str) -> None:
+        cache = HttpCache()
+        cache.resolve(get(), response(ETag=etag))
+        assert len(cache) == 0
+        assert cache.conditional_headers(get()) == {}
+
+    def test_a_304_that_blanks_the_etag_serves_but_forgets(self) -> None:
+        cache = HttpCache()
+        cache.resolve(get(), response(ETag='"v1"', body=b"v1"))
+        assert cache.resolve(get(), not_modified(ETag="")).body == b"v1"
+        assert len(cache) == 0
+
+    @pytest.mark.parametrize("status", [429, 500, 502, 503, 504])
+    def test_transient_errors_keep_the_copy_for_the_retry(self, status: int) -> None:
+        cache = HttpCache()
+        cache.resolve(get(), response(ETag='"v1"'))
+        cache.resolve(get(), response(status=status, Retry_After="5"))
+        assert cache.conditional_headers(get()) == {"if-none-match": '"v1"'}
+
+    @pytest.mark.parametrize("status", [404, 410, 301])
+    def test_other_statuses_drop_the_copy(self, status: int) -> None:
+        cache = HttpCache()
+        cache.resolve(get(), response(ETag='"v1"'))
+        cache.resolve(get(), response(status=status))
+        assert cache.conditional_headers(get()) == {}
