@@ -366,7 +366,7 @@ CATALOG = [
     Defect(
         "a discount amount or a unit price in a feed title is taken for the price",
         "src/uirasu/sources/rss_feed.py",
-        "    if contexts[0] is not None:",
+        "    if context is not None:",
         "    if False:",
         ("tests/unit/test_feed_price.py",),
     ),

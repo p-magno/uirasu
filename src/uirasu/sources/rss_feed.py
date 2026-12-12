@@ -74,8 +74,10 @@ _PERIOD_LINKS = frozenset({"ao", "por"})
 _UNITS = frozenset(
     {"mês", "mes", "ano", "dia", "semana", "kg", "g", "l", "ml", "litro", "metro", "m", "un"}
 )
-_DISCOUNT_BEFORE = frozenset({"cupom", "cashback", "desconto"})
-_DISCOUNT_AFTER = frozenset({"off", "desconto"})
+_DISCOUNT_BEFORE = frozenset({"cupom", "cashback"})
+_DISCOUNT_OF = frozenset({"cupom", "cashback", "desconto"})  # "... de R$ 20"
+_DISCOUNT_AFTER = frozenset({"off"})
+_NEAR = 40  # characters read on each side of a price for its context
 _PUNCTUATION = "()[]{}.,;:!?"
 _log = logging.getLogger("uirasu.sources.rss")
 
@@ -104,19 +106,23 @@ def _words(text: str) -> list[str]:
 
 
 def _context(title: str, start: int, end: int) -> str | None:
-    """Why the price at ``title[start:end]`` is not a product price, if it is not."""
-    before, rest = _words(title[:start]), title[end:]
-    after = _words(rest)
-    if rest.lstrip().startswith("/") or (
-        len(after) >= 2 and after[0] in _PERIOD_LINKS and after[1] in _UNITS
-    ):
+    """Why the only price, at ``title[start:end]``, is not a product price, if it is not.
+
+    Only the two words on each side of the price are read.
+    """
+    before = _words(title[max(0, start - _NEAR) : start])[-2:]
+    rest = title[end : end + _NEAR]
+    after = _words(rest)[:2]
+    first = after[0] if after else ""
+    second = after[1] if len(after) > 1 else ""
+    last = before[-1] if before else ""
+    previous = before[-2] if len(before) > 1 else ""
+    if rest.lstrip().startswith("/") or (first in _PERIOD_LINKS and second in _UNITS):
         return "unit price"  # "R$ 29,90/mês", "R$ 49,90 por kg"
-    if (after and after[0] in _DISCOUNT_AFTER) or after[:2] == ["de", "desconto"]:
+    if first in _DISCOUNT_AFTER or (first == "de" and second == "desconto"):
         return "discount amount"  # "R$ 50 off", "R$ 30 de desconto"
-    if (before and before[-1] in _DISCOUNT_BEFORE) or (
-        len(before) >= 2 and before[-2] in _DISCOUNT_BEFORE and before[-1] == "de"
-    ):
-        return "discount amount"  # "cupom R$ 20", "cashback de R$ 15"
+    if last in _DISCOUNT_BEFORE or (last == "de" and previous in _DISCOUNT_OF):
+        return "discount amount"  # "cupom R$ 20", "cashback de R$ 15", "desconto de R$ 30"
     return None
 
 
@@ -134,25 +140,25 @@ def _mentions_installments(title: str) -> bool:
 
 def title_price(title: str, market: Market) -> TitlePrice:
     """The only price in ``title`` (ADR 0041), or the reason it has none to use."""
-    found = []
-    contexts = []
+    found: list[tuple[str, int]] = []
     for match in _price_pattern(market).finditer(title):
         text = match.group().rstrip(".,")
         try:
             parse_price(text, market)
         except ValueError:
             continue  # looks like a price but is not one ("R$ 1.2.3")
-        found.append(text)
-        contexts.append(_context(title, match.start(), match.start() + len(text)))
+        found.append((text, match.start()))
     if not found:
         return TitlePrice(None, "no price")
     if len(found) > 1:
         return TitlePrice(None, "several prices")
-    if contexts[0] is not None:
-        return TitlePrice(None, contexts[0])
+    text, start = found[0]
+    context = _context(title, start, start + len(text))  # once: a long title stays linear
+    if context is not None:
+        return TitlePrice(None, context)
     if _mentions_installments(title):
         return TitlePrice(None, "installment price")
-    return TitlePrice(found[0], None)
+    return TitlePrice(text, None)
 
 
 def _post_id(key: str) -> str:
