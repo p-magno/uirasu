@@ -4,11 +4,18 @@ Every Offer observed from any Source is recorded under its Product Key: the Prod
 **Discovered Product** (first and last seen, last title, market) and each price becomes a
 ``PriceObservation`` that keeps its ``Money`` currency and its ``exclude_from_baseline`` flag.
 
-``clean_prices`` is the only query the anomaly detector uses, and it never returns an observation
-flagged ``exclude_from_baseline`` (a Possible Price Bug, ADR 0005), so one outlier cannot poison a
-baseline. It also returns only one currency, because a median across currencies is meaningless.
+``clean_observations`` is the only query the anomaly detector uses: it never returns an
+observation flagged ``exclude_from_baseline`` (a Possible Price Bug, ADR 0005), so one outlier
+cannot poison a baseline, and it returns one currency only, because a median across currencies is
+meaningless. It returns whole observations (time and Source included), oldest first, so the
+detector can tell five posts in one minute from five days of history.
 
-The port is synchronous: its adapter is SQLite through the standard ``sqlite3`` module (ADR 0014).
+Recording is idempotent: the same observation (Product Key, Source, time, and price) recorded twice
+is stored once, so a replayed or re-polled post cannot inflate a baseline. All times are stored and
+compared in UTC.
+
+The port is synchronous: its adapter is SQLite through the standard ``sqlite3`` module, whose calls
+are local and short.
 """
 
 from __future__ import annotations
@@ -17,10 +24,31 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Protocol, runtime_checkable
 
-from uirasu.domain.money import Market, Money
+from uirasu.domain.money import ISO_4217_MINOR_UNITS, Market, Money
 from uirasu.domain.product_key import ProductKey
 
-__all__ = ["DiscoveredProduct", "PriceHistoryRepository", "PriceObservation"]
+__all__ = [
+    "DiscoveredProduct",
+    "PriceHistoryRepository",
+    "PriceObservation",
+    "UnknownProductError",
+]
+
+
+class UnknownProductError(LookupError):
+    """An observation was recorded for a Product that was never upserted."""
+
+
+def check_currency(currency: object) -> str:
+    """The currency, if it is an ISO 4217 code (uppercase), else ``ValueError``."""
+    if not isinstance(currency, str) or currency not in ISO_4217_MINOR_UNITS:
+        raise ValueError(f"currency must be an uppercase ISO 4217 code, got {currency!r}.")
+    return currency
+
+
+def aware_utc(moment: object, what: str) -> datetime:
+    """``moment`` converted to UTC, if it is a timezone-aware datetime, else ``ValueError``."""
+    return _aware_utc(moment, what)
 
 
 def _aware_utc(moment: object, what: str) -> datetime:
@@ -83,19 +111,31 @@ class PriceHistoryRepository(Protocol):
     def upsert_product(
         self, product_key: ProductKey, title: str, market: Market, seen_at: datetime
     ) -> DiscoveredProduct:
-        """Create the Discovered Product or update its last title and the seen window."""
+        """Create the Discovered Product, or widen its seen window.
+
+        The title and market are those of the most recent sighting: an older sighting (a
+        backfill) never replaces them.
+        """
         ...
 
     def get_product(self, product_key: ProductKey) -> DiscoveredProduct | None:
         """The Discovered Product, or ``None`` if it was never seen."""
         ...
 
-    def record(self, observation: PriceObservation) -> None:
-        """Store one price observation (the product must have been upserted first)."""
+    def record(self, observation: PriceObservation) -> bool:
+        """Store one observation; ``False`` when the same one was already stored.
+
+        Raises:
+            UnknownProductError: if the Product was never upserted.
+        """
         ...
 
-    def clean_prices(
+    def clean_observations(
         self, product_key: ProductKey, currency: str, *, since: datetime | None = None
-    ) -> tuple[Money, ...]:
-        """Prices in ``currency`` not flagged ``exclude_from_baseline``, oldest first."""
+    ) -> tuple[PriceObservation, ...]:
+        """Observations in ``currency`` not flagged ``exclude_from_baseline``, oldest first.
+
+        Raises:
+            ValueError: if ``currency`` is not an ISO 4217 code or ``since`` is naive.
+        """
         ...

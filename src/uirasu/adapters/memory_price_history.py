@@ -5,20 +5,22 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 
-from uirasu.domain.money import Market, Money
+from uirasu.domain.money import Market
 from uirasu.domain.product_key import ProductKey
-from uirasu.ports.price_history import DiscoveredProduct, PriceObservation
+from uirasu.ports.price_history import (
+    DiscoveredProduct,
+    PriceObservation,
+    UnknownProductError,
+    aware_utc,
+    check_currency,
+)
 
-__all__ = ["InMemoryPriceHistoryRepository", "UnknownProductError"]
-
-
-class UnknownProductError(LookupError):
-    """An observation was recorded for a Product that was never upserted."""
+__all__ = ["InMemoryPriceHistoryRepository"]
 
 
 @dataclass
 class InMemoryPriceHistoryRepository:
-    """Keeps Discovered Products and observations in dictionaries (no persistence)."""
+    """Keeps Discovered Products and observations in memory (no persistence)."""
 
     _products: dict[ProductKey, DiscoveredProduct] = field(default_factory=dict)
     _observations: dict[ProductKey, list[PriceObservation]] = field(default_factory=dict)
@@ -26,17 +28,18 @@ class InMemoryPriceHistoryRepository:
     def upsert_product(
         self, product_key: ProductKey, title: str, market: Market, seen_at: datetime
     ) -> DiscoveredProduct:
+        sighting = DiscoveredProduct(product_key, title, market, seen_at, seen_at)
         current = self._products.get(product_key)
         if current is None:
-            product = DiscoveredProduct(product_key, title, market, seen_at, seen_at)
+            product = sighting
         else:
-            probe = DiscoveredProduct(product_key, title, market, seen_at, seen_at)
+            newest = sighting if sighting.last_seen >= current.last_seen else current
             product = replace(
                 current,
-                title=title if probe.last_seen >= current.last_seen else current.title,
-                market=market,
-                first_seen=min(current.first_seen, probe.first_seen),
-                last_seen=max(current.last_seen, probe.last_seen),
+                title=newest.title,
+                market=newest.market,
+                first_seen=min(current.first_seen, sighting.first_seen),
+                last_seen=max(current.last_seen, sighting.last_seen),
             )
         self._products[product_key] = product
         return product
@@ -44,25 +47,33 @@ class InMemoryPriceHistoryRepository:
     def get_product(self, product_key: ProductKey) -> DiscoveredProduct | None:
         return self._products.get(product_key)
 
-    def record(self, observation: PriceObservation) -> None:
+    def record(self, observation: PriceObservation) -> bool:
         if not isinstance(observation, PriceObservation):
             raise TypeError(f"expected PriceObservation, got {type(observation).__name__}.")
         if observation.product_key not in self._products:
             raise UnknownProductError(f"upsert {observation.product_key} before recording prices.")
-        self._observations.setdefault(observation.product_key, []).append(observation)
-
-    def clean_prices(
-        self, product_key: ProductKey, currency: str, *, since: datetime | None = None
-    ) -> tuple[Money, ...]:
-        if since is not None and (
-            not isinstance(since, datetime) or since.tzinfo is None or since.utcoffset() is None
+        stored = self._observations.setdefault(observation.product_key, [])
+        if any(
+            o.source == observation.source
+            and o.observed_at == observation.observed_at
+            and o.price == observation.price
+            for o in stored
         ):
-            raise ValueError("since must be a timezone-aware datetime.")
+            return False
+        stored.append(observation)
+        return True
+
+    def clean_observations(
+        self, product_key: ProductKey, currency: str, *, since: datetime | None = None
+    ) -> tuple[PriceObservation, ...]:
+        check_currency(currency)
+        start = None if since is None else aware_utc(since, "since")
+        # Stable sort: observations at the same instant keep their recording order.
         observations = sorted(self._observations.get(product_key, []), key=lambda o: o.observed_at)
         return tuple(
-            o.price
+            o
             for o in observations
             if not o.exclude_from_baseline
             and o.price.currency == currency
-            and (since is None or o.observed_at >= since)
+            and (start is None or o.observed_at >= start)
         )

@@ -138,8 +138,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   contracts against `aiohttp`'s local test server (#37).
 - **Price history port (`src/uirasu/ports/price_history.py`, `v0.2.0`):** the
   `PriceHistoryRepository` protocol (Discovered Product upsert, price observations
-  that keep their currency and baseline-exclusion flag, and clean baseline queries
-  that never return Possible Price Bugs or other currencies), an in-memory
+  that keep their currency and baseline-exclusion flag, recorded idempotently, and
+  clean baseline queries that never return Possible Price Bugs or other currencies),
+  an in-memory
   reference implementation, and reusable contract checks for the SQLite adapter
   (#30, ADR 0004, ADR 0005, ADR 0014).
 - **TOML configuration (`src/uirasu/config/`, `config/examples/`):** one file per

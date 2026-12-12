@@ -12,15 +12,18 @@ from decimal import Decimal
 
 import pytest
 
-from uirasu.adapters.memory_price_history import (
-    InMemoryPriceHistoryRepository,
-    UnknownProductError,
-)
+from uirasu.adapters.memory_price_history import InMemoryPriceHistoryRepository
 from uirasu.domain.money import MARKET_BR, MARKET_US, Money
 from uirasu.domain.product_key import ProductKey, ProductKeyKind
-from uirasu.ports.price_history import DiscoveredProduct, PriceHistoryRepository, PriceObservation
+from uirasu.ports.price_history import (
+    DiscoveredProduct,
+    PriceHistoryRepository,
+    PriceObservation,
+    UnknownProductError,
+)
 
 T0 = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
+BRASILIA = timezone(timedelta(hours=-3))
 KEY = ProductKey(ProductKeyKind.NATIVE, "amazon:B0BBWH1R8H")
 OTHER = ProductKey(ProductKeyKind.NATIVE, "kabum:123456")
 
@@ -33,14 +36,26 @@ def usd(amount: str) -> Money:
     return Money(Decimal(amount), "USD")
 
 
-def obs(price: Money, day: int, *, bug: bool = False, key: ProductKey = KEY) -> PriceObservation:
+def obs(
+    price: Money,
+    day: float,
+    *,
+    bug: bool = False,
+    key: ProductKey = KEY,
+    source: str = "example",
+    tz: timezone = UTC,
+) -> PriceObservation:
     return PriceObservation(
         product_key=key,
         price=price,
-        observed_at=T0 + timedelta(days=day),
-        source="example",
+        observed_at=(T0 + timedelta(days=day)).astimezone(tz),
+        source=source,
         exclude_from_baseline=bug,
     )
+
+
+def prices(observations: tuple[PriceObservation, ...]) -> tuple[Money, ...]:
+    return tuple(o.price for o in observations)
 
 
 def check_price_history_contract(make: Callable[[], PriceHistoryRepository]) -> None:
@@ -48,49 +63,74 @@ def check_price_history_contract(make: Callable[[], PriceHistoryRepository]) -> 
     repo = make()
     assert isinstance(repo, PriceHistoryRepository)
     assert repo.get_product(KEY) is None
-    assert repo.clean_prices(KEY, "BRL") == ()
+    assert repo.clean_observations(KEY, "BRL") == ()
 
-    # Upsert: the seen window widens, the newest title wins, times are stored in UTC.
-    first = repo.upsert_product(KEY, "SSD Kingston NV2 1TB", MARKET_BR, T0 + timedelta(days=2))
-    assert isinstance(first, DiscoveredProduct)
+    # Upsert: the seen window widens; the most recent sighting sets the title and the market.
+    repo.upsert_product(KEY, "SSD Kingston NV2 1TB", MARKET_BR, T0 + timedelta(days=2))
     later = repo.upsert_product(KEY, "SSD NV2 1TB Kingston", MARKET_BR, T0 + timedelta(days=5))
-    earlier = repo.upsert_product(KEY, "old title", MARKET_BR, T0)
-    assert earlier.first_seen == T0
-    assert earlier.last_seen == T0 + timedelta(days=5)
-    assert earlier.title == later.title == "SSD NV2 1TB Kingston"
-    assert repo.get_product(KEY) == earlier
-    brasilia = timezone(timedelta(hours=-3))
+    backfill = repo.upsert_product(KEY, "old title", MARKET_US, T0)
+    assert backfill.first_seen == T0
+    assert backfill.last_seen == T0 + timedelta(days=5)
+    assert (backfill.title, backfill.market) == (later.title, MARKET_BR)
+    assert repo.get_product(KEY) == backfill
+    # Times come back in UTC (tzinfo included), whatever offset they were given with.
     shifted = repo.upsert_product(
-        KEY, "SSD NV2 1TB Kingston", MARKET_BR, datetime(2026, 12, 6, 9, 0, tzinfo=brasilia)
+        KEY, "SSD NV2 1TB Kingston", MARKET_BR, datetime(2026, 12, 6, 9, 0, tzinfo=BRASILIA)
     )
     assert shifted.last_seen == datetime(2026, 12, 6, 12, 0, tzinfo=UTC)
+    assert shifted.last_seen.utcoffset() == timedelta(0)
+    assert isinstance(shifted, DiscoveredProduct)
 
     # Possible Price Bugs and other currencies never enter the clean series; oldest first.
     for observation in (
         obs(brl("349.90"), 3),
         obs(brl("99.90"), 4, bug=True),
-        obs(brl("339.90"), 1),
+        obs(brl("339.90"), 1, tz=BRASILIA),
         obs(usd("59.99"), 2),
         obs(brl("359.90"), 6),
     ):
-        repo.record(observation)
-    assert repo.clean_prices(KEY, "BRL") == (brl("339.90"), brl("349.90"), brl("359.90"))
-    assert repo.clean_prices(KEY, "USD") == (usd("59.99"),)
-    since = T0 + timedelta(days=3)
-    assert repo.clean_prices(KEY, "BRL", since=since) == (brl("349.90"), brl("359.90"))
-    assert repo.clean_prices(OTHER, "BRL") == ()
+        assert repo.record(observation) is True
+    clean = repo.clean_observations(KEY, "BRL")
+    assert prices(clean) == (brl("339.90"), brl("349.90"), brl("359.90"))
+    assert all(o.observed_at.utcoffset() == timedelta(0) for o in clean)
+    assert prices(repo.clean_observations(KEY, "USD")) == (usd("59.99"),)
 
-    # Products are independent.
+    # `since` is compared as an instant, whatever offset it has (02:00Z on day 3 here).
+    since = (T0 + timedelta(days=2, hours=14)).astimezone(BRASILIA)
+    assert prices(repo.clean_observations(KEY, "BRL", since=since)) == (
+        brl("349.90"),
+        brl("359.90"),
+    )
+
+    # Recording is idempotent: the same observation twice is stored once.
+    assert repo.record(obs(brl("349.90"), 3)) is False
+    assert prices(repo.clean_observations(KEY, "BRL")).count(brl("349.90")) == 1
+    # Same price and time from another Source is another observation.
+    assert repo.record(obs(brl("349.90"), 3, source="other")) is True
+
+    # Observations at the same instant keep their recording order.
+    repo.record(obs(brl("10.00"), 7))
+    repo.record(obs(brl("20.00"), 7, source="second"))
+    assert prices(repo.clean_observations(KEY, "BRL"))[-2:] == (brl("10.00"), brl("20.00"))
+
+    # A product with only Possible Price Bugs has an empty clean series; products are independent.
     repo.upsert_product(OTHER, "SSD", MARKET_US, T0)
-    repo.record(obs(usd("10"), 1, key=OTHER))
-    assert repo.clean_prices(KEY, "USD") == (usd("59.99"),)
-    assert repo.clean_prices(OTHER, "USD") == (usd("10"),)
+    repo.record(obs(usd("1.00"), 1, key=OTHER, bug=True))
+    assert repo.clean_observations(OTHER, "USD") == ()
+    assert prices(repo.clean_observations(KEY, "USD")) == (usd("59.99"),)
 
-    # Recording for a product that was never upserted is refused, and so is a naive `since`.
-    with pytest.raises(LookupError):
+    # Refusals.
+    with pytest.raises(UnknownProductError):
         repo.record(obs(brl("1.00"), 1, key=ProductKey(ProductKeyKind.NATIVE, "terabyte:1")))
+    for currency in ("brl", "", "XYZ"):
+        with pytest.raises(ValueError, match="currency"):
+            repo.clean_observations(KEY, currency)
     with pytest.raises(ValueError, match="since"):
-        repo.clean_prices(KEY, "BRL", since=datetime(2026, 12, 1))
+        repo.clean_observations(KEY, "BRL", since=datetime(2026, 12, 1))
+    with pytest.raises(ValueError, match="seen"):
+        repo.upsert_product(KEY, "SSD", MARKET_BR, datetime(2026, 12, 1))
+    with pytest.raises(ValueError, match="title"):
+        repo.upsert_product(KEY, " ", MARKET_BR, T0)
 
 
 @pytest.mark.contract
