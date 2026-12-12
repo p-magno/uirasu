@@ -184,7 +184,7 @@ class TestPortAndConfiguration:
         assert len(classifier.niches) == 27
         examples = {
             "Placa de Vídeo RTX 4070 Nvidia": "hardware",
-            "SSD 1 Tera Kingston": "hardware",
+            "Gabinete Gamer Mid Tower Vidro": "hardware",
             "Capa para SSD externo": UNCATEGORIZED,
             "Mouse Logitech G203": "peripherals",
             "Notebook Gamer RTX 4050": "notebooks",
@@ -243,3 +243,63 @@ class TestPortAndConfiguration:
         for _ in range(200):
             classifier.classify("nothing here matches any of the rules at all")
         assert time.perf_counter() - start < 2.0
+
+
+# Titles from the PR #94 review: ambiguous short words and accessories must not steal offers.
+SAMPLE_TITLES = {
+    "Webcam Logitech C920s Pro Full HD 1080p": "peripherals",
+    "Câmera de Segurança Wi-Fi Intelbras Full HD 1080p": "smart_home",
+    "Fonte Carregador USB-C Turbo 30W": "power",
+    "Fonte Bebedouro Automático para Gatos 2L": "pets",
+    "Oferta terá cupom especial às 20h": "store_campaigns",
+    "Cooler Térmico 34 Litros para Praia": "sports",
+    "Camisa Seleção Brasileira Nike Torcedor Fan": "fashion",
+    "Tablet Samsung Galaxy Tab S9 FE 128GB": "tablets",
+    "Tablet Xiaomi Redmi Pad SE 11": "tablets",
+    "Fone de Ouvido Samsung Galaxy Buds FE": "audio",
+    "Carregador Turbo Original iPhone USB-C 20W": "power",
+    "Ar Condicionado Split Inverter 12000 BTUs com Controle Remoto": "appliances",
+    "Desodorante Rexona Clinical Controle de Transpiração": "beauty",
+    "Jogo de Facas Tramontina 6 Peças": "kitchen_home",
+    "Jogo de Ferramentas 100 Peças com Maleta": "tools",
+    "Pilha Alcalina Duracell AA Blister com 4 Unidades": "power",
+    "Sérum Booster Facial Vitamina C 30ml": "beauty",
+    "Perfume Importado Miniatura 15ml": "beauty",
+    "Camiseta Pokémon Pikachu Algodão": "fashion",
+    "Teclado Mecânico Gamer Corsair K70 RGB": "peripherals",
+    "Cadeira Gamer Corsair T3 Rush": "furniture",
+    "Monitor de Áudio Edifier R1000T4 24W RMS": "audio",
+    "Soundbar JBL Cinema SB180 para TV": "audio",
+    "Rack para TV até 65 Polegadas": "furniture",
+    "Monitor de Pressão Arterial Digital Omron": UNCATEGORIZED,
+    "Sérum Facial Vitamina C 10%": "beauty",
+    "Hidratante Corporal Nivea com Colágeno": "beauty",
+    "Ração Golden Cães Adultos com Vitamina E": "pets",
+    "Fone de Ouvido Bluetooth JBL com Microfone": "audio",
+    "Aspirador de Pó Robô com Alexa": "appliances",
+    "Carregador para Notebook Dell 65W": "power",
+    "Capinha para iPad Air 5": UNCATEGORIZED,
+    "Capa de Silicone para AirPods Pro 2": UNCATEGORIZED,
+    "Cupom válido até meia-noite na loja": "store_campaigns",
+    "Relógio de Parede Analógico 30cm": "kitchen_home",
+    "Vinho Tinto Seco Serra Gaúcha 750ml": "groceries",
+    "Blusa Feminina Manga Longa Algodão": "fashion",
+    "Cadeira de Carro para Bebê 0 a 36kg": "toys_baby",
+    "Moedor de Café Elétrico Hamilton Beach": "kitchen_home",
+    "Gabinete PC Game RGB Vidro Temperado": "hardware",
+    "Console Central Automotivo Fiat Uno": "automotive",
+    "Mochila para Notebook Dell 15.6": "fashion",
+    "Mochila Dell para Notebook 15.6": "fashion",
+    "Jogo God of War Ragnarok PS5": "games",
+    "Controle DualSense PS5 Branco": "games",
+    "Pokémon TCG Minilata Celebração 30 Anos": "collectibles",
+    "Whey Protein Concentrado 900g": "supplements",
+    "Tênis Olympikus Corre 3 Masculino": "fashion",
+}
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(("title", "niche"), list(SAMPLE_TITLES.items()))
+def test_sample_taxonomy_on_realistic_titles(title: str, niche: str) -> None:
+    classifier = load_config(EXAMPLES).niche_classifier()
+    assert niche_of(title, classifier) == niche
