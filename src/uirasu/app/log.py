@@ -41,14 +41,19 @@ _SECRET_PAIR = re.compile(
 )
 _URL_PASSWORD = re.compile(r"(?i)(\b[a-z][a-z0-9+.-]*://[^/\s:@]+:)[^/\s@]+(@)")
 _WEBHOOK = re.compile(r"(?i)(/api/webhooks/\d+/)[A-Za-z0-9_-]+")
-_SECRET_QUERY = re.compile(
-    r"(?i)([?&](?:[a-z0-9_]*(?:token|secret|key|signature|password|auth)[a-z0-9_]*)=)[^&#\s]+"
-)
+# Query parameters are matched simply and their names checked in Python, so no pattern backtracks.
+_QUERY_PARAM = re.compile(r"([?&])([A-Za-z0-9_.-]{1,64})=([^&#\s]+)")
+_SECRET_PARAM = re.compile(r"token|secret|key|signature|password|auth", re.IGNORECASE)
 _STANDARD = frozenset(vars(logging.LogRecord("", 0, "", 0, "", None, None))) | {
     "message",
     "asctime",
     "taskName",
 }
+
+
+def _redact_param(match: re.Match[str]) -> str:
+    separator, name, value = match.groups()
+    return f"{separator}{name}={REDACTED if _SECRET_PARAM.search(name) else value}"
 
 
 def redact(text: str) -> str:
@@ -57,7 +62,7 @@ def redact(text: str) -> str:
         text = pattern.sub(REDACTED, text)
     text = _URL_PASSWORD.sub(lambda m: m.group(1) + REDACTED + m.group(2), text)
     text = _WEBHOOK.sub(lambda m: m.group(1) + REDACTED, text)
-    text = _SECRET_QUERY.sub(lambda m: m.group(1) + REDACTED, text)
+    text = _QUERY_PARAM.sub(_redact_param, text)
     return _SECRET_PAIR.sub(lambda m: m.group(1) + REDACTED, text)
 
 

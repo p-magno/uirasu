@@ -13,7 +13,9 @@ ENV UV_COMPILE_BYTECODE=1 \
 WORKDIR /app
 COPY pyproject.toml uv.lock README.md ./
 COPY src ./src
-RUN uv sync --locked --no-dev --no-editable
+# --no-build: third-party packages come only as prebuilt wheels, so no setup script runs here; only
+# uirasu itself is built, by its own hatchling configuration.
+RUN uv sync --locked --no-dev --no-editable --no-build
 
 # --- runtime: only the virtual environment and the sample configuration, as an unprivileged user ---
 FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS runtime
