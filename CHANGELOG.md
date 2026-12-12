@@ -208,6 +208,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   passwords, and secret query parameters). A multi-stage, non-root image with
   digest-pinned bases runs the offline sample with no network, checked in CI
   (#57).
+- **SQLite persistence (`src/uirasu/adapters/sqlite_repository.py`,
+  `sqlite_migrations.py`, `migrations/0001_initial.sql`, `v0.2.0`):** forward-only
+  migrations applied with `PRAGMA user_version`, each in one explicit transaction
+  (ADR 0014); the price history (Discovered Products and observations, baselines
+  that exclude Possible Price Bugs and never mix currencies, in SQL), the Offer
+  Repository, and a Deduplicator that decides exactly like the domain one but
+  survives restarts. The Engine records every admitted Offer's product and price,
+  and `python -m uirasu run --database FILE` keeps state across runs (#31).
 - **TOML configuration (`src/uirasu/config/`, `config/examples/`):** one file per
   subject (`niches`, `sellers`, `curated`, `routing`, `sources`, `classification`) read with `tomllib`
   and validated with Pydantic v2 at the edge; unknown keys, float amounts, unknown

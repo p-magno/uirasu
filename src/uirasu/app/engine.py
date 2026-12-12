@@ -3,7 +3,9 @@
 ``Engine.handle(event)`` runs the pipeline for one Source event:
 
 - **New post:** normalize the raw Offer; store it once per post (a replay stops here); drop a
-  duplicate Offer inside the dedup window; classify it (the reference price is the expected resale
+  duplicate Offer inside the dedup window (in memory, or in SQLite to survive restarts); record
+  its Discovered Product and price in the price history, when one is given (a Possible Price Bug
+  is flagged so it never enters a baseline); classify it (the reference price is the expected resale
   price of a matching Curated Item); assign its Niche; evaluate its seller; find Resale
   Opportunities (a ``caution`` seller suppresses them, ADR 0005); decide whether it is a Great Deal
   (target price or price bug); route every alert; build each link with ``publishable_link`` (never
@@ -28,6 +30,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from typing import Protocol
 
 from uirasu.app.retry import RetryPolicy
 from uirasu.config.loader import UirasuConfig
@@ -41,6 +44,7 @@ from uirasu.domain.seller import SellerInfo, SellerReliability, evaluate_seller
 from uirasu.formatting.formatter import Formatter
 from uirasu.ports.affiliator import Affiliator, publishable_link
 from uirasu.ports.offer_repository import OfferRepository, Publication
+from uirasu.ports.price_history import PriceHistoryRepository, PriceObservation
 from uirasu.ports.publisher import Publisher
 from uirasu.ports.source import NewComments, SourceEvent, SourcePost
 
@@ -49,6 +53,12 @@ __all__ = ["Engine", "MalformedPostError"]
 
 class MalformedPostError(ValueError):
     """A post's raw Offer could not be normalized: bad data from the Source, not a bug."""
+
+
+class OfferDeduplicator(Protocol):
+    """The domain ``Deduplicator`` or its SQLite twin: ``admit`` says whether an Offer is new."""
+
+    def admit(self, offer: Offer) -> bool: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,6 +88,8 @@ class Engine:
     formatter: Formatter = field(default_factory=Formatter)
     dedup_window: timedelta = timedelta(hours=6)
     retry: RetryPolicy = field(default_factory=RetryPolicy)
+    price_history: PriceHistoryRepository | None = None
+    dedup: OfferDeduplicator | None = None
     clock: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
     notes: list[str] = field(default_factory=list)
 
@@ -88,7 +100,9 @@ class Engine:
         self._curated = self.config.curated_items_for_radar()
         self._policy = self.config.great_deal_policy()
         self._normalizer = OfferNormalizer(self.market)
-        self._dedup = Deduplicator(window=self.dedup_window)
+        self._dedup: OfferDeduplicator = (
+            Deduplicator(window=self.dedup_window) if self.dedup is None else self.dedup
+        )
         self._sellers: dict[tuple[str, str], SellerInfo | None] = {}
         self._comments: dict[tuple[str, str], list[SourceComment]] = {}
         # By (Publisher, publication id): two Publishers may hand out the same ids.
@@ -163,6 +177,7 @@ class Engine:
         self._sellers[key] = event.seller
         self._comments[key] = []
         decision = self._decide(offer, event.seller)
+        self._record_price(offer, decision.classification)
         suppressed = [
             o.item.name
             for o in find_resale_opportunities(offer, self._curated, decision.seller)
@@ -175,6 +190,23 @@ class Engine:
             )
         verdict = self._policy.evaluate(offer, decision.classification, posted_at=event.posted_at)
         await self._publish(event.source, event.post_id, offer, decision, verdict.is_great_deal)
+
+    def _record_price(self, offer: Offer, classification: OfferClassification) -> None:
+        """Register the Discovered Product and its price (a price bug never enters a baseline)."""
+        if self.price_history is None:
+            return
+        self.price_history.upsert_product(
+            offer.product_key, offer.title, offer.market, offer.observed_at
+        )
+        self.price_history.record(
+            PriceObservation(
+                offer.product_key,
+                offer.price,
+                offer.observed_at,
+                offer.source,
+                exclude_from_baseline=classification.exclude_from_baseline,
+            )
+        )
 
     async def _on_comments(self, event: NewComments) -> None:
         key = (event.source, event.post_id)

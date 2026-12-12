@@ -1,0 +1,109 @@
+"""Forward-only SQLite migrations with ``PRAGMA user_version`` (ADR 0014).
+
+Migrations are the ordered files ``migrations/NNNN_<name>.sql`` in this package. ``migrate``
+reads ``PRAGMA user_version`` and applies only the missing files, in order. Each file and its
+version bump run inside one explicit transaction (``BEGIN`` … ``COMMIT``, with the connection in
+autocommit mode and without ``executescript``, which would commit implicitly), so a failing
+migration leaves both the schema and the version unchanged.
+"""
+
+from __future__ import annotations
+
+import re
+import sqlite3
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from importlib.resources import files
+from importlib.resources.abc import Traversable
+
+__all__ = [
+    "Migration",
+    "MigrationError",
+    "bundled_migrations",
+    "connect",
+    "load_migrations",
+    "migrate",
+]
+
+_NAME = re.compile(r"(\d{4})_[a-z0-9_]+\.sql")
+
+
+class MigrationError(RuntimeError):
+    """The migrations are inconsistent, or one of them failed (nothing of it was kept)."""
+
+
+@dataclass(frozen=True, slots=True)
+class Migration:
+    version: int
+    name: str
+    sql: str
+
+
+def bundled_migrations() -> tuple[Migration, ...]:
+    """The migrations shipped with the package, checked to be numbered 1, 2, 3, … without gaps."""
+    return load_migrations(files("uirasu.adapters").joinpath("migrations"))
+
+
+def load_migrations(directory: Traversable) -> tuple[Migration, ...]:
+    """The ``NNNN_<name>.sql`` files of ``directory``; any other file is ignored."""
+    found = []
+    for entry in directory.iterdir():
+        match = _NAME.fullmatch(entry.name)
+        if match:
+            found.append(Migration(int(match.group(1)), entry.name, entry.read_text("utf-8")))
+    return check_sequence(found)
+
+
+def check_sequence(migrations: Iterable[Migration]) -> tuple[Migration, ...]:
+    ordered = tuple(sorted(migrations, key=lambda m: m.version))
+    expected = tuple(range(1, len(ordered) + 1))
+    if tuple(m.version for m in ordered) != expected:
+        raise MigrationError(
+            f"migrations must be numbered {expected}, got {[m.name for m in ordered]}."
+        )
+    return ordered
+
+
+def _statements(sql: str) -> list[str]:
+    """Split a migration into statements without ``executescript`` (which commits implicitly)."""
+    statements, current = [], ""
+    for line in sql.splitlines(keepends=True):
+        if not current and (not line.strip() or line.lstrip().startswith("--")):
+            continue
+        current += line
+        if sqlite3.complete_statement(current):
+            statements.append(current.strip())
+            current = ""
+    if current.strip():
+        raise MigrationError(f"incomplete SQL statement at the end: {current.strip()[:60]!r}")
+    return statements
+
+
+def connect(path: str) -> sqlite3.Connection:
+    """A connection in autocommit mode with foreign keys on (``":memory:"`` for tests)."""
+    connection = sqlite3.connect(path, isolation_level=None)
+    connection.execute("PRAGMA foreign_keys = ON")
+    return connection
+
+
+def migrate(connection: sqlite3.Connection, migrations: Sequence[Migration] | None = None) -> int:
+    """Apply the missing migrations in order and return the resulting schema version."""
+    ordered = check_sequence(bundled_migrations() if migrations is None else migrations)
+    if connection.isolation_level is not None:
+        raise MigrationError("the connection must be in autocommit mode (isolation_level=None).")
+    current = connection.execute("PRAGMA user_version").fetchone()[0]
+    if current > len(ordered):
+        raise MigrationError(
+            f"the database is at version {current}, newer than this code ({len(ordered)})."
+        )
+    for migration in ordered[current:]:
+        connection.execute("BEGIN")
+        try:
+            for statement in _statements(migration.sql):
+                connection.execute(statement)
+            connection.execute(f"PRAGMA user_version = {migration.version:d}")
+        except sqlite3.Error as error:
+            connection.execute("ROLLBACK")
+            raise MigrationError(f"{migration.name} failed: {error}") from error
+        connection.execute("COMMIT")
+    return connection.execute("PRAGMA user_version").fetchone()[0]

@@ -21,7 +21,8 @@ from uirasu.app.retry import RetryPolicy
 from uirasu.app.runner import RunReport, build_engine, main, run_forever, run_once
 from uirasu.config.loader import load_config
 from uirasu.demo import DEFAULT_CONFIG
-from uirasu.domain.offer import RawOffer
+from uirasu.domain.money import MARKET_BR
+from uirasu.domain.offer import OfferNormalizer, RawOffer
 from uirasu.domain.routing import Destination
 from uirasu.ports.http_client import RobotsDisallowedError, TransportError
 from uirasu.ports.publisher import AlertMessage
@@ -387,3 +388,37 @@ def test_a_replayed_duplicate_is_still_skipped() -> None:
         "example/2: duplicate offer, skipped",
         "example/2: replayed post, skipped",
     ]
+
+
+def test_the_price_history_records_every_admitted_offer_and_flags_bugs() -> None:
+    from uirasu.adapters.example_source import ExampleSource
+    from uirasu.adapters.memory_price_history import InMemoryPriceHistoryRepository
+
+    history = InMemoryPriceHistoryRepository()
+    eng = Engine(
+        CONFIG,
+        {"terminal": TerminalPublisher(io.StringIO())},
+        InMemoryOfferRepository(),
+        retry=RetryPolicy(sleep=no_sleep),
+        price_history=history,
+    )
+    asyncio.run(run_once(ExampleSource(), eng))
+    posts = [e for e in ExampleSource().script() if isinstance(e, SourcePost)]
+    keys = {OfferNormalizer(MARKET_BR).normalize(p.offer).product_key for p in posts}
+    assert all(history.get_product(key) is not None for key in keys)
+    bug = OfferNormalizer(MARKET_BR).normalize(posts[1].offer)  # the PROMOBUG monitor
+    assert history.clean_observations(bug.product_key, "BRL") == ()  # never in a baseline
+
+
+def test_state_survives_runs_with_a_database(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    database = tmp_path / "uirasu.db"
+    arguments = ["--config", str(DEFAULT_CONFIG), "--once", "--database", str(database)]
+    assert main(arguments) == 0
+    first = capsys.readouterr().out
+    assert main(arguments) == 0
+    second = capsys.readouterr().out
+    logging.getLogger().handlers.clear()
+    assert "== publish" in first
+    assert "== publish" not in second  # the same posts are known: nothing is published twice
