@@ -65,10 +65,12 @@ def test_runs_offline_and_shows_every_path() -> None:
 
 
 def test_the_demo_is_deterministic() -> None:
-    assert demo_output() == demo_output()
+    first_run = demo_output()
+    second_run = demo_output()
+    assert first_run == second_run
 
 
-def test_run_demo_returns_the_engine(tmp_path: Path) -> None:
+def test_run_demo_returns_the_engine() -> None:
     engine = asyncio.run(run_demo(DEFAULT_CONFIG, io.StringIO()))
     assert len(engine.notes) == 1
 
