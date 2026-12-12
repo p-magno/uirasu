@@ -40,6 +40,7 @@ from uirasu.domain.money import InvalidMarketError, Market, Money
 from uirasu.domain.niche import Niche, RuleNicheClassifier
 from uirasu.domain.product_key import ProductKey, ProductKeyKind
 from uirasu.domain.resale import CuratedItem
+from uirasu.domain.routing import AlertKind, Destination, DestinationKind, Router, RoutingRule
 from uirasu.domain.seller import SellerThresholds
 
 __all__ = [
@@ -310,6 +311,7 @@ class RoutingRuleConfig(_Model):
     niche: NicheReference
     classification: Literal["promotion", "possible_price_bug", "resale_opportunity"]
     destinations: tuple[Identifier, ...] = Field(min_length=1)
+    great_deals_only: StrictBool = False
 
 
 class _RoutingFile(_Model):
@@ -383,6 +385,30 @@ class UirasuConfig(_Model):
     def price_bug_rules(self) -> PriceBugRules:
         """The domain rules for Promotion vs. Possible Price Bug (#22)."""
         return self.price_bug.to_rules()
+
+    def router(self) -> Router:
+        """The domain Router built from ``routing.toml`` and ``sources.toml`` (#24)."""
+        return Router(
+            destinations=tuple(
+                Destination(
+                    id=d.id, kind=DestinationKind(d.kind), publisher=d.publisher, target=d.target
+                )
+                for d in self.destinations
+            ),
+            rules=tuple(
+                RoutingRule(
+                    market=r.market,
+                    niche=r.niche,
+                    kind=AlertKind(r.classification),
+                    destinations=r.destinations,
+                    great_deals_only=r.great_deals_only,
+                )
+                for r in self.routing_rules
+            ),
+            third_party_sources=frozenset(
+                s.id for s in self.sources if s.third_party_republication
+            ),
+        )
 
     def curated_items_for_radar(self) -> tuple[CuratedItem, ...]:
         """The domain Curated Items for the resale radar (#23)."""

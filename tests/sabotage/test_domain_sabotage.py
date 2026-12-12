@@ -10,8 +10,10 @@ instead of silently testing nothing.
 The cases cover the rules that move money or decide what gets published: exact Net Margin with
 every cost, its percentage on the purchase price, and both minimums (ADR 0004, ADR 0028);
 currency safety in Money; both Possible Price Bug triggers, its warning, and its exclusion from
-the price baseline; and seller reliability, where missing data is ``unreported`` and ``caution``
-blocks automatic resale alerts (ADR 0005).
+the price baseline; seller reliability, where missing data is ``unreported`` and ``caution``
+blocks automatic resale alerts (ADR 0005); and routing, where a ``personal`` Destination never gets
+an Affiliate Link, a Source that did not opt in never reaches a public channel (ADR 0006), and the
+general channel gets only Great Deals (ADR 0030).
 
 The child pytest runs isolated from the parent: ``PYTEST_ADDOPTS`` and coverage variables are
 removed, the coverage plugin is disabled, and ``PYTHONPATH`` points at the copy.
@@ -159,6 +161,27 @@ CATALOG = [
         "signal = rules.signal_in(text) if text else None",
         "signal = None",
         ("tests/unit/test_classification.py",),
+    ),
+    Defect(
+        "a personal destination passes through the affiliator (self-referral)",
+        "src/uirasu/domain/routing.py",
+        "        if affiliate is not None:\n            raise SelfReferralError(",
+        "        if False:\n            raise SelfReferralError(",
+        ("tests/unit/test_routing.py",),
+    ),
+    Defect(
+        "a source that did not opt in reaches public channels",
+        "src/uirasu/domain/routing.py",
+        "if destination.is_personal or republish:",
+        "if True:",
+        ("tests/unit/test_routing.py",),
+    ),
+    Defect(
+        "the general channel receives every offer, not only great deals",
+        "src/uirasu/domain/routing.py",
+        "and (great_deal or not self.great_deals_only)",
+        "and True",
+        ("tests/unit/test_routing.py",),
     ),
     Defect(
         "a possible price bug carries no risk warning",

@@ -1,0 +1,227 @@
+"""Destinations, Routing Rules, republication policy, and the self-referral guard (ADR 0006, 0010).
+
+A **Destination** is either ``personal`` (the owner's resale radar) or ``third_party`` (public
+channels and community groups). A **Routing Rule** sends an alert of a ``(Market, Niche, kind)`` to
+one or more Destinations; ``*`` matches any Niche. Every matching rule applies, so a niche channel
+receives every Offer of its niche. A rule can be **great deals only** (ADR 0030): it applies only
+when the caller says the Offer is a **Great Deal**, which is how a general channel (a ``*`` rule)
+receives only the very good deals of every niche. No Destination is hardcoded: they all come from
+``routing.toml``.
+
+Two guards are enforced here, in the domain, so no adapter can skip them:
+
+- **Republication policy:** offers from a Source that did not opt in (``sources.toml``) are never
+  routed to ``third_party`` Destinations.
+- **Self-referral guard:** a ``personal`` Destination always receives the Canonical URL; passing an
+  Affiliator for it raises ``SelfReferralError`` instead of producing an Affiliate Link, which would
+  be a self-referral and can get an affiliate account banned.
+
+Pure and zero-I/O; standard library only (ADR 0013).
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable
+from dataclasses import dataclass
+from enum import StrEnum
+
+from uirasu.domain.money import Market
+from uirasu.domain.url import CanonicalUrl
+
+__all__ = [
+    "ANY_NICHE",
+    "AlertKind",
+    "Destination",
+    "DestinationKind",
+    "Router",
+    "RoutingRule",
+    "SelfReferralError",
+    "link_for",
+]
+
+ANY_NICHE = "*"
+_ID_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
+
+
+class DestinationKind(StrEnum):
+    """Who owns the audience of a Destination."""
+
+    PERSONAL = "personal"
+    THIRD_PARTY = "third_party"
+
+
+class AlertKind(StrEnum):
+    """What an alert is about: the classification routing rules match on."""
+
+    PROMOTION = "promotion"
+    POSSIBLE_PRICE_BUG = "possible_price_bug"
+    RESALE_OPPORTUNITY = "resale_opportunity"
+
+
+class SelfReferralError(Exception):
+    """An Affiliator was about to be applied to a ``personal`` Destination (ADR 0006)."""
+
+
+def _identifier(value: object, what: str) -> str:
+    if not isinstance(value, str) or not _ID_RE.fullmatch(value):
+        raise ValueError(f"{what} must be a lowercase identifier, got {value!r}.")
+    return value
+
+
+@dataclass(frozen=True, slots=True)
+class Destination:
+    """Where alerts are published: ownership, Publisher plugin, and the address it understands."""
+
+    id: str
+    kind: DestinationKind
+    publisher: str
+    target: str
+
+    def __post_init__(self) -> None:
+        _identifier(self.id, "id")
+        if not isinstance(self.kind, DestinationKind):
+            raise ValueError(f"kind must be a DestinationKind, got {self.kind!r}.")
+        _identifier(self.publisher, "publisher")
+        if not isinstance(self.target, str) or not self.target.strip():
+            raise ValueError("target must be a non-empty string.")
+
+    @property
+    def is_personal(self) -> bool:
+        return self.kind is DestinationKind.PERSONAL
+
+
+@dataclass(frozen=True, slots=True)
+class RoutingRule:
+    """Sends alerts of ``(market, niche, kind)`` to Destinations; ``*`` matches any Niche."""
+
+    market: Market
+    niche: str
+    kind: AlertKind
+    destinations: tuple[str, ...]
+    great_deals_only: bool = False
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.market, Market):
+            raise ValueError("market must be a Market.")
+        if not isinstance(self.great_deals_only, bool):
+            raise ValueError("great_deals_only must be a bool.")
+        if self.niche != ANY_NICHE:
+            _identifier(self.niche, "niche")
+        if not isinstance(self.kind, AlertKind):
+            raise ValueError(f"kind must be an AlertKind, got {self.kind!r}.")
+        if isinstance(self.destinations, str):
+            raise ValueError("destinations must be a collection of ids, not one string.")
+        ids = tuple(self.destinations)
+        if not ids:
+            raise ValueError("a rule needs at least one destination.")
+        for destination in ids:
+            _identifier(destination, "destinations")
+        if len(set(ids)) != len(ids):
+            raise ValueError("a rule lists a destination twice.")
+        object.__setattr__(self, "destinations", ids)
+
+    def matches(
+        self, market: Market, niche: str, kind: AlertKind, *, great_deal: bool = False
+    ) -> bool:
+        if not isinstance(great_deal, bool):
+            raise TypeError(f"great_deal must be a bool, got {type(great_deal).__name__}.")
+        return (
+            self.market == market
+            and self.kind is kind
+            and (self.niche == ANY_NICHE or self.niche == niche)
+            and (great_deal or not self.great_deals_only)
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class Router:
+    """Routes alerts to Destinations, applying the republication policy."""
+
+    destinations: tuple[Destination, ...]
+    rules: tuple[RoutingRule, ...]
+    third_party_sources: frozenset[str]
+
+    def __post_init__(self) -> None:
+        destinations = tuple(self.destinations)
+        rules = tuple(self.rules)
+        if not all(isinstance(d, Destination) for d in destinations):
+            raise ValueError("destinations must contain Destination values.")
+        if not all(isinstance(r, RoutingRule) for r in rules):
+            raise ValueError("rules must contain RoutingRule values.")
+        ids = [d.id for d in destinations]
+        if len(set(ids)) != len(ids):
+            raise ValueError("destination ids must be unique.")
+        known = set(ids)
+        for rule in rules:
+            unknown = [d for d in rule.destinations if d not in known]
+            if unknown:
+                raise ValueError(f"a rule names unknown destinations: {unknown}.")
+        if isinstance(self.third_party_sources, str | bytes):
+            raise ValueError("third_party_sources must be a collection of Source ids.")
+        sources = frozenset(self.third_party_sources)
+        for source in sources:
+            _identifier(source, "third_party_sources")
+        object.__setattr__(self, "destinations", destinations)
+        object.__setattr__(self, "rules", rules)
+        object.__setattr__(self, "third_party_sources", sources)
+
+    def route(
+        self, *, market: Market, niche: str, kind: AlertKind, source: str, great_deal: bool = False
+    ) -> tuple[Destination, ...]:
+        """Destinations for an alert, in rule order, without repeats.
+
+        ``third_party`` Destinations are dropped when ``source`` did not opt in to republication.
+        Every matching rule contributes (a specific niche rule adds to a ``*`` rule); a great-deals
+        rule contributes only when ``great_deal`` is true (ADR 0030). When a Great Deal is confirmed
+        later (the community signal), routing again with ``great_deal=True`` gives the Destinations
+        it adds.
+        """
+        if not isinstance(great_deal, bool):
+            raise TypeError(f"great_deal must be a bool, got {type(great_deal).__name__}.")
+        if not isinstance(market, Market):
+            raise TypeError(f"market must be a Market, got {type(market).__name__}.")
+        _identifier(niche, "niche")
+        if not isinstance(kind, AlertKind):
+            raise TypeError(
+                f"kind must be an AlertKind, got {type(kind).__name__}; convert other "
+                "classifications with AlertKind(value)."
+            )
+        _identifier(source, "source")
+        by_id = {d.id: d for d in self.destinations}
+        republish = source in self.third_party_sources
+        chosen: list[Destination] = []
+        for rule in self.rules:
+            if not rule.matches(market, niche, kind, great_deal=great_deal):
+                continue
+            for destination_id in rule.destinations:
+                destination = by_id[destination_id]
+                if destination in chosen:
+                    continue
+                if destination.is_personal or republish:
+                    chosen.append(destination)
+        return tuple(chosen)
+
+
+def link_for(
+    destination: Destination,
+    url: CanonicalUrl,
+    affiliate: Callable[[CanonicalUrl], str] | None = None,
+) -> str:
+    """The link to publish for ``destination``.
+
+    A ``personal`` Destination always gets the Canonical URL; passing an Affiliator for it raises
+    ``SelfReferralError`` (ADR 0006). A ``third_party`` Destination gets the Affiliate Link when an
+    Affiliator is given, otherwise the Canonical URL.
+    """
+    if not isinstance(destination, Destination):
+        raise TypeError(f"expected Destination, got {type(destination).__name__}.")
+    if not isinstance(url, CanonicalUrl):
+        raise TypeError(f"expected CanonicalUrl, got {type(url).__name__}.")
+    if destination.is_personal:
+        if affiliate is not None:
+            raise SelfReferralError(
+                f"destination {destination.id!r} is personal: it never gets an Affiliate Link."
+            )
+        return url.value
+    return url.value if affiliate is None else affiliate(url)

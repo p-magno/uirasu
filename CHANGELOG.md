@@ -77,6 +77,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   automatic resale alerts), and `unreported` (no seller data, never discarded),
   with per-retailer thresholds from `sellers.toml` (#21, ADR 0005,
   [ADR 0026](docs/adr/0026-seller-reliability-precedence-and-partial-metrics.md)).
+- **Routing (`src/uirasu/domain/routing.py`):** `personal` and `third_party`
+  Destinations, Routing Rules on `(Market, Niche or *, kind)` built only from
+  `routing.toml` where every matching rule applies and a rule can be great-deals
+  only (the general channel gets only Great Deals, ADR 0030), the per-Source
+  republication policy (sources that did not opt in never reach `third_party`
+  Destinations), and the self-referral guard (`personal` Destinations always get
+  the Canonical URL and an Affiliator for them raises `SelfReferralError`) (#24,
+  ADR 0006, ADR 0010).
 - **Curated resale radar (`src/uirasu/domain/resale.py`):** Curated Items matched
   through any of their Product Keys in the same Market, exact `Decimal` Net Margin
   (resale price minus purchase, shipping, and marketplace fees) in Money and as a
@@ -113,13 +121,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   dates), retries only for 429/503 with `Retry-After` and never for 403 or CAPTCHA
   walls, and an in-memory, size-bounded ETag cache that answers `304 Not Modified`
   with the stored body (#36, ADR 0003).
-- **Domain sabotage suite (`tests/sabotage/test_domain_sabotage.py`):** sixteen
+- **Domain sabotage suite (`tests/sabotage/test_domain_sabotage.py`):** nineteen
   hand-written "from -> to" defects on Net Margin (float, missing costs, wrong
   percentage base, ignored minimums), Money across currencies, Possible Price
   Bugs (both triggers, the threshold boundary, the warning, the price
-  baseline), and seller reliability (`caution` alerts, missing data as
-  `caution`), each planted in an isolated copy of the source tree and caught by
-  the guarding tests, with a defect-free control run (#28).
+  baseline), seller reliability (`caution` alerts, missing data as
+  `caution`), and routing (self-referral through the Affiliator, republication
+  without opt-in, the general channel without its great-deals gate), each
+  planted in an isolated copy of the source tree and caught by the guarding
+  tests, with a defect-free control run (#28).
 - **GTIN layer in the Product Key (`src/uirasu/domain/gtin.py`):** a valid GS1
   barcode (EAN-13, UPC-A, EAN-8, GTIN-14) now outranks the retailer native ID and
   unifies the same product across stores in its 14-digit form; wrong check digits,
