@@ -147,6 +147,13 @@ def check_offer_repository_contract(make: Callable[[], OfferRepository]) -> None
         (),
     )
     assert stored.offer == offer()
+    assert stored.admitted is False
+    repository.mark_admitted("example", "42")
+    admitted = repository.get("example", "42")
+    assert admitted is not None
+    assert admitted.admitted is True
+    with pytest.raises(UnknownPostError):
+        repository.mark_admitted("example", "missing")
     assert repository.get("other", "42") is None  # posts are per Source
     with pytest.raises(ValueError, match="source"):
         repository.save("other", "44", T0, offer())  # the Offer must come from that Source

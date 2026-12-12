@@ -3,7 +3,9 @@
 ``Engine.handle(event)`` runs the pipeline for one Source event:
 
 - **New post:** normalize the raw Offer; store it once per post (a replay stops here); drop a
-  duplicate Offer inside the dedup window; classify it (the reference price is the expected resale
+  duplicate Offer inside the dedup window (in memory, or in SQLite to survive restarts); record
+  its Discovered Product and price in the price history, when one is given (a Possible Price Bug
+  is flagged so it never enters a baseline); classify it (the reference price is the expected resale
   price of a matching Curated Item); assign its Niche; evaluate its seller; find Resale
   Opportunities (a ``caution`` seller suppresses them, ADR 0005); decide whether it is a Great Deal
   (target price or price bug); route every alert; build each link with ``publishable_link`` (never
@@ -28,6 +30,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from typing import Protocol
 
 from uirasu.app.retry import RetryPolicy
 from uirasu.config.loader import UirasuConfig
@@ -41,6 +44,7 @@ from uirasu.domain.seller import SellerInfo, SellerReliability, evaluate_seller
 from uirasu.formatting.formatter import Formatter
 from uirasu.ports.affiliator import Affiliator, publishable_link
 from uirasu.ports.offer_repository import OfferRepository, Publication
+from uirasu.ports.price_history import PriceHistoryRepository, PriceObservation
 from uirasu.ports.publisher import Publisher
 from uirasu.ports.source import NewComments, SourceEvent, SourcePost
 
@@ -49,6 +53,18 @@ __all__ = ["Engine", "MalformedPostError"]
 
 class MalformedPostError(ValueError):
     """A post's raw Offer could not be normalized: bad data from the Source, not a bug."""
+
+
+DEFAULT_DEDUP_WINDOW = timedelta(hours=6)
+_PRUNE_EVERY = 500
+
+
+class OfferDeduplicator(Protocol):
+    """The domain ``Deduplicator`` or its SQLite twin."""
+
+    def admit(self, offer: Offer) -> bool: ...
+
+    def prune(self, now: datetime) -> int: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,8 +92,10 @@ class Engine:
     market: Market = MARKET_BR
     affiliator: Affiliator | None = None
     formatter: Formatter = field(default_factory=Formatter)
-    dedup_window: timedelta = timedelta(hours=6)
+    dedup_window: timedelta = DEFAULT_DEDUP_WINDOW
     retry: RetryPolicy = field(default_factory=RetryPolicy)
+    price_history: PriceHistoryRepository | None = None
+    dedup: OfferDeduplicator | None = None
     clock: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
     notes: list[str] = field(default_factory=list)
 
@@ -88,11 +106,14 @@ class Engine:
         self._curated = self.config.curated_items_for_radar()
         self._policy = self.config.great_deal_policy()
         self._normalizer = OfferNormalizer(self.market)
-        self._dedup = Deduplicator(window=self.dedup_window)
+        self._dedup: OfferDeduplicator = (
+            Deduplicator(window=self.dedup_window) if self.dedup is None else self.dedup
+        )
         self._sellers: dict[tuple[str, str], SellerInfo | None] = {}
         self._comments: dict[tuple[str, str], list[SourceComment]] = {}
         # By (Publisher, publication id): two Publishers may hand out the same ids.
         self._rendered: dict[tuple[str, str], _Rendered] = {}
+        self._posts_seen = 0
         for destination in self._router.destinations:
             if destination.publisher not in self.publishers:
                 raise ValueError(
@@ -133,48 +154,70 @@ class Engine:
         )
 
     async def _on_post(self, event: SourcePost) -> None:
-        key = (event.source, event.post_id)
         try:
             offer = self._normalizer.normalize(event.offer)
         except OfferError as error:
             raise MalformedPostError(str(error)) from error
-        if not self.offers.save(event.source, event.post_id, event.posted_at, offer):
-            if key in self._comments:  # admitted before: finish what a failed publish left out
-                stored = self.offers.get(event.source, event.post_id)
-                before = len(stored.publications) if stored else 0
-                decision = self._decide(offer, self._sellers[key])
-                verdict = self._policy.evaluate(
-                    offer, decision.classification, self._comments[key], posted_at=event.posted_at
-                )
-                await self._publish(
-                    event.source, event.post_id, offer, decision, verdict.is_great_deal
-                )
-                after = self.offers.get(event.source, event.post_id)
-                if after is not None and len(after.publications) > before:
-                    self.notes.append(
-                        f"{event.source}/{event.post_id}: replayed post, missing publications done"
-                    )
-                    return
-            self.notes.append(f"{event.source}/{event.post_id}: replayed post, skipped")
+        self._posts_seen += 1
+        if self._posts_seen % _PRUNE_EVERY == 0:
+            self._dedup.prune(self.clock())  # expired admissions never pile up
+        replay = not self.offers.save(event.source, event.post_id, event.posted_at, offer)
+        stored = self.offers.get(event.source, event.post_id)
+        if replay and stored is not None and stored.admitted:
+            # A replay of an admitted post (this run, or before a restart with SQLite): finish
+            # what a failure left out, never more.
+            await self._admitted(event, offer, finishing=len(stored.publications))
             return
         if not self._dedup.admit(offer):
-            self.notes.append(f"{event.source}/{event.post_id}: duplicate offer, skipped")
+            reason = "replayed post" if replay else "duplicate offer"
+            self.notes.append(f"{event.source}/{event.post_id}: {reason}, skipped")
             return
+        self.offers.mark_admitted(event.source, event.post_id)
+        await self._admitted(event, offer, finishing=None)
+
+    async def _admitted(self, event: SourcePost, offer: Offer, *, finishing: int | None) -> None:
+        """Record, decide, and publish an admitted post; ``finishing`` = publications it had."""
+        key = (event.source, event.post_id)
         self._sellers[key] = event.seller
-        self._comments[key] = []
+        self._comments.setdefault(key, [])
         decision = self._decide(offer, event.seller)
-        suppressed = [
-            o.item.name
-            for o in find_resale_opportunities(offer, self._curated, decision.seller)
-            if not o.automatic_alert
-        ]
-        for name in suppressed:
-            self.notes.append(
-                f"{event.source}/{event.post_id}: resale opportunity for {name} not alerted "
-                "(caution seller)"
-            )
-        verdict = self._policy.evaluate(offer, decision.classification, posted_at=event.posted_at)
+        self._record_price(offer, decision.classification)  # idempotent on a replay
+        if finishing is None:
+            for name in (
+                o.item.name
+                for o in find_resale_opportunities(offer, self._curated, decision.seller)
+                if not o.automatic_alert
+            ):
+                self.notes.append(
+                    f"{event.source}/{event.post_id}: resale opportunity for {name} not alerted "
+                    "(caution seller)"
+                )
+        verdict = self._policy.evaluate(
+            offer, decision.classification, self._comments[key], posted_at=event.posted_at
+        )
         await self._publish(event.source, event.post_id, offer, decision, verdict.is_great_deal)
+        if finishing is not None:
+            stored = self.offers.get(event.source, event.post_id)
+            done = stored is not None and len(stored.publications) > finishing
+            outcome = "missing publications done" if done else "skipped"
+            self.notes.append(f"{event.source}/{event.post_id}: replayed post, {outcome}")
+
+    def _record_price(self, offer: Offer, classification: OfferClassification) -> None:
+        """Register the Discovered Product and its price (a price bug never enters a baseline)."""
+        if self.price_history is None:
+            return
+        self.price_history.upsert_product(
+            offer.product_key, offer.title, offer.market, offer.observed_at
+        )
+        self.price_history.record(
+            PriceObservation(
+                offer.product_key,
+                offer.price,
+                offer.observed_at,
+                offer.source,
+                exclude_from_baseline=classification.exclude_from_baseline,
+            )
+        )
 
     async def _on_comments(self, event: NewComments) -> None:
         key = (event.source, event.post_id)

@@ -7,7 +7,7 @@ import io
 import json
 import logging
 from collections.abc import AsyncIterator, Iterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -21,7 +21,8 @@ from uirasu.app.retry import RetryPolicy
 from uirasu.app.runner import RunReport, build_engine, main, run_forever, run_once
 from uirasu.config.loader import load_config
 from uirasu.demo import DEFAULT_CONFIG
-from uirasu.domain.offer import RawOffer
+from uirasu.domain.money import MARKET_BR
+from uirasu.domain.offer import OfferNormalizer, RawOffer
 from uirasu.domain.routing import Destination
 from uirasu.ports.http_client import RobotsDisallowedError, TransportError
 from uirasu.ports.publisher import AlertMessage
@@ -387,3 +388,100 @@ def test_a_replayed_duplicate_is_still_skipped() -> None:
         "example/2: duplicate offer, skipped",
         "example/2: replayed post, skipped",
     ]
+
+
+def test_the_price_history_records_every_admitted_offer_and_flags_bugs() -> None:
+    from uirasu.adapters.example_source import ExampleSource
+    from uirasu.adapters.memory_price_history import InMemoryPriceHistoryRepository
+
+    history = InMemoryPriceHistoryRepository()
+    eng = Engine(
+        CONFIG,
+        {"terminal": TerminalPublisher(io.StringIO())},
+        InMemoryOfferRepository(),
+        retry=RetryPolicy(sleep=no_sleep),
+        price_history=history,
+    )
+    asyncio.run(run_once(ExampleSource(), eng))
+    posts = [e for e in ExampleSource().script() if isinstance(e, SourcePost)]
+    keys = {OfferNormalizer(MARKET_BR).normalize(p.offer).product_key for p in posts}
+    assert all(history.get_product(key) is not None for key in keys)
+    bug = OfferNormalizer(MARKET_BR).normalize(posts[1].offer)  # the PROMOBUG monitor
+    assert history.clean_observations(bug.product_key, "BRL") == ()  # never in a baseline
+    (recorded,) = history._observations[bug.product_key]  # but it was recorded, flagged
+    assert recorded.exclude_from_baseline is True
+    ssd = OfferNormalizer(MARKET_BR).normalize(posts[0].offer)
+    (clean,) = history.clean_observations(ssd.product_key, "BRL")
+    assert clean.price == ssd.price
+
+
+def test_state_survives_runs_with_a_database(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    database = tmp_path / "uirasu.db"
+    arguments = ["--config", str(DEFAULT_CONFIG), "--once", "--database", str(database)]
+    assert main(arguments) == 0
+    first = capsys.readouterr().out
+    assert main(arguments) == 0
+    second = capsys.readouterr().out
+    logging.getLogger().handlers.clear()
+    assert "== publish" in first
+    assert "== publish" not in second  # the same posts are known: nothing is published twice
+
+
+def test_a_restart_finishes_an_admitted_post_that_failed_to_publish(tmp_path: Path) -> None:
+    from uirasu.adapters.sqlite_migrations import connect, migrate
+    from uirasu.adapters.sqlite_repository import (
+        SqliteDeduplicator,
+        SqliteOfferRepository,
+        SqlitePriceHistoryRepository,
+    )
+
+    def sqlite_engine(publisher: TerminalPublisher) -> Engine:
+        connection = connect(str(tmp_path / "uirasu.db"))
+        migrate(connection)
+        return Engine(
+            CONFIG,
+            {"terminal": publisher},
+            SqliteOfferRepository(connection),
+            retry=RetryPolicy(sleep=no_sleep),
+            price_history=SqlitePriceHistoryRepository(connection),
+            dedup=SqliteDeduplicator(connection, window=timedelta(hours=6)),
+        )
+
+    first = sqlite_engine(Flaky(failures=99))
+    asyncio.run(run_once(ScriptedSource(post("1", "Water Cooler 240mm ARGB")), first))
+    stored = first.offers.get("example", "1")
+    assert stored is not None
+    assert (stored.admitted, stored.publications) == (True, ())
+
+    after_restart = sqlite_engine(TerminalPublisher(io.StringIO()))
+    asyncio.run(after_restart.handle(post("1", "Water Cooler 240mm ARGB")))
+    assert after_restart.notes == ["example/1: replayed post, missing publications done"]
+    done = after_restart.offers.get("example", "1")
+    assert done is not None
+    assert len(done.publications) == 1
+
+
+def test_expired_admissions_are_pruned_as_posts_arrive(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[datetime] = []
+
+    class Counting:
+        def admit(self, offer: object) -> bool:
+            return True
+
+        def prune(self, now: datetime) -> int:
+            calls.append(now)
+            return 0
+
+    monkeypatch.setattr("uirasu.app.engine._PRUNE_EVERY", 2)
+    eng = Engine(
+        CONFIG,
+        {"terminal": TerminalPublisher(io.StringIO())},
+        InMemoryOfferRepository(),
+        dedup=Counting(),
+        clock=lambda: T0,
+    )
+    for number in range(5):
+        asyncio.run(eng.handle(post(str(number), f"Produto {number} teste")))
+    assert calls == [T0, T0]

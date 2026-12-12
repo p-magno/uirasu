@@ -1,0 +1,357 @@
+"""SQLite adapters: price history, Offers by post, and persistent deduplication (#31, ADR 0014).
+
+All three share one connection, migrated with ``sqlite_migrations.migrate``:
+
+- ``SqlitePriceHistoryRepository`` honours the ``PriceHistoryRepository`` contract (ADR 0029):
+  Discovered Products keep their first and last sighting and the newest title and market;
+  recording is idempotent per (Product Key, Source, time, price); ``clean_observations`` excludes
+  every Possible Price Bug (``exclude_from_baseline``) and returns one currency only, in SQL.
+- ``SqliteOfferRepository`` honours the ``OfferRepository`` contract (ADR 0034): each post is stored
+  once with its Offer, and one publication per Destination.
+- ``SqliteDeduplicator`` keeps the domain ``Deduplicator`` rule across restarts: an Offer is a
+  duplicate when the same Product at the same price was admitted less than ``window`` before it.
+
+Times are stored as UTC ISO 8601 text with microseconds, so text order is time order; amounts as
+exact decimal text, with a normalized copy for equality (``10.0`` and ``10.00`` are one price).
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from decimal import Context, Decimal, localcontext
+from typing import Any
+
+from uirasu.domain.money import Market, Money
+from uirasu.domain.offer import Offer
+from uirasu.domain.product_key import ProductKey, ProductKeyKind
+from uirasu.domain.url import CanonicalUrl
+from uirasu.ports.offer_repository import Publication, StoredOffer, UnknownPostError
+from uirasu.ports.price_history import (
+    DiscoveredProduct,
+    PriceObservation,
+    UnknownProductError,
+    aware_utc,
+    check_currency,
+)
+from uirasu.ports.source import check_ids
+
+__all__ = ["SqliteDeduplicator", "SqliteOfferRepository", "SqlitePriceHistoryRepository"]
+
+
+def _time(moment: datetime) -> str:
+    return moment.astimezone(UTC).isoformat(timespec="microseconds")
+
+
+def _moment(text: str) -> datetime:
+    return datetime.fromisoformat(text)
+
+
+def _amount_key(amount: Decimal) -> str:
+    with localcontext(Context(prec=100)):  # normalize() rounds to the context precision
+        return f"{amount.normalize():f}"
+
+
+def _key(product_key: ProductKey) -> str:
+    return str(product_key)
+
+
+def _product_key(text: str) -> ProductKey:
+    kind, _, value = text.partition(":")
+    return ProductKey(ProductKeyKind(kind), value)
+
+
+def _market(country: str, currency: str, locale: str) -> Market:
+    return Market(country=country, currency=currency, locale=locale)
+
+
+def _offer_json(offer: Offer) -> str:
+    return json.dumps(
+        {
+            "title": offer.title,
+            "amount": str(offer.price.amount),
+            "currency": offer.price.currency,
+            "market": [offer.market.country, offer.market.currency, offer.market.locale],
+            "product_key": _key(offer.product_key),
+            "source": offer.source,
+            "observed_at": _time(offer.observed_at),
+            "url": None if offer.url is None else offer.url.value,
+            "store": offer.store,
+            "coupon": offer.coupon,
+            "payment_terms": offer.payment_terms,
+        },
+        ensure_ascii=False,
+        sort_keys=True,
+    )
+
+
+def _offer(text: str) -> Offer:
+    data: dict[str, Any] = json.loads(text)
+    return Offer(
+        title=data["title"],
+        price=Money(Decimal(data["amount"]), data["currency"]),
+        market=_market(*data["market"]),
+        product_key=_product_key(data["product_key"]),
+        source=data["source"],
+        observed_at=_moment(data["observed_at"]),
+        url=None if data["url"] is None else CanonicalUrl.parse(data["url"]),
+        store=data["store"],
+        coupon=data["coupon"],
+        payment_terms=data["payment_terms"],
+    )
+
+
+def _transaction(connection: sqlite3.Connection) -> _Transaction:
+    return _Transaction(connection)
+
+
+class _Transaction:
+    """``with`` block that runs in one explicit transaction (the connection is in autocommit)."""
+
+    def __init__(self, connection: sqlite3.Connection) -> None:
+        self._connection = connection
+
+    def __enter__(self) -> sqlite3.Connection:
+        self._connection.execute("BEGIN IMMEDIATE")
+        return self._connection
+
+    def __exit__(self, kind: object, *_: object) -> None:
+        self._connection.execute("ROLLBACK" if kind is not None else "COMMIT")
+
+
+@dataclass
+class SqlitePriceHistoryRepository:
+    """PriceHistoryRepository on SQLite."""
+
+    connection: sqlite3.Connection
+
+    def upsert_product(
+        self, product_key: ProductKey, title: str, market: Market, seen_at: datetime
+    ) -> DiscoveredProduct:
+        sighting = DiscoveredProduct(product_key, title, market, seen_at, seen_at)
+        key, seen = _key(product_key), _time(sighting.last_seen)
+        with _transaction(self.connection) as db:
+            row = db.execute(
+                "SELECT last_seen FROM discovered_products WHERE product_key = ?", (key,)
+            ).fetchone()
+            if row is None:
+                db.execute(
+                    "INSERT INTO discovered_products VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (key, title, market.country, market.currency, market.locale, seen, seen),
+                )
+            else:
+                newest = seen >= row[0]
+                db.execute(
+                    "UPDATE discovered_products SET "
+                    "title = CASE WHEN ? THEN ? ELSE title END, "
+                    "market_country = CASE WHEN ? THEN ? ELSE market_country END, "
+                    "market_currency = CASE WHEN ? THEN ? ELSE market_currency END, "
+                    "market_locale = CASE WHEN ? THEN ? ELSE market_locale END, "
+                    "first_seen = MIN(first_seen, ?), last_seen = MAX(last_seen, ?) "
+                    "WHERE product_key = ?",
+                    (
+                        newest,
+                        title,
+                        newest,
+                        market.country,
+                        newest,
+                        market.currency,
+                        newest,
+                        market.locale,
+                        seen,
+                        seen,
+                        key,
+                    ),
+                )
+        stored = self.get_product(product_key)
+        if stored is None:  # pragma: no cover - the row was just written
+            raise RuntimeError("the product was not stored.")
+        return stored
+
+    def get_product(self, product_key: ProductKey) -> DiscoveredProduct | None:
+        if not isinstance(product_key, ProductKey):
+            raise TypeError(f"expected ProductKey, got {type(product_key).__name__}.")
+        row = self.connection.execute(
+            "SELECT title, market_country, market_currency, market_locale, first_seen, last_seen "
+            "FROM discovered_products WHERE product_key = ?",
+            (_key(product_key),),
+        ).fetchone()
+        if row is None:
+            return None
+        title, country, currency, locale, first, last = row
+        return DiscoveredProduct(
+            product_key, title, _market(country, currency, locale), _moment(first), _moment(last)
+        )
+
+    def record(self, observation: PriceObservation) -> bool:
+        if not isinstance(observation, PriceObservation):
+            raise TypeError(f"expected PriceObservation, got {type(observation).__name__}.")
+        key = _key(observation.product_key)
+        with _transaction(self.connection) as db:
+            known = db.execute(
+                "SELECT 1 FROM discovered_products WHERE product_key = ?", (key,)
+            ).fetchone()
+            if known is None:
+                raise UnknownProductError(
+                    f"upsert {observation.product_key} before recording prices."
+                )
+            cursor = db.execute(
+                "INSERT OR IGNORE INTO price_observations "
+                "(product_key, source, observed_at, amount, amount_key, currency, "
+                "exclude_from_baseline) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (
+                    key,
+                    observation.source,
+                    _time(observation.observed_at),
+                    str(observation.price.amount),
+                    _amount_key(observation.price.amount),
+                    observation.price.currency,
+                    int(observation.exclude_from_baseline),
+                ),
+            )
+        return cursor.rowcount == 1
+
+    def clean_observations(
+        self, product_key: ProductKey, currency: str, *, since: datetime | None = None
+    ) -> tuple[PriceObservation, ...]:
+        check_currency(currency)
+        start = "" if since is None else _time(aware_utc(since, "since"))
+        rows = self.connection.execute(
+            "SELECT source, observed_at, amount FROM price_observations "
+            "WHERE product_key = ? AND currency = ? AND exclude_from_baseline = 0 "
+            "AND observed_at >= ? ORDER BY observed_at, id",
+            (_key(product_key), currency, start),
+        ).fetchall()
+        return tuple(
+            PriceObservation(
+                product_key, Money(Decimal(amount), currency), _moment(observed_at), source
+            )
+            for source, observed_at, amount in rows
+        )
+
+
+@dataclass
+class SqliteOfferRepository:
+    """OfferRepository on SQLite."""
+
+    connection: sqlite3.Connection
+
+    def save(self, source: str, post_id: str, posted_at: datetime, offer: Offer) -> bool:
+        check_ids(source, post_id)
+        moment = aware_utc(posted_at, "posted_at")
+        if not isinstance(offer, Offer):
+            raise ValueError(f"offer must be an Offer, got {type(offer).__name__}.")
+        if offer.source != source:
+            raise ValueError(f"offer.source {offer.source!r} does not match {source!r}.")
+        cursor = self.connection.execute(
+            "INSERT OR IGNORE INTO offer_posts (source, post_id, posted_at, offer) "
+            "VALUES (?, ?, ?, ?)",
+            (source, post_id, _time(moment), _offer_json(offer)),
+        )
+        return cursor.rowcount == 1
+
+    def get(self, source: str, post_id: str) -> StoredOffer | None:
+        check_ids(source, post_id)
+        row = self.connection.execute(
+            "SELECT posted_at, offer, admitted FROM offer_posts WHERE source = ? AND post_id = ?",
+            (source, post_id),
+        ).fetchone()
+        if row is None:
+            return None
+        publications = tuple(
+            Publication(destination, publication, _moment(at))
+            for destination, publication, at in self.connection.execute(
+                "SELECT destination_id, publication_id, published_at FROM publications "
+                "WHERE source = ? AND post_id = ? ORDER BY id",
+                (source, post_id),
+            )
+        )
+        return StoredOffer(
+            source, post_id, _moment(row[0]), _offer(row[1]), publications, bool(row[2])
+        )
+
+    def mark_admitted(self, source: str, post_id: str) -> None:
+        check_ids(source, post_id)
+        cursor = self.connection.execute(
+            "UPDATE offer_posts SET admitted = 1 WHERE source = ? AND post_id = ?",
+            (source, post_id),
+        )
+        if cursor.rowcount == 0:
+            raise UnknownPostError(f"post {post_id!r} of {source!r} was never saved.")
+
+    def add_publication(self, source: str, post_id: str, publication: Publication) -> bool:
+        check_ids(source, post_id)
+        if not isinstance(publication, Publication):
+            raise ValueError(f"expected Publication, got {type(publication).__name__}.")
+        with _transaction(self.connection) as db:
+            known = db.execute(
+                "SELECT 1 FROM offer_posts WHERE source = ? AND post_id = ?", (source, post_id)
+            ).fetchone()
+            if known is None:
+                raise UnknownPostError(f"post {post_id!r} of {source!r} was never saved.")
+            cursor = db.execute(
+                "INSERT OR IGNORE INTO publications "
+                "(source, post_id, destination_id, publication_id, published_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (
+                    source,
+                    post_id,
+                    publication.destination_id,
+                    publication.publication_id,
+                    _time(publication.published_at),
+                ),
+            )
+        return cursor.rowcount == 1
+
+
+@dataclass
+class SqliteDeduplicator:
+    """The domain Deduplicator rule, kept in SQLite so it survives restarts."""
+
+    connection: sqlite3.Connection
+    window: timedelta
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.window, timedelta) or self.window <= timedelta(0):
+            raise ValueError("window must be a positive timedelta.")
+
+    @staticmethod
+    def _row_key(offer: Offer) -> tuple[str, str, str]:
+        if not isinstance(offer, Offer):
+            raise TypeError(f"expected Offer, got {type(offer).__name__}.")
+        return (_key(offer.product_key), _amount_key(offer.price.amount), offer.price.currency)
+
+    def is_duplicate(self, offer: Offer) -> bool:
+        """Whether ``offer`` would be dropped now (does not change any state)."""
+        row = self.connection.execute(
+            "SELECT admitted_at FROM dedup_admissions "
+            "WHERE product_key = ? AND amount_key = ? AND currency = ?",
+            self._row_key(offer),
+        ).fetchone()
+        return row is not None and offer.observed_at < _moment(row[0]) + self.window
+
+    def admit(self, offer: Offer) -> bool:
+        """Record ``offer`` and return ``True`` when new, ``False`` when a duplicate."""
+        with _transaction(self.connection):
+            if self.is_duplicate(offer):
+                return False
+            self.connection.execute(
+                "INSERT INTO dedup_admissions VALUES (?, ?, ?, ?) "
+                "ON CONFLICT (product_key, amount_key, currency) "
+                "DO UPDATE SET admitted_at = excluded.admitted_at",
+                (*self._row_key(offer), _time(offer.observed_at)),
+            )
+        return True
+
+    def prune(self, now: datetime) -> int:
+        """Forget every key admitted a full window before ``now`` (the caller's clock)."""
+        cutoff = _time(aware_utc(now, "now") - self.window)
+        cursor = self.connection.execute(
+            "DELETE FROM dedup_admissions WHERE admitted_at <= ?", (cutoff,)
+        )
+        return cursor.rowcount
+
+    def __len__(self) -> int:
+        return int(self.connection.execute("SELECT COUNT(*) FROM dedup_admissions").fetchone()[0])

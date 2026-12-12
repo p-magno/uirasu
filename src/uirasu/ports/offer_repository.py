@@ -6,11 +6,13 @@ publication of that Offer (Destination and ``publication_id``) is recorded with
 ``add_publication``, so a Phase 2 edit (ADR 0008, ADR 0036) or a later Great Deal (ADR 0030)
 finds the messages to update and the Destinations already served.
 
-The engine checks ``destination_ids`` before publishing, so a Destination is served once per post;
-``add_publication`` returning ``False`` means another publication was recorded for that
-Destination first (the new message is a duplicate). Publishing and recording are two steps: a
-crash between them leaves a message the repository does not know, so the engine records right
-after ``publish`` returns.
+After deduplication admits a post the engine calls ``mark_admitted``; a replay of an admitted post
+finishes whatever a failure left out (its price, its missing publications), while a post never
+admitted stays a duplicate. The engine checks ``destination_ids`` before publishing, so a
+Destination is served once per post; ``add_publication`` returning ``False`` means another
+publication was recorded for that Destination first (the new message is a duplicate). Publishing
+and recording are two steps: a crash between them leaves a message the repository does not know, so
+the engine records right after ``publish`` returns.
 
 The port is synchronous, like the price history (ADR 0029): its adapter is the same local SQLite
 file. All times are stored in UTC. The Offer of a post must come from the same Source.
@@ -60,6 +62,7 @@ class StoredOffer:
     posted_at: datetime
     offer: Offer
     publications: tuple[Publication, ...] = ()
+    admitted: bool = False
 
     @property
     def destination_ids(self) -> frozenset[str]:
@@ -76,6 +79,15 @@ class OfferRepository(Protocol):
 
     def get(self, source: str, post_id: str) -> StoredOffer | None:
         """The stored post, or ``None``."""
+        ...
+
+    def mark_admitted(self, source: str, post_id: str) -> None:
+        """Record that deduplication admitted the post, so a replay finishes it instead of
+        skipping it (a post never admitted was a duplicate).
+
+        Raises:
+            UnknownPostError: if the post was never saved.
+        """
         ...
 
     def add_publication(self, source: str, post_id: str, publication: Publication) -> bool:

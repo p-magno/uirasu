@@ -26,7 +26,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from uirasu.adapters.memory_offer_repository import InMemoryOfferRepository
-from uirasu.app.engine import Engine, MalformedPostError
+from uirasu.adapters.sqlite_migrations import connect, migrate
+from uirasu.adapters.sqlite_repository import (
+    SqliteDeduplicator,
+    SqliteOfferRepository,
+    SqlitePriceHistoryRepository,
+)
+from uirasu.app.engine import DEFAULT_DEDUP_WINDOW, Engine, MalformedPostError
 from uirasu.app.log import configure
 from uirasu.app.retry import TRANSIENT
 from uirasu.config.loader import load_config
@@ -127,18 +133,32 @@ async def run_forever(
             await sleep(restart_delay)
 
 
-def build_engine(config_dir: Path, affiliator: str | None) -> tuple[Engine, list[Source]]:
-    """The Engine and the Sources described by ``config_dir`` and the installed plugins."""
+def build_engine(
+    config_dir: Path, affiliator: str | None, database: Path | None = None
+) -> tuple[Engine, list[Source]]:
+    """The Engine and the Sources described by ``config_dir`` and the installed plugins.
+
+    With ``database``, posts, publications, deduplication, and the price history live in that
+    SQLite file (migrated on open) and survive restarts; otherwise they live in memory.
+    """
     config = load_config(config_dir)
     publishers = {
         name: load_publisher(name) for name in sorted({d.publisher for d in config.destinations})
     }
-    engine = Engine(
-        config,
-        publishers,
-        InMemoryOfferRepository(),
-        affiliator=None if affiliator is None else load_affiliator(affiliator),
-    )
+    chosen = None if affiliator is None else load_affiliator(affiliator)
+    if database is None:
+        engine = Engine(config, publishers, InMemoryOfferRepository(), affiliator=chosen)
+    else:
+        connection = connect(str(database))
+        migrate(connection)
+        engine = Engine(
+            config,
+            publishers,
+            SqliteOfferRepository(connection),
+            affiliator=chosen,
+            price_history=SqlitePriceHistoryRepository(connection),
+            dedup=SqliteDeduplicator(connection, window=DEFAULT_DEDUP_WINDOW),
+        )
     sources = [load_source(s.plugin, s.id) for s in config.sources if s.plugin is not None]
     return engine, sources
 
@@ -156,10 +176,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--config", type=Path, required=True, help="configuration folder")
     parser.add_argument("--affiliator", help="Affiliator plugin for third-party Destinations")
     parser.add_argument("--once", action="store_true", help="read each Source until it ends")
+    parser.add_argument("--database", type=Path, help="SQLite file that keeps state across runs")
     parser.add_argument("--restart-delay", type=_positive_seconds, default=30.0)
     args = parser.parse_args(argv)
     configure()
-    engine, sources = build_engine(args.config, args.affiliator)
+    engine, sources = build_engine(args.config, args.affiliator, args.database)
     if not sources:
         parser.error("no Source in sources.toml names a plugin")
 
