@@ -24,15 +24,16 @@ EXAMPLES = Path(__file__).resolve().parents[2] / "config" / "examples"
 PERSONAL = Destination("resale", DestinationKind.PERSONAL, "terminal", "radar")
 PUBLIC_HW = Destination("public-hw", DestinationKind.THIRD_PARTY, "terminal", "hw-channel")
 PUBLIC_ALL = Destination("public-all", DestinationKind.THIRD_PARTY, "terminal", "all-channel")
+PUBLIC_BR = Destination("public-br", DestinationKind.THIRD_PARTY, "terminal", "br-channel")
 URL = CanonicalUrl.parse("https://www.amazon.com.br/dp/B0BBWH1R8H?tag=someone-20")
 PROMO, BUG, RESALE = AlertKind.PROMOTION, AlertKind.POSSIBLE_PRICE_BUG, AlertKind.RESALE_OPPORTUNITY
 
 ROUTER = Router(
-    destinations=(PERSONAL, PUBLIC_HW, PUBLIC_ALL),
+    destinations=(PERSONAL, PUBLIC_HW, PUBLIC_ALL, PUBLIC_BR),
     rules=(
         RoutingRule(MARKET_BR, ANY_NICHE, RESALE, ("resale",)),
         RoutingRule(MARKET_BR, "hardware", PROMO, ("public-hw", "public-all")),
-        RoutingRule(MARKET_BR, ANY_NICHE, PROMO, ("public-all",)),
+        RoutingRule(MARKET_BR, ANY_NICHE, PROMO, ("public-all", "public-br")),
         RoutingRule(MARKET_BR, ANY_NICHE, BUG, ("resale", "public-all")),
     ),
     third_party_sources=frozenset({"official-api"}),
@@ -47,16 +48,53 @@ def ids(market=MARKET_BR, niche="hardware", kind=PROMO, source="official-api") -
 class TestRouting:
     """(Market, Niche, kind) matching, rule order, wildcard niche, no repeats."""
 
-    def test_specific_and_wildcard_rules_in_order_without_repeats(self) -> None:
-        assert ids() == ["public-hw", "public-all"]
+    def test_every_matching_rule_adds_in_order_without_repeats(self) -> None:
+        # The hardware rule gives public-hw and public-all; the wildcard rule adds public-br and
+        # repeats public-all, which appears once.
+        assert ids() == ["public-hw", "public-all", "public-br"]
 
     def test_wildcard_niche_matches_any_niche(self) -> None:
-        assert ids(niche="fashion") == ["public-all"]
+        assert ids(niche="fashion") == ["public-all", "public-br"]
+        assert ids(niche="uncategorized") == ["public-all", "public-br"]
         assert ids(niche="fashion", kind=RESALE) == ["resale"]
 
     def test_kind_and_market_must_match(self) -> None:
         assert ids(market=MARKET_US) == []
         assert ids(kind=BUG) == ["resale", "public-all"]
+
+    @pytest.mark.parametrize(
+        ("kwargs", "error"),
+        [
+            ({"market": "BR"}, TypeError),
+            ({"niche": "Hardware"}, ValueError),
+            ({"kind": "promotion"}, TypeError),
+            ({"source": "Official API"}, ValueError),
+        ],
+    )
+    def test_route_validates_its_inputs(
+        self, kwargs: dict[str, object], error: type[Exception]
+    ) -> None:
+        base: dict[str, object] = {
+            "market": MARKET_BR,
+            "niche": "hardware",
+            "kind": PROMO,
+            "source": "official-api",
+        }
+        base.update(kwargs)
+        with pytest.raises(error):
+            ROUTER.route(**base)  # type: ignore[arg-type]
+
+    def test_other_classifications_convert_by_value(self) -> None:
+        from uirasu.domain.classification import OfferKind
+
+        kind = AlertKind(OfferKind.POSSIBLE_PRICE_BUG.value)
+        assert [
+            d.id
+            for d in ROUTER.route(market=MARKET_BR, niche="x", kind=kind, source="official-api")
+        ] == [
+            "resale",
+            "public-all",
+        ]
 
     def test_unmatched_alert_goes_nowhere(self) -> None:
         router = Router(
@@ -73,6 +111,9 @@ class TestRepublicationPolicy:
         assert ids(source="curated-channel") == []
         assert ids(kind=BUG, source="curated-channel") == ["resale"]
         assert ids(kind=RESALE, source="curated-channel") == ["resale"]
+
+    def test_not_opted_in_source_loses_every_third_party_destination(self) -> None:
+        assert ids(niche="fashion", source="curated-channel") == []
 
     def test_opted_in_source_reaches_third_party_destinations(self) -> None:
         assert ids(kind=BUG, source="official-api") == ["resale", "public-all"]
@@ -165,6 +206,8 @@ class TestValidation:
             ({"rules": ("rule",)}, "RoutingRule values"),
             ({"rules": (RoutingRule(MARKET_BR, ANY_NICHE, PROMO, ("nowhere",)),)}, "unknown"),
             ({"third_party_sources": "official-api"}, "collection"),
+            ({"third_party_sources": b"ab"}, "collection"),
+            ({"third_party_sources": {"Official-API"}}, "third_party_sources"),
         ],
     )
     def test_invalid_router(self, kwargs: dict[str, object], message: str) -> None:

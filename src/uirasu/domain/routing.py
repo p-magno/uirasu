@@ -146,11 +146,14 @@ class Router:
             unknown = [d for d in rule.destinations if d not in known]
             if unknown:
                 raise ValueError(f"a rule names unknown destinations: {unknown}.")
-        if isinstance(self.third_party_sources, str):
+        if isinstance(self.third_party_sources, str | bytes):
             raise ValueError("third_party_sources must be a collection of Source ids.")
+        sources = frozenset(self.third_party_sources)
+        for source in sources:
+            _identifier(source, "third_party_sources")
         object.__setattr__(self, "destinations", destinations)
         object.__setattr__(self, "rules", rules)
-        object.__setattr__(self, "third_party_sources", frozenset(self.third_party_sources))
+        object.__setattr__(self, "third_party_sources", sources)
 
     def route(
         self, *, market: Market, niche: str, kind: AlertKind, source: str
@@ -158,7 +161,17 @@ class Router:
         """Destinations for an alert, in rule order, without repeats.
 
         ``third_party`` Destinations are dropped when ``source`` did not opt in to republication.
+        Every matching rule contributes (a specific niche rule adds to a ``*`` rule).
         """
+        if not isinstance(market, Market):
+            raise TypeError(f"market must be a Market, got {type(market).__name__}.")
+        _identifier(niche, "niche")
+        if not isinstance(kind, AlertKind):
+            raise TypeError(
+                f"kind must be an AlertKind, got {type(kind).__name__}; convert other "
+                "classifications with AlertKind(value)."
+            )
+        _identifier(source, "source")
         by_id = {d.id: d for d in self.destinations}
         republish = source in self.third_party_sources
         chosen: list[Destination] = []
