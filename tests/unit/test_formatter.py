@@ -8,6 +8,7 @@ from types import MappingProxyType
 
 import pytest
 
+from uirasu.domain.anomaly import PriceAnomaly
 from uirasu.domain.money import MARKET_BR, MARKET_US, Money
 from uirasu.domain.offer import Offer, OfferNormalizer, RawOffer
 from uirasu.domain.product_key import ProductKey, ProductKeyKind
@@ -245,3 +246,68 @@ class TestCatalog:
     )
     def test_percent_text(self, value: str, shown: str) -> None:
         assert percent_text(catalog_for("pt-BR"), Decimal(value)) == shown
+
+
+@pytest.mark.unit
+class TestPriceAnomaly:
+    def anomaly(self, seller: SellerReliability = VERIFIED) -> PriceAnomaly:
+        return PriceAnomaly(
+            offer=offer("149,90", coupon=None),
+            median=Money(Decimal("299.90"), "BRL"),
+            drop_percent=Decimal("50.0166722240746915638546182060686895631877292430810270090030"),
+            samples=7,
+            seller=seller,
+        )
+
+    def test_an_uncurated_anomaly_shows_its_drop_and_median(self) -> None:
+        found = self.anomaly()
+        message = FORMATTER.alert(
+            found.offer,
+            kind=AlertKind.RESALE_OPPORTUNITY,
+            link=LINK,
+            seller=VERIFIED,
+            anomaly=found,
+        )
+        assert message.warnings == ("Só revenda depois que o produto chegar fisicamente.",)
+        assert message.details == (
+            "50,0% abaixo da mediana dos preços recentes",
+            "Mediana recente: R$ 299,90 (7 preços)",
+        )
+
+    def test_a_caution_anomaly_asks_to_check_the_seller(self) -> None:
+        found = self.anomaly(CAUTION)
+        message = FORMATTER.alert(
+            found.offer, kind=AlertKind.RESALE_OPPORTUNITY, link=LINK, anomaly=found
+        )
+        assert message.warnings[-1] == (
+            "Revenda sem alerta automático: confira o vendedor antes de comprar."
+        )
+
+    def test_an_alert_is_curated_or_an_anomaly_never_both(self) -> None:
+        found = self.anomaly()
+        (opportunity,) = find_resale_opportunities(offer("300,00"), [ITEM], VERIFIED)
+        with pytest.raises(ValueError, match="not both"):
+            FORMATTER.alert(
+                found.offer,
+                kind=AlertKind.RESALE_OPPORTUNITY,
+                link=LINK,
+                resale=opportunity,
+                anomaly=found,
+            )
+        with pytest.raises(ValueError, match="this Offer"):
+            FORMATTER.alert(
+                offer("1,00"), kind=AlertKind.RESALE_OPPORTUNITY, link=LINK, anomaly=found
+            )
+
+
+@pytest.mark.unit
+def test_a_resale_alert_for_a_price_bug_carries_the_cancellation_warning() -> None:
+    bought = offer("300,00", coupon=None)
+    (opportunity,) = find_resale_opportunities(bought, [ITEM], VERIFIED)
+    message = FORMATTER.alert(
+        bought, kind=AlertKind.RESALE_OPPORTUNITY, link=LINK, resale=opportunity, price_bug=True
+    )
+    assert message.warnings == (
+        "Possível bug de preço: a loja pode cancelar o pedido.",
+        "Só revenda depois que o produto chegar fisicamente.",
+    )

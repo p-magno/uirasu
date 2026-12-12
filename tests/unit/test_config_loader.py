@@ -391,3 +391,30 @@ class TestGreatDealsSection:
         target = text[text.index("[[great_deals.targets]]") :]
         _write(config_dir, "routing.toml", text + "\n" + target)
         assert "target" in _error(config_dir)
+
+
+@pytest.mark.unit
+class TestAnomalySection:
+    """curated.toml [anomaly] (ADR 0004, #33)."""
+
+    @pytest.mark.parametrize(
+        ("old", "new", "where"),
+        [
+            ('min_drop_percent = "35"', 'min_drop_percent = "0"', "anomaly.min_drop_percent"),
+            ('min_drop_percent = "35"', 'min_drop_percent = "100"', "anomaly.min_drop_percent"),
+            ('min_drop_percent = "35"', "min_drop_percent = 35.0", "anomaly.min_drop_percent"),
+            ("min_samples = 5", "min_samples = 0", "anomaly.min_samples"),
+            ("min_samples = 5", 'min_samples = "5"', "anomaly.min_samples"),
+            ("lookback_days = 90", "lookback_days = 0", "anomaly.lookback_days"),
+            ("lookback_days = 90", "lookback_days = 90\nsurprise = 1", "anomaly.surprise"),
+        ],
+    )
+    def test_invalid_values_point_at_the_key(
+        self, config_dir: Path, old: str, new: str, where: str
+    ) -> None:
+        text = (config_dir / "curated.toml").read_text(encoding="utf-8")
+        assert text.count(old) == 1
+        _write(config_dir, "curated.toml", text.replace(old, new))
+        message = _error(config_dir)
+        assert message.startswith("curated.toml: ")
+        assert where in message

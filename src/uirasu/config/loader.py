@@ -36,6 +36,7 @@ from pydantic import (
     model_validator,
 )
 
+from uirasu.domain.anomaly import AnomalyRules
 from uirasu.domain.classification import PriceBugRules
 from uirasu.domain.great_deal import CommunitySignalRules, GreatDealPolicy, TargetPrice
 from uirasu.domain.money import InvalidMarketError, Market, Money
@@ -288,8 +289,20 @@ class CuratedItemConfig(_Model):
         )
 
 
+class AnomalyConfig(_Model):
+    """The historical anomaly half of the resale radar (ADR 0004): thresholds and lookback."""
+
+    min_drop_percent: Annotated[ExactDecimal, Field(gt=0, lt=100)]
+    min_samples: Annotated[StrictInt, Field(ge=1)]
+    lookback_days: Annotated[StrictInt, Field(ge=1, le=3650)] = 90
+
+    def to_rules(self) -> AnomalyRules:
+        return AnomalyRules(min_drop_percent=self.min_drop_percent, min_samples=self.min_samples)
+
+
 class _CuratedFile(_Model):
     items: tuple[CuratedItemConfig, ...]
+    anomaly: AnomalyConfig | None = None
 
     @model_validator(mode="after")
     def _unique(self) -> _CuratedFile:
@@ -441,6 +454,7 @@ class UirasuConfig(_Model):
     niches: tuple[NicheConfig, ...]
     sellers: SellersConfig
     curated_items: tuple[CuratedItemConfig, ...]
+    anomaly: AnomalyConfig | None = None
     destinations: tuple[DestinationConfig, ...]
     routing_rules: tuple[RoutingRuleConfig, ...]
     sources: tuple[SourcePolicyConfig, ...]
@@ -584,6 +598,7 @@ def load_config(directory: str | Path) -> UirasuConfig:
         niches=niches.niches,
         sellers=sellers,
         curated_items=curated.items,
+        anomaly=curated.anomaly,
         destinations=routing.destinations,
         routing_rules=routing.rules,
         sources=sources.sources,

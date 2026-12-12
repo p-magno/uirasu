@@ -34,6 +34,7 @@ from typing import Protocol
 
 from uirasu.app.retry import RetryPolicy
 from uirasu.config.loader import UirasuConfig
+from uirasu.domain.anomaly import AnomalyRules, PriceAnomaly, detect_anomaly
 from uirasu.domain.classification import OfferClassification, classify_offer
 from uirasu.domain.great_deal import SourceComment
 from uirasu.domain.money import MARKET_BR, Market
@@ -72,14 +73,15 @@ class _Decision:
     classification: OfferClassification
     niche: str
     seller: SellerReliability
-    alerts: tuple[tuple[AlertKind, ResaleOpportunity | None], ...]
+    alerts: tuple[tuple[AlertKind, ResaleOpportunity | PriceAnomaly | None], ...]
+    suppressed_anomaly: PriceAnomaly | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class _Rendered:
     destination: Destination
     kind: AlertKind
-    resale: ResaleOpportunity | None
+    found: ResaleOpportunity | PriceAnomaly | None
 
 
 @dataclass
@@ -105,6 +107,9 @@ class Engine:
         self._niches = self.config.niche_classifier()
         self._curated = self.config.curated_items_for_radar()
         self._policy = self.config.great_deal_policy()
+        anomaly = self.config.anomaly
+        self._anomaly_rules: AnomalyRules | None = None if anomaly is None else anomaly.to_rules()
+        self._lookback = timedelta(days=90 if anomaly is None else anomaly.lookback_days)
         self._normalizer = OfferNormalizer(self.market)
         self._dedup: OfferDeduplicator = (
             Deduplicator(window=self.dedup_window) if self.dedup is None else self.dedup
@@ -141,17 +146,35 @@ class Engine:
         )
         classification = classify_offer(offer, self._rules, reference=reference)
         seller = evaluate_seller(seller_info, self.config.sellers.thresholds_for(offer.store))
-        alerts: list[tuple[AlertKind, ResaleOpportunity | None]] = []
+        alerts: list[tuple[AlertKind, ResaleOpportunity | PriceAnomaly | None]] = []
         for opportunity in find_resale_opportunities(offer, self._curated, seller):
             if opportunity.automatic_alert:
                 alerts.append((AlertKind.RESALE_OPPORTUNITY, opportunity))
+        suppressed = None
+        # Not curated: the historical half of the radar (ADR 0004). A Possible Price Bug is left
+        # to its own alert, which carries the cancellation warning.
+        if reference is None and not classification.is_possible_price_bug:
+            anomaly = self._anomaly(offer, seller)
+            if anomaly is not None and anomaly.automatic_alert:
+                alerts.append((AlertKind.RESALE_OPPORTUNITY, anomaly))
+            elif anomaly is not None:
+                suppressed = anomaly
         alerts.append((AlertKind(classification.kind.value), None))
         return _Decision(
             classification=classification,
             niche=self._niches.classify(offer.title).niche,
             seller=seller,
             alerts=tuple(alerts),
+            suppressed_anomaly=suppressed,
         )
+
+    def _anomaly(self, offer: Offer, seller: SellerReliability) -> PriceAnomaly | None:
+        if self._anomaly_rules is None or self.price_history is None:
+            return None
+        history = self.price_history.clean_observations(
+            offer.product_key, offer.price.currency, since=offer.observed_at - self._lookback
+        )
+        return detect_anomaly(offer, history, self._anomaly_rules, seller)
 
     async def _on_post(self, event: SourcePost) -> None:
         try:
@@ -191,6 +214,10 @@ class Engine:
                 self.notes.append(
                     f"{event.source}/{event.post_id}: resale opportunity for {name} not alerted "
                     "(caution seller)"
+                )
+            if decision.suppressed_anomaly is not None:
+                self.notes.append(
+                    f"{event.source}/{event.post_id}: price anomaly not alerted (caution seller)"
                 )
         verdict = self._policy.evaluate(
             offer, decision.classification, self._comments[key], posted_at=event.posted_at
@@ -244,7 +271,7 @@ class Engine:
         if offer.url is None:
             self.notes.append(f"{source}/{post_id}: no link to publish")
             return
-        for kind, resale in decision.alerts:
+        for kind, found in decision.alerts:
             for destination in self._router.route(
                 market=offer.market,
                 niche=decision.niche,
@@ -261,7 +288,9 @@ class Engine:
                     link=link,
                     seller=decision.seller,
                     niche=decision.niche,
-                    resale=resale,
+                    resale=found if isinstance(found, ResaleOpportunity) else None,
+                    anomaly=found if isinstance(found, PriceAnomaly) else None,
+                    price_bug=decision.classification.is_possible_price_bug,
                 )
                 publisher = self.publishers[destination.publisher]
                 publication_id = await self.retry.call(
@@ -272,7 +301,7 @@ class Engine:
                     source, post_id, Publication(destination.id, publication_id, self.clock())
                 )
                 self._rendered[(destination.publisher, publication_id)] = _Rendered(
-                    destination, kind, resale
+                    destination, kind, found
                 )
                 served.add(destination.id)
 
@@ -296,7 +325,9 @@ class Engine:
                 link=link,
                 seller=decision.seller,
                 niche=decision.niche,
-                resale=rendered.resale,
+                resale=rendered.found if isinstance(rendered.found, ResaleOpportunity) else None,
+                anomaly=rendered.found if isinstance(rendered.found, PriceAnomaly) else None,
+                price_bug=decision.classification.is_possible_price_bug,
                 details=details,
                 ended=ended,
             )

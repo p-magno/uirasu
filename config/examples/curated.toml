@@ -25,3 +25,12 @@ marketplace_fee_percent = "12"
 marketplace_fee_fixed = "0"
 min_net_margin = "20.00"
 min_net_margin_percent = "15"
+
+# Historical anomaly radar (ADR 0004): an Offer of a product that is not curated is a Price Anomaly
+# when it is at least `min_drop_percent` below the median of its clean prices (no price bugs, same
+# currency) of the last `lookback_days`, with at least `min_samples` of them. Leave this section
+# out to turn the anomaly radar off.
+[anomaly]
+min_drop_percent = "35"
+min_samples = 5
+lookback_days = 90
