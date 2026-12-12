@@ -25,7 +25,6 @@ file. All times are stored in UTC. The Offer of a post must come from the same S
 
 from __future__ import annotations
 
-import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
@@ -48,8 +47,6 @@ __all__ = [
     "check_comments",
     "check_seller",
 ]
-
-_ID_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 
 
 class UnknownPostError(LookupError):
@@ -102,11 +99,10 @@ class PublishedAlert:
                 "a Resale Opportunity alert names exactly one curated item or one Price Anomaly."
             )
         if curated:
-            if not isinstance(self.curated_item_id, str) or not _ID_RE.fullmatch(
-                self.curated_item_id
-            ):
+            # The same rule as CuratedItem.id, so any curated item can be recorded.
+            if not isinstance(self.curated_item_id, str) or not self.curated_item_id.strip():
                 raise ValueError(
-                    f"curated_item_id must be a lowercase identifier, got {self.curated_item_id!r}."
+                    f"curated_item_id must be a non-empty string, got {self.curated_item_id!r}."
                 )
             return
         if not isinstance(self.anomaly_median, Money) or not self.anomaly_median.is_positive:

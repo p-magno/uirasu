@@ -254,6 +254,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   signal never reached the general channel) and a Phase 2 edit raised `KeyError`.
   The Offer Repository now stores the seller with the post, its comments, and the
   alert of each publication (SQLite migration `0002`); a version-1 database
-  upgrades without losing rows (#118, ADR 0038).
+  upgrades without losing rows, and its earlier posts and publications, stored
+  without seller data or alerts, count as an `unreported` seller and are edited
+  as their classification (#118, ADR 0038).
 
 [Unreleased]: https://github.com/p-magno/uirasu/commits/main

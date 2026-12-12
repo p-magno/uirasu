@@ -155,7 +155,7 @@ class TestPublishedAlert:
                 },
                 "exactly one",
             ),
-            ({"kind": RESALE, "curated_item_id": "SSD Kingston"}, "curated_item_id"),
+            ({"kind": RESALE, "curated_item_id": "   "}, "curated_item_id"),
             ({"kind": RESALE, "curated_item_id": 7}, "curated_item_id"),
             ({"kind": RESALE, "anomaly_samples": 5}, "anomaly_median"),
             (
@@ -184,6 +184,8 @@ class TestPublishedAlert:
         assert (
             PublishedAlert(RESALE, curated_item_id="ssd-nv2-1tb").curated_item_id == "ssd-nv2-1tb"
         )
+        # Any id a CuratedItem accepts can be recorded, not only lowercase identifiers.
+        assert PublishedAlert(RESALE, curated_item_id="SSD NV2").curated_item_id == "SSD NV2"
         anomaly = PublishedAlert(RESALE, anomaly_median=MEDIAN, anomaly_samples=1)
         assert (anomaly.anomaly_median, anomaly.anomaly_samples) == (MEDIAN, 1)
 

@@ -308,6 +308,7 @@ class Engine:
                     anomaly=found if isinstance(found, PriceAnomaly) else None,
                     price_bug=decision.classification.is_possible_price_bug,
                 )
+                alert = _published_alert(kind, found)  # built first: a bad one never publishes
                 publisher = self.publishers[destination.publisher]
                 publication_id = await self.retry.call(
                     lambda: publisher.publish(destination, message),  # noqa: B023 - awaited at once
@@ -316,9 +317,7 @@ class Engine:
                 self.offers.add_publication(
                     source,
                     post_id,
-                    Publication(
-                        destination.id, publication_id, self.clock(), _published_alert(kind, found)
-                    ),
+                    Publication(destination.id, publication_id, self.clock(), alert),
                 )
                 served.add(destination.id)
 
