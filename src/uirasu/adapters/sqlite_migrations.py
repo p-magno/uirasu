@@ -15,8 +15,11 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from importlib.resources import files
 from importlib.resources.abc import Traversable
+from pathlib import Path
+from urllib.request import pathname2url
 
 __all__ = [
+    "MEMORY",
     "Migration",
     "MigrationError",
     "bundled_migrations",
@@ -79,9 +82,25 @@ def _statements(sql: str) -> list[str]:
     return statements
 
 
-def connect(path: str) -> sqlite3.Connection:
-    """A connection in autocommit mode with foreign keys on (``":memory:"`` for tests)."""
-    connection = sqlite3.connect(path, isolation_level=None)
+MEMORY = ":memory:"
+
+
+def connect(path: str | Path) -> sqlite3.Connection:
+    """A connection in autocommit mode with foreign keys on (``MEMORY`` for tests).
+
+    A file path is resolved and opened as an escaped ``file:`` URI in read-write-create mode, so
+    characters in the name can never add connection options.
+    """
+    if path == MEMORY:
+        connection = sqlite3.connect(MEMORY, isolation_level=None)
+    else:
+        database = Path(path).expanduser().resolve()
+        if database.is_dir():
+            raise MigrationError(f"{database} is a folder, not a database file.")
+        if not database.parent.is_dir():
+            raise MigrationError(f"the folder {database.parent} does not exist.")
+        uri = f"file:{pathname2url(str(database))}?mode=rwc"
+        connection = sqlite3.connect(uri, uri=True, isolation_level=None)
     connection.execute("PRAGMA foreign_keys = ON")
     return connection
 

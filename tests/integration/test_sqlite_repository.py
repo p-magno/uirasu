@@ -314,3 +314,21 @@ class TestDeduplicator:
         for title, price, minutes in sightings:
             candidate = offer(title=title, price=price, minutes=minutes)
             assert sqlite.admit(candidate) == domain.admit(candidate)
+
+
+class TestConnect:
+    def test_a_strange_file_name_is_only_a_name(self, tmp_path: Path) -> None:
+        odd = tmp_path / "state?mode=ro&cache=shared#x.db"
+        connection = connect(odd)
+        migrate(connection)
+        connection.execute(
+            "INSERT INTO offer_posts (source, post_id, posted_at, offer) "
+            "VALUES ('s', 'p', 't', '{}')"
+        )
+        assert odd.exists()  # the whole text was the file name, not options
+
+    def test_a_folder_or_a_missing_folder_is_refused(self, tmp_path: Path) -> None:
+        with pytest.raises(MigrationError, match="folder"):
+            connect(tmp_path)
+        with pytest.raises(MigrationError, match="does not exist"):
+            connect(tmp_path / "missing" / "uirasu.db")
