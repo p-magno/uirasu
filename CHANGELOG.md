@@ -93,6 +93,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   appliances, store campaigns, and more) that assigns a niche to 84.7% of 93,631
   real offers from 90 days (#20, ADR 0008,
   [ADR 0027](docs/adr/0027-niche-classifier-port-takes-the-offer-title.md)).
+- **Egress HTTP ports (`src/uirasu/ports/http_client.py`, `v0.2.0`):** asynchronous
+  `HttpClient` and `UrlResolver` protocols with validated request/response models
+  (status, lowercase headers, body, final URL, redirect chain, latency, cache flag)
+  and typed refusals (`SsrfViolationError`, `RobotsDisallowedError`,
+  `RateLimitExhaustedError`, `RedirectLimitError`), plus reusable contract checks
+  for the future gateway adapter (#34, ADR 0003, ADR 0015).
 - **TOML configuration (`src/uirasu/config/`, `config/examples/`):** one file per
   subject (`niches`, `sellers`, `curated`, `routing`, `sources`, `classification`) read with `tomllib`
   and validated with Pydantic v2 at the edge; unknown keys, float amounts, unknown
