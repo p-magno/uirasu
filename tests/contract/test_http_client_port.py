@@ -1,13 +1,14 @@
 """Contract tests for the HttpClient and UrlResolver ports (issue #34), run against stubs.
 
-``check_http_client_contract`` and ``check_url_resolver_contract`` hold what every adapter must do;
-the gateway adapter of ``v0.2.0`` will run the same checks against a local test server.
+``check_http_client_contract`` and ``check_url_resolver_contract`` are coroutines that take the
+adapter and a ``Scenario`` with the URLs of each case, so the gateway adapter of ``v0.2.0`` can run
+the same checks inside its own event loop against ``aiohttp``'s local test server (ADR 0015).
 """
 
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Mapping
 from dataclasses import dataclass, field
 
 import pytest
@@ -20,43 +21,69 @@ from uirasu.ports.http_client import (
     HttpResponse,
     RateLimitExhaustedError,
     RedirectLimitError,
+    ResponseTooLargeError,
     RobotsDisallowedError,
     SsrfViolationError,
+    TransportError,
     UrlResolver,
 )
 
-PUBLIC = "https://example.com/feed.xml"
-SHORT = "https://short.example/abc"
-LANDING = "https://www.amazon.com.br/dp/B0BBWH1R8H?tag=someone-20&utm_source=tg"
-PRIVATE = "http://192.168.0.10/admin"
-DISALLOWED = "https://example.com/private/page"
-LIMITED = "https://busy.example/item"
-LOOP = "https://loop.example/start"
+
+@dataclass(frozen=True)
+class Scenario:
+    """The URLs each contract case uses; an adapter test points them at its local server."""
+
+    ok: str = "https://example.com/feed.xml"
+    not_found: str = "https://example.com/missing"
+    echo: str = "https://example.com/echo"
+    large: str = "https://example.com/large"
+    shortener: str = "https://short.example/abc"
+    landing: str = "https://www.amazon.com.br/dp/B0BBWH1R8H?tag=someone-20&utm_source=tg"
+    private: str = "http://192.168.0.10/admin"
+    to_private: str = "https://short.example/to-private"
+    disallowed: str = "https://example.com/private/page"
+    limited: str = "https://busy.example/item"
+    loop: str = "https://loop.example/start"
+    timeout: str = "https://slow.example/item"
+
+
+S = Scenario()
 
 
 @dataclass
 class StubHttpClient:
     """Deterministic in-memory HttpClient: canned responses and the gateway's refusals."""
 
+    scenario: Scenario = S
     max_hops: int = 5
-    routes: Mapping[str, tuple[int, str | None]] = field(
-        default_factory=lambda: {
-            PUBLIC: (200, None),
-            SHORT: (301, LANDING),
-            LANDING: (200, None),
-            LOOP: (302, LOOP),
+    routes: Mapping[str, tuple[int, str | None]] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        s = self.scenario
+        self.routes = {
+            s.ok: (200, None),
+            s.not_found: (404, None),
+            s.shortener: (301, s.landing),
+            s.landing: (200, None),
+            s.to_private: (302, s.private),
+            s.loop: (302, s.loop),
         }
-    )
 
     async def fetch(self, request: HttpRequest) -> HttpResponse:
-        url, chain = request.url, []
+        s, url, chain = self.scenario, request.url, []
         while True:
             if url.startswith("http://192.168."):
                 raise SsrfViolationError("non-public address", url=url)
-            if url == DISALLOWED:
+            if url == s.disallowed:
                 raise RobotsDisallowedError("robots.txt disallows the path", url=url)
-            if url == LIMITED:
+            if url == s.limited:
                 raise RateLimitExhaustedError("budget spent", url=url, retry_after_seconds=30)
+            if url == s.timeout:
+                raise TransportError("timed out", url=url)
+            if url == s.large and request.max_body_bytes < 1000:
+                raise ResponseTooLargeError("body over the limit", url=url)
+            if url == s.echo:
+                return HttpResponse(200, request.headers, request.body or b"", url)
             status, location = self.routes.get(url, (404, None))
             if location is None:
                 return HttpResponse(
@@ -68,8 +95,14 @@ class StubHttpClient:
                     latency_ms=12.5,
                 )
             chain.append(url)
-            if len(chain) > self.max_hops:
-                raise RedirectLimitError("too many redirects", url=request.url, hops=len(chain))
+            if location in chain or len(chain) > self.max_hops:
+                raise RedirectLimitError(
+                    "redirect loop" if location in chain else "too many redirects",
+                    url=url,
+                    hops=len(chain),
+                    chain=tuple(chain),
+                    loop=location in chain,
+                )
             url = location
 
 
@@ -84,69 +117,81 @@ class StubUrlResolver:
         return response.canonical_url
 
 
-def run(coro: object) -> object:
-    return asyncio.run(coro)  # type: ignore[arg-type]
+async def _refused(call: Awaitable[object], error: type[EgressError], url: str) -> EgressError:
+    with pytest.raises(error) as caught:
+        await call
+    assert isinstance(caught.value, EgressError)
+    assert caught.value.url == url
+    return caught.value
 
 
-def check_http_client_contract(make: Callable[[], HttpClient]) -> None:
+async def check_http_client_contract(client: HttpClient, s: Scenario) -> None:
     """What every HttpClient adapter must do."""
-    client = make()
     assert isinstance(client, HttpClient)
 
-    response = run(client.fetch(HttpRequest(url=PUBLIC)))
+    response = await client.fetch(HttpRequest(url=s.ok))
     assert isinstance(response, HttpResponse)
     assert response.ok
-    assert response.final_url == PUBLIC
-    assert response.redirects == ()
+    assert (response.final_url, response.redirects) == (s.ok, ())
     assert response.latency_ms >= 0
     assert response.header("CONTENT-TYPE") == "text/html"
 
-    followed = run(client.fetch(HttpRequest(url=SHORT)))
-    assert followed.final_url == LANDING
-    assert followed.redirects == (SHORT,)
+    missing = await client.fetch(HttpRequest(url=s.not_found))
+    assert (missing.status, missing.ok) == (404, False)  # non-2xx is a response, not an error
 
-    refusals = [
-        (PRIVATE, SsrfViolationError),
-        (DISALLOWED, RobotsDisallowedError),
-        (LIMITED, RateLimitExhaustedError),
-        (LOOP, RedirectLimitError),
-    ]
-    for url, error in refusals:
-        with pytest.raises(error) as caught:
-            run(client.fetch(HttpRequest(url=url)))
-        assert isinstance(caught.value, EgressError)
-        assert caught.value.url == url
+    echoed = await client.fetch(
+        HttpRequest(url=s.echo, method="POST", headers={"X-Probe": "1"}, body=b"{}")
+    )
+    assert (echoed.body, echoed.header("x-probe")) == (b"{}", "1")
+
+    followed = await client.fetch(HttpRequest(url=s.shortener))
+    assert (followed.final_url, followed.redirects) == (s.landing, (s.shortener,))
+
+    await _refused(client.fetch(HttpRequest(url=s.private)), SsrfViolationError, s.private)
+    # Every redirect hop is validated, not only the first URL (ADR 0015).
+    await _refused(client.fetch(HttpRequest(url=s.to_private)), SsrfViolationError, s.private)
+    await _refused(client.fetch(HttpRequest(url=s.disallowed)), RobotsDisallowedError, s.disallowed)
+    limited = await _refused(
+        client.fetch(HttpRequest(url=s.limited)), RateLimitExhaustedError, s.limited
+    )
+    assert isinstance(limited, RateLimitExhaustedError)
+    assert limited.retry_after_seconds is not None
+    looped = await _refused(client.fetch(HttpRequest(url=s.loop)), RedirectLimitError, s.loop)
+    assert isinstance(looped, RedirectLimitError)
+    assert looped.loop is True
+    await _refused(client.fetch(HttpRequest(url=s.timeout)), TransportError, s.timeout)
+    await _refused(
+        client.fetch(HttpRequest(url=s.large, max_body_bytes=10)), ResponseTooLargeError, s.large
+    )
 
 
-def check_url_resolver_contract(make: Callable[[], UrlResolver]) -> None:
+async def check_url_resolver_contract(resolver: UrlResolver, s: Scenario) -> None:
     """What every UrlResolver adapter must do."""
-    resolver = make()
     assert isinstance(resolver, UrlResolver)
-    canonical = run(resolver.resolve(SHORT))
-    assert canonical == CanonicalUrl.parse("https://www.amazon.com.br/dp/B0BBWH1R8H")
+    canonical = await resolver.resolve(s.shortener)
+    assert canonical == CanonicalUrl.parse(s.landing)
     assert canonical.native_key == "amazon:B0BBWH1R8H"
-    with pytest.raises(SsrfViolationError):
-        run(resolver.resolve(PRIVATE))
+    await _refused(resolver.resolve(s.to_private), SsrfViolationError, s.private)
 
 
 @pytest.mark.contract
 def test_stub_http_client_honours_the_contract() -> None:
-    check_http_client_contract(StubHttpClient)
+    asyncio.run(check_http_client_contract(StubHttpClient(), S))
 
 
 @pytest.mark.contract
 def test_stub_url_resolver_honours_the_contract() -> None:
-    check_url_resolver_contract(lambda: StubUrlResolver(StubHttpClient()))
+    asyncio.run(check_url_resolver_contract(StubUrlResolver(StubHttpClient()), S))
 
 
 @pytest.mark.contract
-def test_typed_errors_carry_their_details() -> None:
-    with pytest.raises(RateLimitExhaustedError) as limited:
-        run(StubHttpClient().fetch(HttpRequest(url=LIMITED)))
-    assert limited.value.retry_after_seconds == 30
-    with pytest.raises(RedirectLimitError) as looped:
-        run(StubHttpClient(max_hops=3).fetch(HttpRequest(url=LOOP)))
-    assert looped.value.hops == 4
+def test_hop_limit_without_a_loop() -> None:
+    chain = {f"https://hop.example/{i}": (302, f"https://hop.example/{i + 1}") for i in range(10)}
+    client = StubHttpClient(max_hops=3)
+    client.routes = {**client.routes, **chain}
+    with pytest.raises(RedirectLimitError) as caught:
+        asyncio.run(client.fetch(HttpRequest(url="https://hop.example/0")))
+    assert (caught.value.loop, caught.value.hops, len(caught.value.chain)) == (False, 4, 4)
 
 
 @pytest.mark.contract

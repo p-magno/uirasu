@@ -10,14 +10,26 @@ from a network failure:
 - ``SsrfViolationError``: the URL or a redirect points at a non-public address (ADR 0015);
 - ``RobotsDisallowedError``: ``robots.txt`` forbids the path (RFC 9309, ADR 0003);
 - ``RateLimitExhaustedError``: the per-domain budget is spent or the server asked to wait;
-- ``RedirectLimitError``: the redirect chain is longer than the allowed number of hops.
+- ``RedirectLimitError``: the redirect chain is longer than the allowed number of hops, or loops;
+- ``ResponseTooLargeError``: the body is larger than ``HttpRequest.max_body_bytes``;
+- ``TransportError``: the network failed (timeout, DNS, TLS, refused connection), so callers never
+  catch an adapter's own exceptions.
 
-``UrlResolver`` turns a link (often a shortener) into the ``CanonicalUrl`` of its destination.
-The models are plain frozen dataclasses with their own validation, standard library only.
+``EgressError.url`` is the URL being requested when the refusal happened: a redirect hop when the
+hop is the problem (an SSRF hop, a disallowed or rate-limited hop), otherwise the request URL.
+Non-2xx statuses are not errors: they come back as an ``HttpResponse`` with ``ok == False``.
+
+Contract notes: ``timeout_seconds`` is the total time for the request, redirects included;
+repeated response headers are joined with ``", "`` (RFC 9110), so a header never silently
+disappears; the adapter owns its session and its closing (the composition root calls it), so the
+port has no lifecycle methods. ``UrlResolver`` turns a link (often a shortener) into the
+``CanonicalUrl`` of its destination. The models are plain frozen dataclasses with their own
+validation, standard library only.
 """
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
@@ -33,13 +45,23 @@ __all__ = [
     "HttpResponse",
     "RateLimitExhaustedError",
     "RedirectLimitError",
+    "ResponseTooLargeError",
     "RobotsDisallowedError",
     "SsrfViolationError",
+    "TransportError",
     "UrlResolver",
 ]
 
-HttpMethod = Literal["GET", "HEAD", "POST"]
-_METHODS = frozenset({"GET", "HEAD", "POST"})
+# PATCH is needed to edit published messages through Discord webhooks (ADR 0024).
+HttpMethod = Literal["GET", "HEAD", "POST", "PATCH"]
+_METHODS = frozenset({"GET", "HEAD", "POST", "PATCH"})
+_WITH_BODY = frozenset({"POST", "PATCH"})
+_MAX_PORT = 65535
+# RFC 9110 token characters for header names.
+_TOKEN_CHARS = frozenset(
+    "!#$%&'*+-.^_`|~0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+)
+DEFAULT_MAX_BODY_BYTES = 5 * 1024 * 1024
 _MIN_STATUS = 100
 _MAX_STATUS = 599
 
@@ -47,23 +69,46 @@ _MAX_STATUS = 599
 def _http_url(value: object, what: str) -> str:
     if not isinstance(value, str):
         raise ValueError(f"{what} must be a string URL, got {type(value).__name__}.")
+    if any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in value):
+        raise ValueError(f"{what} must not contain spaces or control characters.")
     parts = urlsplit(value)
     if parts.scheme not in {"http", "https"} or not parts.hostname:
         raise ValueError(f"{what} must be an absolute http(s) URL, got {value!r}.")
+    if parts.username is not None or parts.password is not None:
+        raise ValueError(f"{what} must not embed credentials.")
+    try:
+        port = parts.port
+    except ValueError:
+        raise ValueError(f"{what} has an invalid port: {value!r}.") from None
+    if port is not None and not 1 <= port <= _MAX_PORT:
+        raise ValueError(f"{what} has an invalid port: {value!r}.")
     return value
 
 
-def _headers(value: Mapping[str, str], what: str) -> Mapping[str, str]:
+def _headers(value: object, what: str) -> Mapping[str, str]:
     if not isinstance(value, Mapping):
         raise ValueError(f"{what} must be a mapping of header names to values.")
-    normalized = {}
+    normalized: dict[str, str] = {}
     for name, header in value.items():
-        if not isinstance(name, str) or not isinstance(header, str) or not name.strip():
-            raise ValueError(f"{what} must map non-empty string names to string values.")
-        if any(ch in name + header for ch in "\r\n"):
-            raise ValueError(f"{what} must not contain line breaks (header injection).")
-        normalized[name.strip().lower()] = header
+        if not isinstance(name, str) or not isinstance(header, str):
+            raise ValueError(f"{what} must map string names to string values.")
+        if not name or not set(name) <= _TOKEN_CHARS:
+            raise ValueError(f"{what} has an invalid header name {name!r} (RFC 9110 token).")
+        if any((ord(ch) < 32 and ch != "\t") or ord(ch) == 127 for ch in header):
+            raise ValueError(f"{what} has control characters in {name!r} (header injection).")
+        key = name.lower()
+        if key in normalized:
+            raise ValueError(f"{what} repeats the header {name!r} (names are case-insensitive).")
+        normalized[key] = header
     return MappingProxyType(normalized)
+
+
+def _finite_number(value: object, what: str, *, minimum: float = 0.0) -> float:
+    if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
+        raise ValueError(f"{what} must be a finite number.")
+    if value < minimum:
+        raise ValueError(f"{what} must be at least {minimum}.")
+    return float(value)
 
 
 class EgressError(Exception):
@@ -87,17 +132,33 @@ class RateLimitExhaustedError(EgressError):
 
     def __init__(self, message: str, *, url: str, retry_after_seconds: float | None = None) -> None:
         super().__init__(message, url=url)
-        if retry_after_seconds is not None and retry_after_seconds < 0:
-            raise ValueError("retry_after_seconds must not be negative.")
+        if retry_after_seconds is not None:
+            retry_after_seconds = _finite_number(retry_after_seconds, "retry_after_seconds")
         self.retry_after_seconds = retry_after_seconds
 
 
 class RedirectLimitError(EgressError):
-    """The redirect chain exceeded the allowed number of hops."""
+    """The redirect chain exceeded the allowed number of hops, or came back to a URL (a loop)."""
 
-    def __init__(self, message: str, *, url: str, hops: int) -> None:
+    def __init__(
+        self, message: str, *, url: str, hops: int, chain: tuple[str, ...] = (), loop: bool = False
+    ) -> None:
         super().__init__(message, url=url)
+        if isinstance(hops, bool) or not isinstance(hops, int) or hops < 1:
+            raise ValueError("hops must be a positive int.")
+        if not isinstance(loop, bool):
+            raise ValueError("loop must be a bool.")
         self.hops = hops
+        self.chain = tuple(chain)
+        self.loop = loop
+
+
+class ResponseTooLargeError(EgressError):
+    """The response body is larger than the request's ``max_body_bytes``."""
+
+
+class TransportError(EgressError):
+    """The network failed: timeout, DNS, TLS, or refused connection."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -109,6 +170,7 @@ class HttpRequest:
     headers: Mapping[str, str] = field(default_factory=dict)
     body: bytes | None = None
     timeout_seconds: float = 10.0
+    max_body_bytes: int = DEFAULT_MAX_BODY_BYTES
 
     def __post_init__(self) -> None:
         _http_url(self.url, "url")
@@ -117,14 +179,17 @@ class HttpRequest:
         object.__setattr__(self, "headers", _headers(self.headers, "headers"))
         if self.body is not None and not isinstance(self.body, bytes):
             raise ValueError("body must be bytes or None.")
-        if self.body is not None and self.method != "POST":
+        if self.body is not None and self.method not in _WITH_BODY:
             raise ValueError(f"a {self.method} request cannot have a body.")
-        if (
-            isinstance(self.timeout_seconds, bool)
-            or not isinstance(self.timeout_seconds, int | float)
-            or not 0 < self.timeout_seconds <= 120
-        ):
+        timeout = _finite_number(self.timeout_seconds, "timeout_seconds")
+        if not 0 < timeout <= 120:
             raise ValueError("timeout_seconds must be a number in (0, 120].")
+        if (
+            isinstance(self.max_body_bytes, bool)
+            or not isinstance(self.max_body_bytes, int)
+            or self.max_body_bytes < 1
+        ):
+            raise ValueError("max_body_bytes must be a positive int.")
 
 
 @dataclass(frozen=True, slots=True)
@@ -150,16 +215,13 @@ class HttpResponse:
         if not isinstance(self.body, bytes):
             raise ValueError("body must be bytes.")
         _http_url(self.final_url, "final_url")
+        if isinstance(self.redirects, str) or not hasattr(self.redirects, "__iter__"):
+            raise ValueError("redirects must be a sequence of URLs.")
         redirects = tuple(self.redirects)
         for hop in redirects:
             _http_url(hop, "redirects")
         object.__setattr__(self, "redirects", redirects)
-        if (
-            isinstance(self.latency_ms, bool)
-            or not isinstance(self.latency_ms, int | float)
-            or self.latency_ms < 0
-        ):
-            raise ValueError("latency_ms must be a non-negative number.")
+        _finite_number(self.latency_ms, "latency_ms")
         if not isinstance(self.from_cache, bool):
             raise ValueError("from_cache must be a bool.")
 
@@ -170,7 +232,12 @@ class HttpResponse:
 
     @property
     def canonical_url(self) -> CanonicalUrl:
-        """The final URL, canonicalized (tracking and affiliate parameters removed, ADR 0006)."""
+        """The final URL, canonicalized (tracking and affiliate parameters removed, ADR 0006).
+
+        Raises ``InvalidUrlError`` when the final host is not a public hostname (for example an IP
+        literal); offline tests reach their local server through a test-only resolver that maps
+        real-looking hostnames (ADR 0015), so they still get a canonical URL.
+        """
         return CanonicalUrl.parse(self.final_url)
 
     def header(self, name: str) -> str | None:

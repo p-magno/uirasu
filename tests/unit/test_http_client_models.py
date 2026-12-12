@@ -11,8 +11,10 @@ from uirasu.ports.http_client import (
     HttpResponse,
     RateLimitExhaustedError,
     RedirectLimitError,
+    ResponseTooLargeError,
     RobotsDisallowedError,
     SsrfViolationError,
+    TransportError,
 )
 
 URL = "https://example.com/a"
@@ -27,13 +29,18 @@ def response(**changes: object) -> HttpResponse:
 @pytest.mark.unit
 class TestHttpRequest:
     def test_defaults_and_lowercase_headers(self) -> None:
-        request = HttpRequest(url=URL, headers={"User-Agent": "uirasu", " Accept ": "*/*"})
+        request = HttpRequest(url=URL, headers={"User-Agent": "uirasu", "Accept": "*/*"})
         assert request.method == "GET"
         assert dict(request.headers) == {"user-agent": "uirasu", "accept": "*/*"}
         assert request.timeout_seconds == 10.0
 
-    def test_post_with_body(self) -> None:
-        assert HttpRequest(url=URL, method="POST", body=b"{}").body == b"{}"
+    @pytest.mark.parametrize("method", ["POST", "PATCH"])
+    def test_methods_with_body(self, method: str) -> None:
+        assert HttpRequest(url=URL, method=method, body=b"{}").body == b"{}"  # type: ignore[arg-type]
+
+    def test_tab_is_allowed_in_header_values_and_ports_in_urls(self) -> None:
+        request = HttpRequest(url="https://example.com:8443/a", headers={"X-A": "a\tb"})
+        assert request.headers["x-a"] == "a\tb"
 
     def test_headers_are_read_only(self) -> None:
         with pytest.raises(TypeError):
@@ -46,15 +53,27 @@ class TestHttpRequest:
             ({"url": "/relative"}, "absolute http"),
             ({"url": 7}, "string URL"),
             ({"method": "DELETE"}, "method must be one of"),
-            ({"headers": {"X": "a\r\nInjected: 1"}}, "line breaks"),
-            ({"headers": {"": "a"}}, "non-empty string names"),
-            ({"headers": {"X": 1}}, "non-empty string names"),
+            ({"url": "https://example.com/a\r\nHost: evil.com"}, "control characters"),
+            ({"url": "https://exa mple.com/a"}, "spaces"),
+            ({"url": "https://user:pass@example.com/a"}, "credentials"),
+            ({"url": "https://example.com:99999/a"}, "invalid port"),
+            ({"url": "https://example.com:0/a"}, "invalid port"),
+            ({"headers": {"X": "a\r\nInjected: 1"}}, "header injection"),
+            ({"headers": {"X": "a\x00b"}}, "header injection"),
+            ({"headers": {"": "a"}}, "invalid header name"),
+            ({"headers": {"X-Foo: bar": "baz"}}, "invalid header name"),
+            ({"headers": {"X Foo": "baz"}}, "invalid header name"),
+            ({"headers": {"Authorization": "a", "authorization": "b"}}, "repeats the header"),
+            ({"headers": {"X": 1}}, "string names to string values"),
             ({"headers": [("X", "a")]}, "mapping"),
             ({"body": "text", "method": "POST"}, "body must be bytes"),
             ({"body": b"x"}, "cannot have a body"),
             ({"timeout_seconds": 0}, "timeout_seconds"),
             ({"timeout_seconds": 121}, "timeout_seconds"),
             ({"timeout_seconds": True}, "timeout_seconds"),
+            ({"timeout_seconds": float("nan")}, "timeout_seconds"),
+            ({"max_body_bytes": 0}, "max_body_bytes"),
+            ({"max_body_bytes": True}, "max_body_bytes"),
         ],
     )
     def test_invalid_requests(self, kwargs: dict[str, object], message: str) -> None:
@@ -99,6 +118,12 @@ class TestHttpResponse:
             ({"redirects": ["mailto:x@example.com"]}, "redirects"),
             ({"latency_ms": -1}, "latency_ms"),
             ({"latency_ms": "1"}, "latency_ms"),
+            ({"latency_ms": True}, "latency_ms"),
+            ({"latency_ms": float("nan")}, "latency_ms"),
+            ({"latency_ms": float("inf")}, "latency_ms"),
+            ({"headers": {"Bad Name": "x"}}, "invalid header name"),
+            ({"redirects": 123}, "redirects must be a sequence"),
+            ({"redirects": "https://example.com/a"}, "redirects must be a sequence"),
             ({"from_cache": "yes"}, "from_cache"),
         ],
     )
@@ -120,6 +145,8 @@ class TestTypedErrors:
             RobotsDisallowedError("x", url=URL),
             RateLimitExhaustedError("x", url=URL),
             RedirectLimitError("x", url=URL, hops=6),
+            ResponseTooLargeError("x", url=URL),
+            TransportError("x", url=URL),
         ],
     )
     def test_every_refusal_is_an_egress_error_with_the_url(self, error: EgressError) -> None:
@@ -130,5 +157,15 @@ class TestTypedErrors:
     def test_rate_limit_retry_after(self) -> None:
         assert RateLimitExhaustedError("x", url=URL).retry_after_seconds is None
         assert RateLimitExhaustedError("x", url=URL, retry_after_seconds=0).retry_after_seconds == 0
-        with pytest.raises(ValueError, match="retry_after_seconds"):
-            RateLimitExhaustedError("x", url=URL, retry_after_seconds=-1)
+        for bad in (-1, True, float("nan"), float("inf"), "30"):
+            with pytest.raises(ValueError, match="retry_after_seconds"):
+                RateLimitExhaustedError("x", url=URL, retry_after_seconds=bad)  # type: ignore[arg-type]
+
+    def test_redirect_limit_details(self) -> None:
+        error = RedirectLimitError("x", url=URL, hops=2, chain=[URL, URL], loop=True)  # type: ignore[arg-type]
+        assert (error.hops, error.chain, error.loop) == (2, (URL, URL), True)
+        for bad in (0, -3, True, 1.5):
+            with pytest.raises(ValueError, match="hops"):
+                RedirectLimitError("x", url=URL, hops=bad)  # type: ignore[arg-type]
+        with pytest.raises(ValueError, match="loop"):
+            RedirectLimitError("x", url=URL, hops=1, loop="yes")  # type: ignore[arg-type]
