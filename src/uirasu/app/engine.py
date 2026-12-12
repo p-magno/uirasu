@@ -11,6 +11,10 @@
 - **New comments:** add them to the post's comments; when they make the Offer a Great Deal (the
   community signal), route again and publish only to the Destinations it adds.
 
+Publishing and editing retry transient network failures (``RetryPolicy``, #57). Delivery is at
+least once: a timeout after the Destination received a message can make a retry publish it twice,
+while an edit is safe to repeat. When retries run out, the post stays stored with the publications
+it got; handling the same post again publishes only what is missing.
 ``add_details(source, post_id, details, ended=False)`` is Phase 2: it renders the whole message of
 every publication of the post again and edits it (ADR 0036). ``notes`` keeps a line for each
 decision that published nothing (replays, duplicates, suppressed resale alerts).
@@ -25,11 +29,12 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
+from uirasu.app.retry import RetryPolicy
 from uirasu.config.loader import UirasuConfig
 from uirasu.domain.classification import OfferClassification, classify_offer
 from uirasu.domain.great_deal import SourceComment
 from uirasu.domain.money import MARKET_BR, Market
-from uirasu.domain.offer import Deduplicator, Offer, OfferNormalizer, offer_is_product
+from uirasu.domain.offer import Deduplicator, Offer, OfferError, OfferNormalizer, offer_is_product
 from uirasu.domain.resale import ResaleOpportunity, find_resale_opportunities
 from uirasu.domain.routing import AlertKind, Destination
 from uirasu.domain.seller import SellerInfo, SellerReliability, evaluate_seller
@@ -39,7 +44,11 @@ from uirasu.ports.offer_repository import OfferRepository, Publication
 from uirasu.ports.publisher import Publisher
 from uirasu.ports.source import NewComments, SourceEvent, SourcePost
 
-__all__ = ["Engine"]
+__all__ = ["Engine", "MalformedPostError"]
+
+
+class MalformedPostError(ValueError):
+    """A post's raw Offer could not be normalized: bad data from the Source, not a bug."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,6 +77,7 @@ class Engine:
     affiliator: Affiliator | None = None
     formatter: Formatter = field(default_factory=Formatter)
     dedup_window: timedelta = timedelta(hours=6)
+    retry: RetryPolicy = field(default_factory=RetryPolicy)
     clock: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
     notes: list[str] = field(default_factory=list)
 
@@ -124,8 +134,27 @@ class Engine:
 
     async def _on_post(self, event: SourcePost) -> None:
         key = (event.source, event.post_id)
-        offer = self._normalizer.normalize(event.offer)
+        try:
+            offer = self._normalizer.normalize(event.offer)
+        except OfferError as error:
+            raise MalformedPostError(str(error)) from error
         if not self.offers.save(event.source, event.post_id, event.posted_at, offer):
+            if key in self._comments:  # admitted before: finish what a failed publish left out
+                stored = self.offers.get(event.source, event.post_id)
+                before = len(stored.publications) if stored else 0
+                decision = self._decide(offer, self._sellers[key])
+                verdict = self._policy.evaluate(
+                    offer, decision.classification, self._comments[key], posted_at=event.posted_at
+                )
+                await self._publish(
+                    event.source, event.post_id, offer, decision, verdict.is_great_deal
+                )
+                after = self.offers.get(event.source, event.post_id)
+                if after is not None and len(after.publications) > before:
+                    self.notes.append(
+                        f"{event.source}/{event.post_id}: replayed post, missing publications done"
+                    )
+                    return
             self.notes.append(f"{event.source}/{event.post_id}: replayed post, skipped")
             return
         if not self._dedup.admit(offer):
@@ -192,7 +221,10 @@ class Engine:
                     resale=resale,
                 )
                 publisher = self.publishers[destination.publisher]
-                publication_id = await publisher.publish(destination, message)
+                publication_id = await self.retry.call(
+                    lambda: publisher.publish(destination, message),  # noqa: B023 - awaited at once
+                    what=f"publish to {destination.id}",
+                )
                 self.offers.add_publication(
                     source, post_id, Publication(destination.id, publication_id, self.clock())
                 )
@@ -225,8 +257,10 @@ class Engine:
                 details=details,
                 ended=ended,
             )
-            await self.publishers[rendered.destination.publisher].edit(
-                publication.publication_id, message
+            publisher = self.publishers[rendered.destination.publisher]
+            await self.retry.call(
+                lambda: publisher.edit(publication.publication_id, message),  # noqa: B023
+                what=f"edit {publication.publication_id}",
             )
             edited += 1
         return edited

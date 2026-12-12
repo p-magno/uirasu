@@ -116,6 +116,12 @@ uv sync
 uv run python -m uirasu.demo
 ```
 
+The same sample runs in the hardened container (multi-stage, non-root, no network):
+
+```bash
+docker compose up --build
+```
+
 It prints a curated Resale Opportunity sent to the personal radar with the clean link, a Possible Price Bug, a Resale Opportunity suppressed for a `caution` seller, the reminder for an `unreported` seller, a Great Deal confirmed by purchase comments and one at its target price reaching the general channel, and a Phase 2 edit. Start with [`GLOSSARY.md`](./GLOSSARY.md) and the decisions in [`docs/adr/`](./docs/adr/).
 
 ---

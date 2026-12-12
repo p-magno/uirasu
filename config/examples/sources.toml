@@ -1,8 +1,10 @@
 # Per-Source republication policy (ADR 0006, ADR 0025). Synthetic example.
 # Republishing a source's offers to `third_party` destinations is opt-in: it defaults to false.
+# `plugin` names the Source plugin the runner starts; a Source without one is not read.
 
 [[sources]]
 id = "example"
+plugin = "example"  # the entry point in `uirasu.sources` that reads it (ADR 0037)
 third_party_republication = true
 
 [[sources]]

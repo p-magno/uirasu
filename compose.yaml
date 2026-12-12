@@ -1,0 +1,13 @@
+# Runs the offline sample once in the hardened container (#57):
+#   docker compose up --build
+# Real deployments mount their own configuration and install their plugins in a derived image.
+services:
+  uirasu:
+    build: .
+    image: uirasu:local
+    user: "10001"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    network_mode: none  # the sample needs no network
