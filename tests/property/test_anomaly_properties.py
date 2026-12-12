@@ -74,3 +74,26 @@ def test_a_reported_anomaly_always_clears_the_threshold(
     if anomaly is not None:
         assert anomaly.drop_percent >= threshold
         assert anomaly.median.amount > OFFER.price.amount
+
+
+@given(
+    st.lists(AMOUNTS, min_size=3, max_size=20),
+    st.lists(AMOUNTS, max_size=10),
+    st.lists(st.integers(0, 10_000), max_size=10),
+)
+def test_other_currencies_and_present_or_future_prices_never_change_the_verdict(
+    clean: list[Decimal], dollars: list[Decimal], minutes_after: list[int]
+) -> None:
+    rules = AnomalyRules(Decimal("30"), 3)
+    noise = [
+        PriceObservation(OFFER.product_key, Money(a, "USD"), T0 - timedelta(days=1), "s")
+        for a in dollars
+    ] + [
+        PriceObservation(
+            OFFER.product_key, Money(Decimal("1.00"), "BRL"), T0 + timedelta(minutes=m), "s"
+        )
+        for m in minutes_after
+    ]
+    assert detect_anomaly(OFFER, history(clean) + noise, rules, SELLER) == detect_anomaly(
+        OFFER, history(clean), rules, SELLER
+    )

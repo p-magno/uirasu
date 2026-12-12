@@ -261,6 +261,13 @@ CATALOG = [
         ("tests/unit/test_anomaly.py",),
     ),
     Defect(
+        "a price seen at the same instant as the offer counts as history",
+        "src/uirasu/domain/anomaly.py",
+        "        and o.observed_at < offer.observed_at\n",
+        "        and o.observed_at <= offer.observed_at\n",
+        ("tests/unit/test_anomaly.py", "tests/property/test_anomaly_properties.py"),
+    ),
+    Defect(
         "currencies mix in the anomaly median",
         "src/uirasu/domain/anomaly.py",
         "        and o.price.currency == currency\n",

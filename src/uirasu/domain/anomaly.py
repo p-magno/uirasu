@@ -123,7 +123,7 @@ def detect_anomaly(
     median = _median(baseline)
     if median <= 0:
         return None
-    drop = Fraction(median - offer.price.amount) / Fraction(median) * 100
+    drop = (Fraction(median) - Fraction(offer.price.amount)) / Fraction(median) * 100
     if drop < Fraction(rules.min_drop_percent):
         return None
     with localcontext(Context(prec=100)):

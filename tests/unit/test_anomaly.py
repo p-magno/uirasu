@@ -104,6 +104,10 @@ class TestDetection:
         ] * 3
         assert detect_anomaly(other, foreign, RULES, VERIFIED) is None
 
+    def test_an_observation_at_the_same_instant_is_not_history(self) -> None:
+        same_time = PriceObservation(KEY, Money(Decimal("309.90"), "BRL"), T0, "other-source")
+        assert detect_anomaly(offer("9,90"), [*HISTORY[:2], same_time], RULES, VERIFIED) is None
+
     def test_an_even_number_of_samples_uses_the_mean_of_the_middle_two(self) -> None:
         four = [*HISTORY, seen("319.90", 5)]  # 289.90, 299.90, 309.90, 319.90 -> 304.90
         anomaly = detect_anomaly(offer("99,90"), four, RULES, VERIFIED)
