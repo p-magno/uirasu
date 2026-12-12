@@ -6,7 +6,9 @@ holds no user-facing text:
 
 - **Phase 1** essentials: title, price in the market format, link, coupon, niche tag, and the
   Seller Reliability note (``unreported`` gets a neutral reminder to check the seller);
-- warnings: a Possible Price Bug gets the cancellation warning and the physical-receipt reminder;
+- warnings: a Possible Price Bug gets the cancellation warning and the physical-receipt reminder,
+  and a resale alert for an Offer that is also a Possible Price Bug (``price_bug=True``) gets the
+  cancellation warning too;
   a Resale Opportunity gets the physical-receipt reminder, plus a check-the-seller warning when its
   seller is ``caution`` (no automatic alert, ADR 0005);
 - details: the resale item and its Net Margin (amount and percentage of the purchase price, ADR
@@ -59,6 +61,7 @@ class Formatter:
         niche: str | None = None,
         resale: ResaleOpportunity | None = None,
         anomaly: PriceAnomaly | None = None,
+        price_bug: bool = False,
         details: Sequence[str] = (),
         ended: bool = False,
     ) -> AlertMessage:
@@ -89,6 +92,8 @@ class Formatter:
         lines: list[str] = []
         if kind is AlertKind.POSSIBLE_PRICE_BUG:
             warnings += [phrase(catalog, "price_bug_warning"), phrase(catalog, "physical_receipt")]
+        elif price_bug:  # a resale alert for an Offer that is also a Possible Price Bug
+            warnings.append(phrase(catalog, "price_bug_warning"))
         if resale is not None:
             warnings.append(phrase(catalog, "physical_receipt"))
             if not resale.automatic_alert:

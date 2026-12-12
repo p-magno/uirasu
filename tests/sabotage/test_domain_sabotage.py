@@ -282,6 +282,20 @@ CATALOG = [
         ("tests/unit/test_anomaly.py",),
     ),
     Defect(
+        "a curated product also takes the anomaly path",
+        "src/uirasu/app/engine.py",
+        "if reference is None and not classification.is_possible_price_bug:",
+        "if not classification.is_possible_price_bug:",
+        ("tests/integration/test_hybrid_radar.py",),
+    ),
+    Defect(
+        "a curated resale that is a price bug loses the cancellation warning",
+        "src/uirasu/formatting/formatter.py",
+        "        elif price_bug:",
+        "        elif False:",
+        ("tests/unit/test_formatter.py", "tests/integration/test_hybrid_radar.py"),
+    ),
+    Defect(
         "a possible price bug carries no risk warning",
         "src/uirasu/formatting/formatter.py",
         'warnings += [phrase(catalog, "price_bug_warning"), phrase(catalog, "physical_receipt")]',

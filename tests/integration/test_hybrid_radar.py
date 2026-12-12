@@ -103,28 +103,79 @@ def test_an_uncurated_product_far_below_its_median_reaches_the_radar() -> None:
     assert "! Só revenda depois que o produto chegar fisicamente." in shown
 
 
-def test_a_curated_product_still_uses_net_margin() -> None:
-    eng, _, out = engine()
+def test_a_curated_product_never_takes_the_anomaly_path() -> None:
+    eng, history, out = engine()
     url = "https://www.amazon.com.br/dp/B0EXAMPLE1"
+    key = OfferNormalizer(MARKET_BR).normalize(raw("SSD Kingston NV2 1TB", "1,00", url)).product_key
+    history.upsert_product(key, "SSD Kingston NV2 1TB", MARKET_BR, T0 - timedelta(days=10))
+    for i in range(6):  # a rich history far above the offer: the anomaly would fire if asked
+        history.record(
+            PriceObservation(
+                key, Money(Decimal("599.90"), "BRL"), T0 - timedelta(days=10, hours=i), "h"
+            )
+        )
     handle(eng, SourcePost("example", "1", T0, raw("SSD Kingston NV2 1TB", "300,00", url)))
     shown = out.getvalue()
     assert "Margem líquida estimada: R$ 65,00 (21,7% sobre a compra)" in shown
     assert "abaixo da mediana" not in shown
 
 
-def test_price_bugs_in_the_history_never_make_an_anomaly() -> None:
+def test_price_bugs_in_the_history_never_reach_the_median() -> None:
     eng, history, out = engine()
-    seed(history, CLEAN[:3])
-    seed(history, ["9.90", "8.90", "7.90"], days_ago=5, bug=True)
+    seed(history, CLEAN)
+    # Six bug prices would pull the median down to R$ 9,90 and hide the anomaly if they counted.
+    seed(history, ["9.90"] * 6, days_ago=5, bug=True)
     handle(eng, SourcePost("example", "1", T0, raw("Fone JBL Tune 520BT", "149,90", JBL)))
-    assert "abaixo da mediana" not in out.getvalue()  # only 3 clean prices: the radar abstains
+    assert "- Mediana recente: R$ 299,90 (5 preços)" in out.getvalue()
 
 
-def test_prices_older_than_the_lookback_are_ignored() -> None:
+def test_a_price_bug_offer_gets_its_bug_alert_not_an_anomaly() -> None:
     eng, history, out = engine()
-    seed(history, CLEAN, days_ago=200)
+    seed(history, CLEAN)
+    handle(eng, SourcePost("example", "1", T0, raw("PROMOBUG Fone JBL Tune 520BT", "9,90", JBL)))
+    shown = out.getvalue()
+    assert "[possible_price_bug]" in shown
+    assert "abaixo da mediana" not in shown
+
+
+def test_a_curated_resale_that_is_also_a_price_bug_carries_the_bug_warning() -> None:
+    eng, _, out = engine()
+    url = "https://www.amazon.com.br/dp/B0EXAMPLE1"
+    handle(eng, SourcePost("example", "1", T0, raw("PROMOBUG SSD Kingston NV2 1TB", "100,00", url)))
+    resale = out.getvalue().split("[resale_opportunity] ==")[1].split("\n\n")[0]
+    assert "! Possível bug de preço: a loja pode cancelar o pedido." in resale
+    assert "! Só revenda depois que o produto chegar fisicamente." in resale
+
+
+def custom(tmp_path: Path, section: str) -> Path:
+    folder = tmp_path / "config"
+    shutil.copytree(DEFAULT_CONFIG, folder)
+    text = (folder / "curated.toml").read_text(encoding="utf-8")
+    head = text[: text.index("[anomaly]")]
+    (folder / "curated.toml").write_text(head + section, encoding="utf-8")
+    return folder
+
+
+@pytest.mark.parametrize(("days_ago", "alerted"), [(29, True), (31, False)])
+def test_the_lookback_edge(tmp_path: Path, days_ago: int, alerted: bool) -> None:
+    folder = custom(
+        tmp_path, '[anomaly]\nmin_drop_percent = "35"\nmin_samples = 5\nlookback_days = 30\n'
+    )
+    eng, history, out = engine(folder)
+    seed(history, CLEAN, days_ago=days_ago)
     handle(eng, SourcePost("example", "1", T0, raw("Fone JBL Tune 520BT", "149,90", JBL)))
-    assert "abaixo da mediana" not in out.getvalue()
+    assert ("abaixo da mediana" in out.getvalue()) is alerted
+
+
+@pytest.mark.parametrize(("min_samples", "alerted"), [(5, True), (6, False)])
+def test_min_samples_comes_from_the_configuration(
+    tmp_path: Path, min_samples: int, alerted: bool
+) -> None:
+    folder = custom(tmp_path, f'[anomaly]\nmin_drop_percent = "35"\nmin_samples = {min_samples}\n')
+    eng, history, out = engine(folder)
+    seed(history, CLEAN)
+    handle(eng, SourcePost("example", "1", T0, raw("Fone JBL Tune 520BT", "149,90", JBL)))
+    assert ("abaixo da mediana" in out.getvalue()) is alerted
 
 
 def test_a_caution_seller_keeps_the_receipt_rule_and_no_automatic_alert() -> None:

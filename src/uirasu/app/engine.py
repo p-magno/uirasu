@@ -151,7 +151,9 @@ class Engine:
             if opportunity.automatic_alert:
                 alerts.append((AlertKind.RESALE_OPPORTUNITY, opportunity))
         suppressed = None
-        if reference is None:  # not curated: the historical half of the radar (ADR 0004)
+        # Not curated: the historical half of the radar (ADR 0004). A Possible Price Bug is left
+        # to its own alert, which carries the cancellation warning.
+        if reference is None and not classification.is_possible_price_bug:
             anomaly = self._anomaly(offer, seller)
             if anomaly is not None and anomaly.automatic_alert:
                 alerts.append((AlertKind.RESALE_OPPORTUNITY, anomaly))
@@ -288,6 +290,7 @@ class Engine:
                     niche=decision.niche,
                     resale=found if isinstance(found, ResaleOpportunity) else None,
                     anomaly=found if isinstance(found, PriceAnomaly) else None,
+                    price_bug=decision.classification.is_possible_price_bug,
                 )
                 publisher = self.publishers[destination.publisher]
                 publication_id = await self.retry.call(
@@ -324,6 +327,7 @@ class Engine:
                 niche=decision.niche,
                 resale=rendered.found if isinstance(rendered.found, ResaleOpportunity) else None,
                 anomaly=rendered.found if isinstance(rendered.found, PriceAnomaly) else None,
+                price_bug=decision.classification.is_possible_price_bug,
                 details=details,
                 ended=ended,
             )

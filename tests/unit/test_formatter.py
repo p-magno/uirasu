@@ -298,3 +298,16 @@ class TestPriceAnomaly:
             FORMATTER.alert(
                 offer("1,00"), kind=AlertKind.RESALE_OPPORTUNITY, link=LINK, anomaly=found
             )
+
+
+@pytest.mark.unit
+def test_a_resale_alert_for_a_price_bug_carries_the_cancellation_warning() -> None:
+    bought = offer("300,00", coupon=None)
+    (opportunity,) = find_resale_opportunities(bought, [ITEM], VERIFIED)
+    message = FORMATTER.alert(
+        bought, kind=AlertKind.RESALE_OPPORTUNITY, link=LINK, resale=opportunity, price_bug=True
+    )
+    assert message.warnings == (
+        "Possível bug de preço: a loja pode cancelar o pedido.",
+        "Só revenda depois que o produto chegar fisicamente.",
+    )
