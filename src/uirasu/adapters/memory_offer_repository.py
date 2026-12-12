@@ -1,0 +1,49 @@
+"""In-memory OfferRepository for the offline demo and tests (ADR 0034)."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from datetime import datetime
+
+from uirasu.domain.offer import Offer
+from uirasu.ports.offer_repository import Publication, StoredOffer, UnknownPostError
+from uirasu.ports.price_history import aware_utc
+from uirasu.ports.source import check_ids
+
+__all__ = ["InMemoryOfferRepository"]
+
+
+class InMemoryOfferRepository:
+    """OfferRepository kept in a dict; nothing survives the process."""
+
+    def __init__(self) -> None:
+        self._posts: dict[tuple[str, str], StoredOffer] = {}
+
+    def save(self, source: str, post_id: str, posted_at: datetime, offer: Offer) -> bool:
+        check_ids(source, post_id)
+        moment = aware_utc(posted_at, "posted_at")
+        if not isinstance(offer, Offer):
+            raise ValueError(f"offer must be an Offer, got {type(offer).__name__}.")
+        key = (source, post_id)
+        if key in self._posts:
+            return False
+        self._posts[key] = StoredOffer(source, post_id, moment, offer)
+        return True
+
+    def get(self, source: str, post_id: str) -> StoredOffer | None:
+        check_ids(source, post_id)
+        return self._posts.get((source, post_id))
+
+    def add_publication(self, source: str, post_id: str, publication: Publication) -> bool:
+        check_ids(source, post_id)
+        if not isinstance(publication, Publication):
+            raise ValueError(f"expected Publication, got {type(publication).__name__}.")
+        stored = self._posts.get((source, post_id))
+        if stored is None:
+            raise UnknownPostError(f"post {post_id!r} of {source!r} was never saved.")
+        if publication.destination_id in stored.destination_ids:
+            return False
+        self._posts[(source, post_id)] = replace(
+            stored, publications=(*stored.publications, publication)
+        )
+        return True

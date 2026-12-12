@@ -1,0 +1,86 @@
+"""Publisher port: Two-Phase Publication of named message parts (ADR 0008, ADR 0031, ADR 0036).
+
+The Formatter decides what an alert says and returns an ``AlertMessage`` of named parts; a
+**Publisher** only decides how a Destination shows them (a card on Discord, lines on a terminal).
+
+- ``publish(destination, message)`` delivers the alert at once (Phase 1) and returns a
+  ``publication_id``;
+- ``edit(publication_id, message)`` replaces the published message with the **whole new message**
+  (Phase 2), so a Publisher never merges parts, and editing twice with the same message gives the
+  same result. An unknown ``publication_id`` raises ``PublicationNotFoundError``.
+
+Network adapters are asynchronous (ADR 0015, ADR 0024).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Protocol, runtime_checkable
+
+from uirasu.domain.routing import AlertKind, Destination
+
+__all__ = ["AlertMessage", "PublicationNotFoundError", "Publisher"]
+
+_MAX_PART = 1000
+
+
+def _text(value: object, what: str, *, optional: bool = False) -> None:
+    if value is None and optional:
+        return
+    if not isinstance(value, str) or not value.strip() or len(value) > _MAX_PART:
+        raise ValueError(f"{what} must be non-empty text of at most {_MAX_PART} characters.")
+
+
+def _texts(values: object, what: str) -> tuple[str, ...]:
+    if isinstance(values, str):
+        raise ValueError(f"{what} must be a collection of texts, not one string.")
+    items = tuple(values)  # type: ignore[arg-type]
+    for item in items:
+        _text(item, what)
+    return items
+
+
+@dataclass(frozen=True, slots=True)
+class AlertMessage:
+    """What an alert says, in named parts (ADR 0031)."""
+
+    kind: AlertKind
+    title: str
+    price: str
+    link: str
+    coupon: str | None = None
+    niche: str | None = None
+    seller: str | None = None
+    warnings: tuple[str, ...] = ()
+    details: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.kind, AlertKind):
+            raise ValueError(f"kind must be an AlertKind, got {self.kind!r}.")
+        for name in ("title", "price", "link"):
+            _text(getattr(self, name), name)
+        for name in ("coupon", "niche", "seller"):
+            _text(getattr(self, name), name, optional=True)
+        object.__setattr__(self, "warnings", _texts(self.warnings, "warnings"))
+        object.__setattr__(self, "details", _texts(self.details, "details"))
+
+
+class PublicationNotFoundError(LookupError):
+    """``edit`` was asked for a publication the Publisher does not know."""
+
+    def __init__(self, publication_id: str) -> None:
+        super().__init__(f"unknown publication {publication_id!r}")
+        self.publication_id = publication_id
+
+
+@runtime_checkable
+class Publisher(Protocol):
+    """Delivers alerts to Destinations and edits them in place (Two-Phase Publication)."""
+
+    async def publish(self, destination: Destination, message: AlertMessage) -> str:
+        """Publish ``message`` to ``destination`` and return its publication id."""
+        ...
+
+    async def edit(self, publication_id: str, message: AlertMessage) -> None:
+        """Replace a published message with ``message``."""
+        ...

@@ -10,6 +10,7 @@ from uirasu.config import load_config
 from uirasu.domain.money import MARKET_BR, MARKET_US
 from uirasu.domain.routing import (
     ANY_NICHE,
+    AffiliateLink,
     AlertKind,
     Destination,
     DestinationKind,
@@ -121,29 +122,19 @@ class TestRepublicationPolicy:
 
 @pytest.mark.unit
 class TestSelfReferralGuard:
-    """personal Destinations always get the Canonical URL and reject any Affiliator (ADR 0006)."""
+    """personal Destinations always get the Canonical URL and refuse Affiliate Links (ADR 0006)."""
 
-    def affiliate(self, url: CanonicalUrl) -> str:
-        return f"{url.value}?tag=mine-20"
+    LINK = AffiliateLink("https://www.amazon.com.br/dp/B0BBWH1R8H?tag=mine-20", "amazon")
 
     def test_personal_destination_gets_the_canonical_url(self) -> None:
         assert link_for(PERSONAL, URL) == "https://www.amazon.com.br/dp/B0BBWH1R8H"
 
-    def test_affiliator_for_a_personal_destination_is_refused(self) -> None:
-        calls: list[CanonicalUrl] = []
-
-        def spy(url: CanonicalUrl) -> str:
-            calls.append(url)
-            return "affiliated"
-
+    def test_an_affiliate_link_for_a_personal_destination_is_refused(self) -> None:
         with pytest.raises(SelfReferralError, match="personal"):
-            link_for(PERSONAL, URL, spy)
-        assert calls == []  # the Affiliator is never even invoked
+            link_for(PERSONAL, URL, self.LINK)
 
-    def test_third_party_destination_uses_the_affiliator_when_given(self) -> None:
-        assert link_for(PUBLIC_ALL, URL, self.affiliate) == (
-            "https://www.amazon.com.br/dp/B0BBWH1R8H?tag=mine-20"
-        )
+    def test_third_party_destination_uses_the_affiliate_link_when_given(self) -> None:
+        assert link_for(PUBLIC_ALL, URL, self.LINK) == self.LINK.url
         assert link_for(PUBLIC_ALL, URL) == "https://www.amazon.com.br/dp/B0BBWH1R8H"
 
     def test_link_for_checks_its_arguments(self) -> None:
@@ -151,6 +142,22 @@ class TestSelfReferralGuard:
             link_for("resale", URL)  # type: ignore[arg-type]
         with pytest.raises(TypeError):
             link_for(PERSONAL, "https://example.com")  # type: ignore[arg-type]
+        with pytest.raises(TypeError, match="AffiliateLink"):
+            link_for(PUBLIC_ALL, URL, "https://x.example/")  # type: ignore[arg-type]
+
+    @pytest.mark.parametrize(
+        ("url", "program", "message"),
+        [
+            ("ftp://x.example/a", "amazon", "http"),
+            ("https://x.example/a b", "amazon", "http"),
+            ("https://", "amazon", "http"),
+            (None, "amazon", "http"),
+            ("https://x.example/a", "Amazon US", "program"),
+        ],
+    )
+    def test_invalid_affiliate_link(self, url: object, program: str, message: str) -> None:
+        with pytest.raises(ValueError, match=message):
+            AffiliateLink(url, program)  # type: ignore[arg-type]
 
 
 @pytest.mark.unit

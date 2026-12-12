@@ -165,7 +165,7 @@ CATALOG = [
     Defect(
         "a personal destination passes through the affiliator (self-referral)",
         "src/uirasu/domain/routing.py",
-        "        if affiliate is not None:\n            raise SelfReferralError(",
+        "        if affiliate_link is not None:\n            raise SelfReferralError(",
         "        if False:\n            raise SelfReferralError(",
         ("tests/unit/test_routing.py",),
     ),
