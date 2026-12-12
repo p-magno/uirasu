@@ -9,8 +9,9 @@ An Offer is a **Possible Price Bug** when either:
   in the title, the payment terms, or the source text, each field on its own (never the coupon).
 
 Otherwise it is a **Promotion**. A Possible Price Bug is excluded from future historical baselines,
-so one outlier never poisons anomaly detection, and carries a cancellation-risk warning: the store
-may cancel the order, so the item must not be resold before it physically arrives.
+so one outlier never poisons anomaly detection. Its alert carries a cancellation-risk warning (the
+store may cancel the order, so the item must not be resold before it physically arrives); that
+text lives in the Formatter's catalog, not in the domain (ADR 0031, ADR 0032).
 
 Pure and zero-I/O; standard library only (ADR 0013).
 """
@@ -28,17 +29,12 @@ from uirasu.domain.money import CurrencyMismatchError, Money
 from uirasu.domain.offer import Offer
 
 __all__ = [
-    "PRICE_BUG_WARNING",
     "OfferClassification",
     "OfferKind",
     "PriceBugRules",
     "classify_offer",
 ]
 
-PRICE_BUG_WARNING = (
-    "Possible price bug: the store may cancel the order. "
-    "Do not resell or promise the item before it physically arrives."
-)
 _HUNDRED = Decimal(100)
 # Apostrophes stay inside words, so "Bug's Life" is not the signal "bug".
 _WORD_RE = re.compile(r"[a-z0-9]+(?:'[a-z0-9]+)*")
@@ -117,11 +113,6 @@ class OfferClassification:
     def exclude_from_baseline(self) -> bool:
         """A Possible Price Bug never enters the historical baseline (ADR 0005)."""
         return self.is_possible_price_bug
-
-    @property
-    def risk_warning(self) -> str | None:
-        """The cancellation and physical-receipt warning, only for a Possible Price Bug."""
-        return PRICE_BUG_WARNING if self.is_possible_price_bug else None
 
 
 def _check_reference(price: Money, reference: Money) -> None:

@@ -248,10 +248,24 @@ CATALOG = [
     ),
     Defect(
         "a possible price bug carries no risk warning",
-        "src/uirasu/domain/classification.py",
-        "return PRICE_BUG_WARNING if self.is_possible_price_bug else None",
-        "return None",
-        ("tests/unit/test_classification.py",),
+        "src/uirasu/formatting/formatter.py",
+        'warnings += [phrase(catalog, "price_bug_warning"), phrase(catalog, "physical_receipt")]',
+        "warnings += []",
+        ("tests/unit/test_formatter.py",),
+    ),
+    Defect(
+        "a resale alert forgets the physical-receipt reminder",
+        "src/uirasu/formatting/formatter.py",
+        '            warnings.append(phrase(catalog, "physical_receipt"))\n',
+        "",
+        ("tests/unit/test_formatter.py",),
+    ),
+    Defect(
+        "an unreported seller gets no reminder to check it",
+        "src/uirasu/formatting/formatter.py",
+        "level = ReliabilityLevel.UNREPORTED if seller is None else seller.level",
+        "level = ReliabilityLevel.VERIFIED if seller is None else seller.level",
+        ("tests/unit/test_formatter.py",),
     ),
 ]
 

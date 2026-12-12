@@ -11,7 +11,6 @@ import pytest
 
 from uirasu.config import ConfigError, load_config
 from uirasu.domain.classification import (
-    PRICE_BUG_WARNING,
     OfferClassification,
     OfferKind,
     PriceBugRules,
@@ -45,7 +44,7 @@ class TestThresholdTrigger:
         assert result.kind is OfferKind.PROMOTION
         assert result.reasons == ()
         assert not result.exclude_from_baseline
-        assert result.risk_warning is None
+        assert not result.is_possible_price_bug
 
     @pytest.mark.parametrize(("price", "discount"), [("160,00", "60.0"), ("40,00", "90.0")])
     def test_at_or_beyond_the_threshold_is_a_possible_price_bug(
@@ -138,15 +137,12 @@ class TestBaselineIsolationAndWarning:
         result = classify_offer(offer(), RULES, extra_text="promobug")
         assert result.is_possible_price_bug
         assert result.exclude_from_baseline is True
-        assert result.risk_warning == PRICE_BUG_WARNING
-        assert "cancel" in PRICE_BUG_WARNING
-        assert "before it physically arrives" in PRICE_BUG_WARNING
 
     @pytest.mark.parametrize("kind", list(OfferKind))
     def test_flags_follow_the_kind_and_cannot_disagree(self, kind: OfferKind) -> None:
         result = OfferClassification(kind=kind)
         bug = kind is OfferKind.POSSIBLE_PRICE_BUG
-        assert (result.exclude_from_baseline, result.risk_warning is not None) == (bug, bug)
+        assert (result.exclude_from_baseline, result.is_possible_price_bug) == (bug, bug)
 
 
 @pytest.mark.unit

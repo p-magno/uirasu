@@ -1,0 +1,25 @@
+"""Alert phrases for the ``pt-BR`` locale (ADR 0032).
+
+Every key in ``uirasu.formatting.catalog.TEXT_KEYS`` must be here; placeholders in braces are
+filled by the Formatter.
+"""
+
+from __future__ import annotations
+
+from types import MappingProxyType
+
+PT_BR = MappingProxyType(
+    {
+        "decimal_separator": ",",
+        "coupon": "Cupom: {coupon}",
+        "seller_verified": "Vendedor verificado",
+        "seller_caution": "Atenção: vendedor com reputação abaixo do mínimo",
+        "seller_unreported": "Confira o vendedor antes de comprar.",
+        "price_bug_warning": "Possível bug de preço: a loja pode cancelar o pedido.",
+        "physical_receipt": "Só revenda depois que o produto chegar fisicamente.",
+        "resale_item": "Revenda: {item}",
+        "resale_margin": "Margem líquida estimada: {amount} ({percent}% sobre a compra)",
+        "resale_manual": "Vendedor sob atenção: confira antes de comprar para revender.",
+        "ended": "Encerrada: esgotou ou o preço subiu.",
+    }
+)
