@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib.util
+import json
 import socket
 import sys
 from collections.abc import Awaitable, Callable
@@ -167,6 +168,10 @@ async def _seen(_: Site, request: web.Request) -> web.Response:
     )
 
 
+async def _headers_seen(_: Site, request: web.Request) -> web.Response:
+    return web.json_response({name.lower(): value for name, value in request.headers.items()})
+
+
 async def _repeated(_: Site, __: web.Request) -> web.Response:
     response = web.Response(text="ok")
     response.headers.add("X-Tag", "a")
@@ -202,6 +207,12 @@ ROUTES: dict[tuple[str, str], Callable[[Site, web.Request], Awaitable[Any]]] = {
     ("seen.example", "/post"): _redirect("/", status=303),
     ("seen.example", "/away"): _redirect("http://other.example/"),
     ("other.example", "/"): _seen,
+    ("seen.example", "/away-keys"): _redirect("http://other.example/keys"),
+    ("other.example", "/keys"): _headers_seen,
+    ("seen.example", "/same-origin"): _redirect("/keys"),
+    ("seen.example", "/keys"): _headers_seen,
+    ("seen.example", "/head-303"): _redirect("/head-target", status=303),
+    ("seen.example", "/head-target"): _seen,
     ("headers.example", "/"): _repeated,
     ("nohead.example", "/go"): _no_head,
 }
@@ -418,3 +429,69 @@ def test_a_huge_robots_txt_is_read_up_to_500_kib() -> None:
         assert response.status == 404  # allowed: the rule past 500 KiB was never read
 
     run(test)
+
+
+def test_cross_origin_redirects_keep_only_safe_headers() -> None:
+    async def test(gateway: EgressHttpGateway, _: Site) -> None:
+        request = HttpRequest(
+            url="http://seen.example/away-keys",
+            headers={"X-Api-Key": "SECRET", "Accept": "text/html", "Accept-Language": "pt-BR"},
+        )
+        seen = json.loads((await gateway.fetch(request)).body)
+        assert "x-api-key" not in seen
+        assert (seen["accept"], seen["accept-language"], seen["host"]) == (
+            "text/html",
+            "pt-BR",
+            "other.example",
+        )
+
+    run(test)
+
+
+def test_same_origin_redirects_keep_the_callers_headers_but_never_its_host() -> None:
+    async def test(gateway: EgressHttpGateway, _: Site) -> None:
+        request = HttpRequest(
+            url="http://seen.example/same-origin",
+            headers={"X-Api-Key": "SECRET", "Host": "intranet.example"},
+        )
+        seen = json.loads((await gateway.fetch(request)).body)
+        assert (seen["x-api-key"], seen["host"]) == ("SECRET", "seen.example")
+
+    run(test)
+
+
+def test_head_stays_head_after_303() -> None:
+    async def test(gateway: EgressHttpGateway, site: Site) -> None:
+        response = await gateway.fetch(
+            HttpRequest(url="http://seen.example/head-303", method="HEAD")
+        )
+        assert (response.status, response.body) == (200, b"")
+        assert site.hits[("seen.example", "/head-target")] == 1
+
+    run(test)
+
+
+def test_body_headers_do_not_follow_a_post_turned_into_get() -> None:
+    async def test(gateway: EgressHttpGateway, _: Site) -> None:
+        request = HttpRequest(
+            url="http://seen.example/post",
+            method="POST",
+            headers={"Content-Type": "application/json", "Content-Encoding": "identity"},
+            body=b"{}",
+        )
+        response = await gateway.fetch(request)
+        assert json.loads(response.body)["method"] == "GET"
+
+    run(test)
+
+
+def test_metrics_keep_status_and_redirects_of_a_failed_fetch() -> None:
+    metrics = GatewayMetrics()
+
+    async def test(gateway: EgressHttpGateway, _: Site) -> None:
+        with pytest.raises(SsrfViolationError):
+            await gateway.fetch(HttpRequest(url=SCENARIO.to_private))
+
+    run(test, metrics=metrics)
+    (entry,) = metrics.records
+    assert (entry.status, entry.redirects, entry.outcome) == (302, 1, "SsrfViolationError")

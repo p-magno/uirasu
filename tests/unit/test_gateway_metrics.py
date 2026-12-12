@@ -22,7 +22,12 @@ def record(latency: float, outcome: str = "ok", *, cached: bool = False) -> Requ
 @pytest.mark.unit
 class TestGatewayMetrics:
     def test_empty_snapshot(self) -> None:
-        assert GatewayMetrics().snapshot() == {"requests": 0, "cache_hits": 0, "outcomes": {}}
+        assert GatewayMetrics().snapshot() == {
+            "requests": 0,
+            "cache_hits": 0,
+            "sink_errors": 0,
+            "outcomes": {},
+        }
 
     def test_totals_outcomes_and_percentiles(self) -> None:
         metrics = GatewayMetrics()
@@ -53,3 +58,14 @@ class TestGatewayMetrics:
     def test_invalid_size(self, size: object) -> None:
         with pytest.raises(ValueError, match="max_records"):
             GatewayMetrics(max_records=size)  # type: ignore[arg-type]
+
+
+@pytest.mark.unit
+def test_a_failing_sink_is_counted_not_raised() -> None:
+    def broken(_: RequestRecord) -> None:
+        raise OSError("log disk full")
+
+    metrics = GatewayMetrics(sink=broken)
+    metrics.record(record(1.0))
+    assert (metrics.sink_errors, str(metrics.last_sink_error)) == (1, "log disk full")
+    assert metrics.snapshot()["requests"] == 1

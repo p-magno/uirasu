@@ -4,8 +4,10 @@ Every ``fetch`` produces one ``RequestRecord``: domain, method, status, latency,
 answered, how many redirects were followed, and the outcome (``"ok"``, ``"http_error"`` for a
 non-2xx answer, or the name of the gateway error that refused the request). ``GatewayMetrics``
 keeps the most recent ``max_records`` records and running totals, and passes each record to an
-optional ``sink`` (a logger or, later, the telemetry port of ADR 0023). No URL paths or query
-strings are recorded, so tokens in URLs never reach logs.
+optional ``sink`` (a logger or, later, the telemetry port of ADR 0023). A sink that fails never
+hides the request's own result or error: the failure is counted in ``sink_errors`` and kept as
+``last_sink_error``. No URL paths or query strings are recorded, so tokens in URLs never reach
+logs.
 """
 
 from __future__ import annotations
@@ -47,6 +49,8 @@ class GatewayMetrics:
     _outcomes: Counter[str] = field(default_factory=Counter, repr=False)
     _total: int = 0
     _cache_hits: int = 0
+    sink_errors: int = 0
+    last_sink_error: Exception | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
         if isinstance(self.max_records, bool) or not isinstance(self.max_records, int):
@@ -61,7 +65,11 @@ class GatewayMetrics:
         self._total += 1
         self._cache_hits += entry.from_cache
         if self.sink is not None:
-            self.sink(entry)
+            try:
+                self.sink(entry)
+            except Exception as error:  # counted and kept: a sink never hides the fetch
+                self.sink_errors += 1
+                self.last_sink_error = error
 
     @property
     def records(self) -> tuple[RequestRecord, ...]:
@@ -73,6 +81,7 @@ class GatewayMetrics:
         summary: dict[str, object] = {
             "requests": self._total,
             "cache_hits": self._cache_hits,
+            "sink_errors": self.sink_errors,
             "outcomes": dict(sorted(self._outcomes.items())),
         }
         if latencies:

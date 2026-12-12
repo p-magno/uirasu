@@ -2,7 +2,8 @@
 
 Every outbound request, and every redirect hop, goes through the same steps in order:
 
-1. **SSRF check** of the URL (``check_url``): only public, canonical hosts;
+1. **SSRF check** of the URL (``check_url``): only public, canonical hosts. It comes before
+   robots.txt on purpose, so a robots.txt is never fetched from an internal host;
 2. **robots.txt** for the hop's origin (``RobotsGuard``), refusing disallowed paths;
 3. **per-domain rate limit** (``RateLimiter``): the gateway waits for its slot, or refuses if the
    wait is too long;
@@ -16,10 +17,12 @@ A 429 or 503 with a usable ``Retry-After`` blocks the domain and is retried up t
 times when the wait fits the limiter's ``max_wait_seconds``; past that the gateway raises
 ``RateLimitExhaustedError``. Every other status, 403 included, is returned as it came: a block or a
 CAPTCHA is never retried or worked around (ADR 0003). On redirects a 303, or a 301/302 after a
-POST, continues as a GET without a body; ``Authorization`` and ``Cookie`` headers are dropped when
-a redirect leaves the origin. ``timeout_seconds`` covers the whole request, redirects, waits, and
-robots fetches included, and ``max_timeout_seconds`` can cap it for every request. Every request
-carries the gateway's ``User-Agent``; callers cannot replace it.
+POST, continues as a GET without a body or body headers (a HEAD stays a HEAD); when a redirect
+leaves the origin, only ``Accept`` and ``Accept-Language`` (and ``Content-Type`` with a kept body)
+follow, so credentials and API keys never reach another site. A caller's ``Host`` header is never
+sent: the host always comes from the URL that was checked. ``timeout_seconds`` covers the whole
+request, redirects, waits, and robots fetches included, and ``max_timeout_seconds`` can cap it for
+every request. Every request carries the gateway's ``User-Agent``; callers cannot replace it.
 
 ``EgressUrlResolver`` turns a link (often a shortener) into the ``CanonicalUrl`` of its destination
 through the same gateway, trying ``HEAD`` first and ``GET`` when the server refuses ``HEAD``.
@@ -31,7 +34,7 @@ import asyncio
 import socket
 import time
 from collections.abc import Awaitable, Callable
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from urllib.parse import urlsplit
 
@@ -58,7 +61,10 @@ __all__ = ["EgressHttpGateway", "EgressUrlResolver", "SsrfSafeResolver"]
 _REDIRECTS = frozenset({301, 302, 303, 307, 308})
 _SEE_OTHER = 303
 _TO_GET_AFTER_POST = frozenset({301, 302})
-_CROSS_ORIGIN_DROPPED = frozenset({"authorization", "cookie", "proxy-authorization"})
+_CROSS_ORIGIN_KEPT = frozenset({"accept", "accept-language"})
+_BODY_HEADERS = frozenset(
+    {"content-type", "content-length", "content-encoding", "transfer-encoding"}
+)
 _HEAD_REFUSED = frozenset({405, 501})
 _CHUNK = 64 * 1024
 
@@ -86,6 +92,15 @@ class SsrfSafeResolver(AbstractResolver):
 def _origin(url: str) -> tuple[str, str, int | None]:
     parts = urlsplit(url)
     return (parts.scheme, parts.hostname or "", parts.port)
+
+
+@dataclass
+class _Progress:
+    """Where a fetch got to, for error URLs and metrics when it fails midway."""
+
+    url: str
+    redirects: int = 0
+    status: int | None = None
 
 
 def _joined_headers(response: aiohttp.ClientResponse) -> dict[str, str]:
@@ -164,27 +179,21 @@ class EgressHttpGateway:
     async def fetch(self, request: HttpRequest) -> HttpResponse:
         """Send ``request`` through every gateway step; see the module docstring."""
         started = time.perf_counter()
-        current = [request.url]
-        status: int | None = None
+        progress = _Progress(request.url)
         from_cache = False
-        redirects = 0
         outcome = "ok"
         try:
             timeout = request.timeout_seconds
             if self._max_timeout is not None:
                 timeout = min(timeout, self._max_timeout)
             async with asyncio.timeout(timeout):
-                response = await self._pipeline(request, current, robots=True)
-            status, from_cache, redirects = (
-                response.status,
-                response.from_cache,
-                len(response.redirects),
-            )
+                response = await self._pipeline(request, progress, robots=True)
+            from_cache = response.from_cache
             outcome = "ok" if response.ok else "http_error"
             return replace(response, latency_ms=(time.perf_counter() - started) * 1000)
         except TimeoutError:
             outcome = TransportError.__name__
-            raise TransportError("request timed out", url=current[0]) from None
+            raise TransportError("request timed out", url=progress.url) from None
         except EgressError as error:
             outcome = type(error).__name__
             raise
@@ -193,45 +202,49 @@ class EgressHttpGateway:
                 RequestRecord(
                     domain=urlsplit(request.url).hostname or "",
                     method=request.method,
-                    status=status,
+                    status=progress.status,
                     latency_ms=(time.perf_counter() - started) * 1000,
                     from_cache=from_cache,
-                    redirects=redirects,
+                    redirects=progress.redirects,
                     outcome=outcome,
                 )
             )
 
     async def _fetch_robots(self, url: str) -> tuple[int, bytes]:
         request = HttpRequest(url=url, max_body_bytes=ROBOTS_MAX_BYTES)
-        response = await self._pipeline(request, [url], robots=False, truncate=True)
+        response = await self._pipeline(request, _Progress(url), robots=False, truncate=True)
         return response.status, response.body
 
     async def _pipeline(
-        self, request: HttpRequest, current: list[str], *, robots: bool, truncate: bool = False
+        self, request: HttpRequest, progress: _Progress, *, robots: bool, truncate: bool = False
     ) -> HttpResponse:
         url = check_url(request.url)
         chain: list[str] = []
-        method, body, headers = request.method, request.body, dict(request.headers)
+        method, body = request.method, request.body
+        headers = {k: v for k, v in request.headers.items() if k != "host"}
         retries = 0
         while True:
-            current[0] = url
+            progress.url = url
             if robots:
                 await self._robots.check(url)
             domain = urlsplit(url).hostname or ""
             await self._sleep(self._limiter.delay(domain, url=url))
             hop = replace(request, url=url, method=method, body=body, headers=headers)
             raw = await self._send(hop, truncate=truncate)
+            progress.status = raw.status
             location = raw.header("location")
             if raw.status in _REDIRECTS and location:
                 chain.append(url)
+                progress.redirects = len(chain)
                 target = self._policy.next_hop(chain, location)
-                if raw.status == _SEE_OTHER or (
+                if (raw.status == _SEE_OTHER and method != "HEAD") or (
                     raw.status in _TO_GET_AFTER_POST and method == "POST"
                 ):
                     method, body = "GET", None
-                    headers = {k: v for k, v in headers.items() if k != "content-type"}
+                    headers = {k: v for k, v in headers.items() if k not in _BODY_HEADERS}
                 if _origin(target) != _origin(url):
-                    headers = {k: v for k, v in headers.items() if k not in _CROSS_ORIGIN_DROPPED}
+                    kept = _CROSS_ORIGIN_KEPT | ({"content-type"} if body is not None else set())
+                    headers = {k: v for k, v in headers.items() if k in kept}
                 url, retries = target, 0
                 continue
             wait = retry_after(raw.status, raw.headers, self._now())

@@ -115,7 +115,8 @@ class RobotsGuard:
         except RedirectLimitError:
             return unreachable
         if 200 <= status < 300:
-            text = body[:ROBOTS_MAX_BYTES].decode("utf-8", errors="replace")
+            # utf-8-sig drops a byte-order mark, which would hide the first "User-agent" line.
+            text = body[:ROBOTS_MAX_BYTES].decode("utf-8-sig", errors="replace")
             return _Verdict(expires=now + self.ttl_seconds, rules=Protego.parse(text))
         if 400 <= status < 500 and status != _TOO_MANY_REQUESTS:
             return _Verdict(expires=now + self.ttl_seconds, allow_all=True)

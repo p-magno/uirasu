@@ -158,3 +158,10 @@ def test_invalid_settings(options: dict[str, object], message: str) -> None:
     settings.update(options)
     with pytest.raises(ValueError, match=message):
         RobotsGuard(**settings)  # type: ignore[arg-type]
+
+
+@pytest.mark.unit
+def test_a_byte_order_mark_does_not_hide_the_first_group() -> None:
+    site = FakeSite((200, b"\xef\xbb\xbfUser-agent: *\nDisallow: /\n"))
+    with pytest.raises(RobotsDisallowedError):
+        check(site.guard(), "https://shop.example/page")
