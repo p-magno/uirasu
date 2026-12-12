@@ -17,7 +17,13 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 from uirasu.domain.money import Market, Money, parse_price
-from uirasu.domain.product_key import ProductKey, ProductKeyError, resolve_product_key
+from uirasu.domain.product_key import (
+    ProductKey,
+    ProductKeyError,
+    ProductKeyKind,
+    resolve_product_key,
+    title_signature,
+)
 from uirasu.domain.url import CanonicalUrl, InvalidUrlError
 
 __all__ = [
@@ -26,6 +32,7 @@ __all__ = [
     "OfferError",
     "OfferNormalizer",
     "RawOffer",
+    "offer_is_product",
 ]
 
 _MAX_TITLE_LENGTH = 300
@@ -271,3 +278,23 @@ class Deduplicator:
 
     def __len__(self) -> int:
         return len(self._last)
+
+
+def offer_is_product(offer: Offer, market: Market, product_keys: frozenset[ProductKey]) -> bool:
+    """Whether ``offer`` is the product identified by ``product_keys``, in ``market`` (ADR 0007).
+
+    It matches through the Offer's own Product Key (a GTIN or the store's native ID), or, when the
+    keys include title keys (aliases for linkless posts and stores without native IDs), through the
+    signature of the Offer title, so a title alias also matches an Offer that carries a store link.
+    """
+    if offer.market != market:
+        return False
+    if offer.product_key in product_keys:
+        return True
+    if not any(k.kind is ProductKeyKind.TITLE for k in product_keys):
+        return False
+    try:
+        alias = ProductKey(ProductKeyKind.TITLE, title_signature(offer.title))
+    except ProductKeyError:
+        return False
+    return alias in product_keys

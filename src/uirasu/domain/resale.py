@@ -26,8 +26,8 @@ from decimal import Context, Decimal, localcontext
 from fractions import Fraction
 
 from uirasu.domain.money import CurrencyMismatchError, Market, Money
-from uirasu.domain.offer import Offer
-from uirasu.domain.product_key import ProductKey, ProductKeyError, ProductKeyKind, title_signature
+from uirasu.domain.offer import Offer, offer_is_product
+from uirasu.domain.product_key import ProductKey
 from uirasu.domain.seller import SellerReliability
 
 __all__ = [
@@ -129,17 +129,7 @@ class CuratedItem:
         through the signature of the Offer title, so a title alias also matches an Offer that
         carries a store link.
         """
-        if offer.market != self.market:
-            return False
-        if offer.product_key in self.product_keys:
-            return True
-        if not any(k.kind is ProductKeyKind.TITLE for k in self.product_keys):
-            return False
-        try:
-            alias = ProductKey(ProductKeyKind.TITLE, title_signature(offer.title))
-        except ProductKeyError:
-            return False
-        return alias in self.product_keys
+        return offer_is_product(offer, self.market, self.product_keys)
 
 
 @dataclass(frozen=True, slots=True)

@@ -13,7 +13,7 @@ currency safety in Money; both Possible Price Bug triggers, its warning, and its
 the price baseline; seller reliability, where missing data is ``unreported`` and ``caution``
 blocks automatic resale alerts (ADR 0005); and routing, where a ``personal`` Destination never gets
 an Affiliate Link, a Source that did not opt in never reaches a public channel (ADR 0006), and the
-general channel gets only Great Deals (ADR 0030).
+general channel gets only Great Deals, with exact Great Deal thresholds (ADR 0030).
 
 The child pytest runs isolated from the parent: ``PYTEST_ADDOPTS`` and coverage variables are
 removed, the coverage plugin is disabled, and ``PYTHONPATH`` points at the copy.
@@ -182,6 +182,55 @@ CATALOG = [
         "and (great_deal or not self.great_deals_only)",
         "and True",
         ("tests/unit/test_routing.py",),
+    ),
+    Defect(
+        "the community signal needs one comment more than configured",
+        "src/uirasu/domain/great_deal.py",
+        "if count >= self.community.min_purchase_comments:",
+        "if count > self.community.min_purchase_comments:",
+        ("tests/unit/test_great_deal.py",),
+    ),
+    Defect(
+        "comments after the window still count",
+        "src/uirasu/domain/great_deal.py",
+        "if timedelta(0) <= elapsed <= window and self.is_purchase(comment.text):",
+        "if self.is_purchase(comment.text):",
+        ("tests/unit/test_great_deal.py",),
+    ),
+    Defect(
+        "comments before the post count",
+        "src/uirasu/domain/great_deal.py",
+        "if timedelta(0) <= elapsed <= window and self.is_purchase(comment.text):",
+        "if elapsed <= window and self.is_purchase(comment.text):",
+        ("tests/unit/test_great_deal.py",),
+    ),
+    Defect(
+        "a comment exactly at the end of the window does not count",
+        "src/uirasu/domain/great_deal.py",
+        "if timedelta(0) <= elapsed <= window and self.is_purchase(comment.text):",
+        "if timedelta(0) <= elapsed < window and self.is_purchase(comment.text):",
+        ("tests/unit/test_great_deal.py",),
+    ),
+    Defect(
+        "the window starts at observation even when the post time is known",
+        "src/uirasu/domain/great_deal.py",
+        "start = offer.observed_at if posted_at is None else posted_at",
+        "start = offer.observed_at",
+        ("tests/unit/test_great_deal.py",),
+    ),
+    Defect(
+        "a negated purchase ('nao comprei') counts",
+        "src/uirasu/domain/great_deal.py",
+        "start == 0 or words[start - 1] not in _NEGATIONS",
+        "True",
+        ("tests/unit/test_great_deal.py",),
+    ),
+    Defect(
+        "an offer exactly at the target price is not a great deal",
+        "src/uirasu/domain/great_deal.py",
+        "and offer.price <= self.max_price",
+        "and offer.price < self.max_price",
+        ("tests/unit/test_great_deal.py",),
     ),
     Defect(
         "a possible price bug carries no risk warning",

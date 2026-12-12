@@ -54,3 +54,19 @@ niche = "*"
 classification = "possible_price_bug"
 destinations = ["public-general"]
 great_deals_only = true
+
+# Great Deal policy (ADR 0030): what a great-deals-only rule (the general channel) accepts. An Offer
+# is a Great Deal when it is a listed product at or below its target price, a Possible Price Bug,
+# or its source post gets `min_purchase_comments` comments with a purchase word within
+# `window_minutes` (words match whole, accents and case ignored, never right after "nao").
+[great_deals]
+purchase_words = ["comprei", "peguei", "garanti", "consegui", "comprado", "pedido feito"]
+min_purchase_comments = 2
+window_minutes = 15
+
+[[great_deals.targets]]
+id = "console-example"
+name = "Example console"
+market = "BR"
+product_keys = ["title:1tb console example"]
+max_price = "1500.00"

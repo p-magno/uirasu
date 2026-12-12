@@ -121,7 +121,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   dates), retries only for 429/503 with `Retry-After` and never for 403 or CAPTCHA
   walls, and an in-memory, size-bounded ETag cache that answers `304 Not Modified`
   with the stored body (#36, ADR 0003).
-- **Domain sabotage suite (`tests/sabotage/test_domain_sabotage.py`):** nineteen
+- **Domain sabotage suite (`tests/sabotage/test_domain_sabotage.py`):** twenty-six
   hand-written "from -> to" defects on Net Margin (float, missing costs, wrong
   percentage base, ignored minimums), Money across currencies, Possible Price
   Bugs (both triggers, the threshold boundary, the warning, the price
@@ -153,6 +153,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   an in-memory
   reference implementation, and reusable contract checks for the SQLite adapter
   (#30, ADR 0004, ADR 0005, ADR 0014).
+- **Great Deal policy (`src/uirasu/domain/great_deal.py`):** decides which
+  Offers reach great-deals-only Routing Rules (the general channel): a listed
+  product at or below its target price, a Possible Price Bug, or the community
+  signal (enough purchase comments within minutes of the source post, negations
+  ignored within a clause). Targets and, optionally, the purchase words and
+  thresholds come from the new `[great_deals]` section of `routing.toml`; seven
+  more sabotage defects guard the thresholds and the window (#106, ADR 0030).
 - **TOML configuration (`src/uirasu/config/`, `config/examples/`):** one file per
   subject (`niches`, `sellers`, `curated`, `routing`, `sources`, `classification`) read with `tomllib`
   and validated with Pydantic v2 at the edge; unknown keys, float amounts, unknown
