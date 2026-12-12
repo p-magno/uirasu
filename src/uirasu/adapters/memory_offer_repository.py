@@ -24,6 +24,8 @@ class InMemoryOfferRepository:
         moment = aware_utc(posted_at, "posted_at")
         if not isinstance(offer, Offer):
             raise ValueError(f"offer must be an Offer, got {type(offer).__name__}.")
+        if offer.source != source:
+            raise ValueError(f"offer.source {offer.source!r} does not match {source!r}.")
         key = (source, post_id)
         if key in self._posts:
             return False

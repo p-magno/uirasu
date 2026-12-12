@@ -69,19 +69,40 @@ async def check_source_contract(source: Source, *, at_least: int = 1) -> list[So
             if len(events) >= at_least:
                 break
     finally:
-        await stream.aclose()  # type: ignore[attr-defined]
+        close = getattr(stream, "aclose", None)  # resource-holding Sources provide it
+        if close is not None:
+            await close()
     assert len(events) >= at_least
     return events
 
 
-async def check_publisher_contract(publisher: Publisher) -> None:
-    """publish returns distinct ids; edit replaces by id, twice is fine, unknown ids raise."""
+def _parts(message: AlertMessage) -> list[str]:
+    optional = [p for p in (message.coupon, message.niche, message.seller) if p is not None]
+    return [
+        message.title,
+        message.price,
+        message.link,
+        *optional,
+        *message.warnings,
+        *message.details,
+    ]
+
+
+async def check_publisher_contract(publisher: Publisher, shown: Callable[[str], str]) -> None:
+    """Every part is shown; ids are distinct; edit replaces the whole message; unknown ids raise.
+
+    ``shown(publication_id)`` returns what the Destination currently shows for a publication (the
+    text a test channel or a captured terminal received).
+    """
     assert isinstance(publisher, Publisher)
     first = await publisher.publish(PUBLIC, MESSAGE)
-    second = await publisher.publish(PERSONAL, MESSAGE)
+    again = await publisher.publish(PUBLIC, MESSAGE)
+    other = await publisher.publish(PERSONAL, MESSAGE)
     assert isinstance(first, str)
     assert first
-    assert first != second
+    assert len({first, again, other}) == 3  # one id per publication, even to one Destination
+    for part in _parts(MESSAGE):
+        assert part in shown(first), f"part not shown: {part!r}"
     ended = AlertMessage(
         kind=MESSAGE.kind,
         title=MESSAGE.title,
@@ -91,6 +112,11 @@ async def check_publisher_contract(publisher: Publisher) -> None:
     )
     await publisher.edit(first, ended)
     await publisher.edit(first, ended)  # the whole message again: same result
+    after = shown(first)
+    assert "Out of stock." in after
+    assert MESSAGE.warnings[0] not in after  # replaced, not merged
+    assert MESSAGE.coupon not in after
+    assert MESSAGE.warnings[0] in shown(again)  # other publications are untouched
     with pytest.raises(PublicationNotFoundError):
         await publisher.edit("never-published", ended)
 
@@ -100,7 +126,7 @@ async def check_affiliator_contract(affiliator: Affiliator) -> None:
     assert isinstance(affiliator, Affiliator)
     link = await affiliator.affiliate(URL)
     assert isinstance(link, AffiliateLink)
-    assert link.url.startswith(("https://", "http://"))
+    assert link.url.startswith("https://")
     with pytest.raises(TypeError):
         await affiliator.affiliate(URL.value)  # type: ignore[arg-type]
 
@@ -122,6 +148,8 @@ def check_offer_repository_contract(make: Callable[[], OfferRepository]) -> None
     )
     assert stored.offer == offer()
     assert repository.get("other", "42") is None  # posts are per Source
+    with pytest.raises(ValueError, match="source"):
+        repository.save("other", "44", T0, offer())  # the Offer must come from that Source
 
     first = Publication("public-hw", "msg-1", T0)
     assert repository.add_publication("example", "42", first) is True
@@ -164,6 +192,9 @@ class StubSource:
 @dataclass
 class StubPublisher:
     messages: dict[str, tuple[Destination, AlertMessage]] = field(default_factory=dict)
+
+    def shown(self, publication_id: str) -> str:
+        return "\n".join(_parts(self.messages[publication_id][1]))
 
     async def publish(self, destination: Destination, message: AlertMessage) -> str:
         publication_id = f"msg-{len(self.messages) + 1}"
@@ -209,7 +240,7 @@ def test_stub_source_honours_the_contract_and_closes() -> None:
 @pytest.mark.contract
 def test_stub_publisher_honours_the_contract() -> None:
     publisher = StubPublisher()
-    asyncio.run(check_publisher_contract(publisher))
+    asyncio.run(check_publisher_contract(publisher, publisher.shown))
     assert publisher.messages["msg-1"][1].details == ("Out of stock.",)
 
 
@@ -256,3 +287,52 @@ def test_classes_without_the_methods_are_not_ports() -> None:
 
     for port in (Source, Publisher, Affiliator, OfferRepository):
         assert not isinstance(Nothing(), port)
+
+
+@pytest.mark.contract
+def test_a_publisher_that_merges_instead_of_replacing_fails_the_contract() -> None:
+    class Merging(StubPublisher):
+        async def edit(self, publication_id: str, message: AlertMessage) -> None:
+            destination, old = self.messages[publication_id]
+            merged = AlertMessage(
+                kind=message.kind,
+                title=message.title,
+                price=message.price,
+                link=message.link,
+                coupon=old.coupon,
+                warnings=old.warnings,
+                details=message.details,
+            )
+            self.messages[publication_id] = (destination, merged)
+
+    publisher = Merging()
+    with pytest.raises(AssertionError):
+        asyncio.run(check_publisher_contract(publisher, publisher.shown))
+
+
+@pytest.mark.contract
+def test_a_source_that_is_a_plain_async_iterator_passes_without_aclose() -> None:
+    class Plain:
+        id = "example"
+
+        def __init__(self) -> None:
+            self.items = list(SCRIPT)
+
+        def events(self) -> Plain:
+            return self
+
+        def __aiter__(self) -> Plain:
+            return self
+
+        async def __anext__(self) -> SourceEvent:
+            if not self.items:
+                raise StopAsyncIteration
+            return self.items.pop(0)
+
+    assert len(asyncio.run(check_source_contract(Plain(), at_least=3))) == 3
+
+
+@pytest.mark.contract
+def test_publishable_link_checks_the_destination_type() -> None:
+    with pytest.raises(TypeError, match="Destination"):
+        asyncio.run(publishable_link("resale", URL, StubAffiliator()))  # type: ignore[arg-type]

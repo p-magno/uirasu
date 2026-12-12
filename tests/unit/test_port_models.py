@@ -104,8 +104,10 @@ class TestAlertMessage:
 @pytest.mark.unit
 class TestOfferRepositoryValidation:
     def test_publication_validation(self) -> None:
-        with pytest.raises(ValueError, match="source"):
+        with pytest.raises(ValueError, match="destination_id"):
             Publication("Public HW", "msg-1", T0)
+        with pytest.raises(ValueError, match="publication_id"):
+            Publication("public-hw", " msg-1", T0)
         with pytest.raises(ValueError, match="published_at"):
             Publication("public-hw", "msg-1", datetime(2026, 12, 12))
 

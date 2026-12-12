@@ -33,6 +33,8 @@ async def publishable_link(
     destination: Destination, url: CanonicalUrl, affiliator: Affiliator | None
 ) -> str:
     """The link to publish for ``destination``, never affiliated for a personal one."""
+    if not isinstance(destination, Destination):
+        raise TypeError(f"expected Destination, got {type(destination).__name__}.")
     if affiliator is None or destination.is_personal:
         return link_for(destination, url)
     link = await affiliator.affiliate(url)

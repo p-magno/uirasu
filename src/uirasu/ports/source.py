@@ -8,8 +8,9 @@ iterator of events as they happen:
   signal of the general channel (ADR 0030).
 
 A Source that can only be asked (feeds, store APIs) asks on its own schedule inside ``events()``.
-Leaving the ``async for`` loop ends the stream; ``aclose()`` on the iterator releases what the
-Source holds. Events are frozen dataclasses with their own validation, standard library only.
+Leaving the ``async for`` loop ends the stream. A Source that holds resources (a connection, a
+session) returns an async generator, or an iterator with ``aclose()``, which the engine calls when
+it stops reading. Events are frozen dataclasses with their own validation, standard library only.
 """
 
 from __future__ import annotations
@@ -24,24 +25,26 @@ from uirasu.domain.great_deal import SourceComment
 from uirasu.domain.offer import RawOffer
 from uirasu.ports.price_history import aware_utc
 
-__all__ = ["NewComments", "Source", "SourceEvent", "SourcePost"]
+__all__ = ["NewComments", "Source", "SourceEvent", "SourcePost", "check_ids"]
 
 _ID_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 _MAX_POST_ID = 200
 
 
-def check_ids(source: object, post_id: object) -> None:
-    """Validate a Source (or Destination) id and a post (or publication) id."""
-    if not isinstance(source, str) or not _ID_RE.fullmatch(source):
-        raise ValueError(f"source must be a lowercase identifier, got {source!r}.")
+def check_ids(
+    owner: object, item: object, *, owner_name: str = "source", item_name: str = "post_id"
+) -> None:
+    """Validate an owner id (Source, Destination) and an item id (post, publication)."""
+    if not isinstance(owner, str) or not _ID_RE.fullmatch(owner):
+        raise ValueError(f"{owner_name} must be a lowercase identifier, got {owner!r}.")
     if (
-        not isinstance(post_id, str)
-        or not post_id
-        or len(post_id) > _MAX_POST_ID
-        or not post_id.isprintable()
-        or post_id != post_id.strip()
+        not isinstance(item, str)
+        or not item
+        or len(item) > _MAX_POST_ID
+        or not item.isprintable()
+        or item != item.strip()
     ):
-        raise ValueError(f"post_id must be printable text without outer spaces, got {post_id!r}.")
+        raise ValueError(f"{item_name} must be printable text without outer spaces, got {item!r}.")
 
 
 @dataclass(frozen=True, slots=True)

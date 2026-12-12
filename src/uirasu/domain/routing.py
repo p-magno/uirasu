@@ -69,8 +69,8 @@ class AffiliateLink:
     program: str
 
     def __post_init__(self) -> None:
-        if not isinstance(self.url, str) or not re.fullmatch(r"https?://[^\s/]+\S*", self.url):
-            raise ValueError(f"url must be an http(s) link without spaces, got {self.url!r}.")
+        if not isinstance(self.url, str) or not re.fullmatch(r"https://[^\s/]+\S*", self.url):
+            raise ValueError(f"url must be an https link without spaces, got {self.url!r}.")
         _identifier(self.program, "program")
 
 

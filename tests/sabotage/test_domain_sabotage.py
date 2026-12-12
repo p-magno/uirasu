@@ -170,6 +170,20 @@ CATALOG = [
         ("tests/unit/test_routing.py",),
     ),
     Defect(
+        "publishable_link calls the Affiliator for a personal destination",
+        "src/uirasu/ports/affiliator.py",
+        "if affiliator is None or destination.is_personal:",
+        "if affiliator is None:",
+        ("tests/contract/test_ports.py",),
+    ),
+    Defect(
+        "a replayed post is stored again",
+        "src/uirasu/adapters/memory_offer_repository.py",
+        "        if key in self._posts:\n            return False\n",
+        "",
+        ("tests/contract/test_ports.py",),
+    ),
+    Defect(
         "a source that did not opt in reaches public channels",
         "src/uirasu/domain/routing.py",
         "if destination.is_personal or republish:",

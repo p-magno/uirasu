@@ -9,7 +9,9 @@ The Formatter decides what an alert says and returns an ``AlertMessage`` of name
   (Phase 2), so a Publisher never merges parts, and editing twice with the same message gives the
   same result. An unknown ``publication_id`` raises ``PublicationNotFoundError``.
 
-Network adapters are asynchronous (ADR 0015, ADR 0024).
+A Publisher does not know whether ``message.link`` is an Affiliate Link: the engine builds every
+link with ``uirasu.ports.affiliator.publishable_link``, which never affiliates a personal
+Destination (ADR 0006). Network adapters are asynchronous (ADR 0015, ADR 0024).
 """
 
 from __future__ import annotations

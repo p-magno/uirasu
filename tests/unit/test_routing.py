@@ -149,6 +149,7 @@ class TestSelfReferralGuard:
         ("url", "program", "message"),
         [
             ("ftp://x.example/a", "amazon", "http"),
+            ("http://x.example/a", "amazon", "https"),
             ("https://x.example/a b", "amazon", "http"),
             ("https://", "amazon", "http"),
             (None, "amazon", "http"),

@@ -6,8 +6,14 @@ publication of that Offer (Destination and ``publication_id``) is recorded with
 ``add_publication``, so a Phase 2 edit (ADR 0008, ADR 0036) or a later Great Deal (ADR 0030)
 finds the messages to update and the Destinations already served.
 
+The engine checks ``destination_ids`` before publishing, so a Destination is served once per post;
+``add_publication`` returning ``False`` means another publication was recorded for that
+Destination first (the new message is a duplicate). Publishing and recording are two steps: a
+crash between them leaves a message the repository does not know, so the engine records right
+after ``publish`` returns.
+
 The port is synchronous, like the price history (ADR 0029): its adapter is the same local SQLite
-file. All times are stored in UTC.
+file. All times are stored in UTC. The Offer of a post must come from the same Source.
 """
 
 from __future__ import annotations
@@ -36,7 +42,12 @@ class Publication:
     published_at: datetime
 
     def __post_init__(self) -> None:
-        check_ids(self.destination_id, self.publication_id)
+        check_ids(
+            self.destination_id,
+            self.publication_id,
+            owner_name="destination_id",
+            item_name="publication_id",
+        )
         object.__setattr__(self, "published_at", aware_utc(self.published_at, "published_at"))
 
 
