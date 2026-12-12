@@ -31,7 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`.github/workflows/mutation.yml`) with floors of 70% on `src/uirasu/domain`
   and 50% elsewhere (`scripts/mutation_gate.py`); every undetected mutant is
   listed with its diff in the job summary and a 90-day report artifact (#13).
-- **Architecture Decision Records (`docs/adr/0001` – `docs/adr/0027`):**
+- **Architecture Decision Records (`docs/adr/0001` – `docs/adr/0028`):**
   - Core boundaries & domain decisions (`0001–0010`): public/private boundary
     and `entry_points`, All Rights Reserved license, permitted sources and
     egress gateway, resale-first hybrid radar, `Promotion` vs. `Possible Price
@@ -39,7 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     guard, cascading `Product Key`, configurable `Niches` and Two-Phase
     Publication, English Ubiquitous Language and Uirasu brand, and the
     `v0.1.0–v0.4.0` incremental roadmap.
-  - Technical & milestone decisions (`0011–0027`): `hatchling` + `uv`
+  - Technical & milestone decisions (`0011–0028`): `hatchling` + `uv`
     packaging, monthly GitHub DORA metrics script, dataclass core + Pydantic at
     the edges, numbered SQLite migrations via `PRAGMA user_version`, `aiohttp` +
     `protego` egress gateway, benchmark-selected optional local embeddings,
@@ -49,8 +49,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     SDK over `stdio`, OpenTelemetry `TelemetryPort` with Langfuse/Phoenix
     exporters, Discord webhooks first with gated evolution to Discord bot
     and X API v2, one TOML file per configuration subject, and Seller
-    Reliability precedence with partially reported metrics, and a title-only
-    NicheClassifier port.
+    Reliability precedence with partially reported metrics, a title-only
+    NicheClassifier port, and Net Margin percentage on the purchase price.
 - **Quality pipeline:** GitHub Actions CI (Ruff, `pytest`, coverage, `pip-audit`),
   weekly Dependabot, and SonarQube Cloud with a mandatory quality gate (#9, #10).
 - **Pure domain core (`src/uirasu/domain/`, standard library only):**
@@ -74,6 +74,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   automatic resale alerts), and `unreported` (no seller data, never discarded),
   with per-retailer thresholds from `sellers.toml` (#21, ADR 0005,
   [ADR 0026](docs/adr/0026-seller-reliability-precedence-and-partial-metrics.md)).
+- **Curated resale radar (`src/uirasu/domain/resale.py`):** Curated Items matched
+  through any of their Product Keys in the same Market, exact `Decimal` Net Margin
+  (resale price minus purchase, shipping, and marketplace fees) in Money and as a
+  percentage of the purchase price, Resale Opportunities when every configured
+  minimum is reached, and automatic alerts suppressed for `caution` sellers (#23,
+  ADR 0004, [ADR 0028](docs/adr/0028-net-margin-percentage-of-the-purchase-price.md)).
 - **Promotion vs. Possible Price Bug (`src/uirasu/domain/classification.py`):** an
   offer at least the configured percentage below its reference price, or with a
   pricing-error signal (`bug`, `promobug`, `price error`, whole words), is a
