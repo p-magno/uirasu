@@ -134,7 +134,7 @@ def _canonical_host(raw_host: str, url: str) -> tuple[str, IPAddress | None]:
         len(host) > _MAX_NAME
         or len(labels) < 2  # a name needs a dot: no single-label hosts such as 'intranet'
         or not all(_LABEL.fullmatch(label) for label in labels)
-        or not (labels[-1][0].isalpha() or labels[-1].startswith("xn--"))
+        or not labels[-1][0].isalpha()  # "1.2.3" is not a name; "xn--p1ai" starts with x
     ):
         raise SsrfViolationError(f"host {raw_host!r} is not a well-formed public name", url=url)
     return host, None
@@ -185,7 +185,7 @@ def check_url(url: str) -> str:
     netloc = f"[{host}]" if ":" in host else host
     if port is not None and port != _DEFAULT_PORTS[scheme]:
         netloc = f"{netloc}:{port}"
-    return urlunsplit((scheme, netloc, parts.path, parts.query, parts.fragment))
+    return urlunsplit((scheme, netloc, parts.path or "/", parts.query, parts.fragment))
 
 
 def check_resolved(url: str, addresses: Iterable[str | IPAddress]) -> tuple[IPAddress, ...]:
@@ -251,15 +251,11 @@ class RedirectPolicy:
         return target
 
 
-def _loop_key(url: str) -> tuple[str, str, int | None, str, str]:
-    """What makes two URLs the same request: the checked host, default port, no fragment."""
-    # An earlier hop the caller did not check is compared as written.
+def _loop_key(url: str) -> str:
+    """What makes two URLs the same request: the checked URL without its fragment.
+
+    An earlier hop the caller did not check is compared as written.
+    """
     with contextlib.suppress(SsrfViolationError):
         url = check_url(url)
-    try:
-        parts = urlsplit(url)
-        port = parts.port or _DEFAULT_PORTS.get(parts.scheme.lower())
-    except ValueError:
-        return (url, "", None, "", "")
-    host = (parts.hostname or "").rstrip(".").lower()
-    return (parts.scheme.lower(), host, port, parts.path or "/", parts.query)
+    return url.partition("#")[0]

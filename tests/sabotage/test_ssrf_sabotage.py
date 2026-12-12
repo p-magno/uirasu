@@ -70,8 +70,9 @@ BYPASS_URLS = [
 @pytest.mark.sabotage
 @pytest.mark.parametrize("url", BYPASS_URLS)
 def test_bypass_url_is_refused(url: str) -> None:
-    with pytest.raises(SsrfViolationError):
+    with pytest.raises(SsrfViolationError) as caught:
         check_url(url)
+    assert caught.value.url == url  # the refusal names the URL that was asked for
 
 
 @pytest.mark.sabotage

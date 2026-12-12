@@ -223,7 +223,8 @@ def test_only_canonical_hosts_pass(url: str, reason: str) -> None:
     ("url", "normalized"),
     [
         ("https://shop.example.com./p", "https://shop.example.com/p"),
-        ("https://example.xn--p1ai/", "https://example.xn--p1ai/"),
+        ("https://www.example.xn--p1ai/", "https://www.example.xn--p1ai/"),
+        ("https://www.9to5.example.com", "https://www.9to5.example.com/"),
         ("http://[2001:4860:4860:0:0:0:0:8888]/", "http://[2001:4860:4860::8888]/"),
         ("http://93.184.216.34:8080/", "http://93.184.216.34:8080/"),
     ],
