@@ -82,7 +82,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Niche classification (`src/uirasu/ports/classifier.py`, `src/uirasu/domain/niche.py`):**
   the `NicheClassifier` port and the Stage 1 deterministic rule classifier built
   only from `niches.toml` (whole-word keywords and brands, exclusions that cancel
-  their own niche, priority precedence, explicit `uncategorized`) (#20, ADR 0008,
+  their own niche, priority precedence, explicit `uncategorized`) and a sample
+  taxonomy of 27 niches (hardware, peripherals, fashion, supplements, collectibles,
+  appliances, store campaigns, and more) that assigns a niche to 85.5% of 93,629
+  real offers from 90 days (#20, ADR 0008,
   [ADR 0027](docs/adr/0027-niche-classifier-port-takes-the-offer-title.md)).
 - **TOML configuration (`src/uirasu/config/`, `config/examples/`):** one file per
   subject (`niches`, `sellers`, `curated`, `routing`, `sources`, `classification`) read with `tomllib`

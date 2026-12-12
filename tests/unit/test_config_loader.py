@@ -40,7 +40,9 @@ class TestShippedExamples:
 
     def test_examples_load(self) -> None:
         config = load_config(EXAMPLES)
-        assert [n.id for n in config.niches] == ["hardware", "peripherals"]
+        ids = [n.id for n in config.niches]
+        assert {"hardware", "peripherals", "fashion", "supplements", "store_campaigns"} <= set(ids)
+        assert len(ids) == len(set(ids)) == 27
         assert config.curated_items[0].market == MARKET_BR
         assert config.curated_items[0].expected_resale_price == Decimal("450.00")
         assert config.curated_items[0].product_keys == (
@@ -262,9 +264,9 @@ class TestFailFast:
 
     def test_rule_names_a_declared_niche(self, config_dir: Path) -> None:
         text = (config_dir / "routing.toml").read_text(encoding="utf-8")
-        _write(config_dir, "routing.toml", text.replace('niche = "hardware"', 'niche = "fashion"'))
+        _write(config_dir, "routing.toml", text.replace('niche = "hardware"', 'niche = "garden"'))
         assert _error(config_dir) == (
-            "routing.toml: rules[1].niche: unknown niche 'fashion' (not in niches.toml)"
+            "routing.toml: rules[1].niche: unknown niche 'garden' (not in niches.toml)"
         )
 
     def test_classification_is_one_of_the_three(self, config_dir: Path) -> None:

@@ -181,10 +181,25 @@ class TestPortAndConfiguration:
 
     def test_built_from_the_example_configuration(self) -> None:
         classifier = load_config(EXAMPLES).niche_classifier()
-        assert [n.id for n in classifier.niches] == ["hardware", "peripherals"]
-        assert niche_of("Placa de Vídeo RTX 4070 Nvidia", classifier) == "hardware"
-        assert niche_of("Capa para SSD externo", classifier) == UNCATEGORIZED
-        assert niche_of("Mouse Logitech G203", classifier) == "peripherals"
+        assert len(classifier.niches) == 27
+        examples = {
+            "Placa de Vídeo RTX 4070 Nvidia": "hardware",
+            "SSD 1 Tera Kingston": "hardware",
+            "Capa para SSD externo": UNCATEGORIZED,
+            "Mouse Logitech G203": "peripherals",
+            "Notebook Gamer RTX 4050": "notebooks",
+            "Tênis Nike Revolution 7 Masculino": "fashion",
+            "Camisetas Básicas Kit 3": "fashion",
+            "Whey Protein Max Titanium 900g": "supplements",
+            "Creatina Monohidratada 300g": "supplements",
+            "Pokémon TCG Elite Trainer Box": "collectibles",
+            "Jogo Pokémon Scarlet Nintendo Switch": "games",
+            "Jogo de Panelas Tramontina": "kitchen_home",
+            "Lavadora de Alta Pressão WAP": "tools",
+            "CUPONS Black Friday na loja": "store_campaigns",
+        }
+        for title, niche in examples.items():
+            assert niche_of(title, classifier) == niche, title
 
     def test_no_niche_list_is_hardcoded_in_python(self) -> None:
         """Acceptance criterion: niche rules come only from TOML, never from source code."""
