@@ -8,8 +8,13 @@ text must occur exactly once, so a refactor that moves the guarded line also bre
 instead of silently testing nothing.
 
 The cases cover the rules that move money or decide what gets published: exact Net Margin with
-every cost (ADR 0028), currency safety in Money, Possible Price Bugs kept out of the price
-baseline and seller ``caution`` blocking automatic resale alerts (ADR 0005).
+every cost, its percentage on the purchase price, and both minimums (ADR 0004, ADR 0028);
+currency safety in Money; both Possible Price Bug triggers, its warning, and its exclusion from
+the price baseline; and seller reliability, where missing data is ``unreported`` and ``caution``
+blocks automatic resale alerts (ADR 0005).
+
+The child pytest runs isolated from the parent: ``PYTEST_ADDOPTS`` and coverage variables are
+removed, the coverage plugin is disabled, and ``PYTHONPATH`` points at the copy.
 """
 
 from __future__ import annotations
@@ -93,11 +98,74 @@ CATALOG = [
         ("tests/unit/test_classification.py",),
     ),
     Defect(
+        "net margin percentage measured against the resale value",
+        "src/uirasu/domain/resale.py",
+        "return self.amount.amount * _HUNDRED / self.purchase_price.amount",
+        "return self.amount.amount * _HUNDRED / (self.purchase_price.amount + self.amount.amount)",
+        _RESALE_TESTS,
+    ),
+    Defect(
+        "the minimum net margin amount is ignored",
+        "src/uirasu/domain/resale.py",
+        "if item.min_net_margin is not None and self.amount < item.min_net_margin:",
+        "if False:",
+        _RESALE_TESTS,
+    ),
+    Defect(
+        "the minimum net margin percentage is ignored",
+        "src/uirasu/domain/resale.py",
+        "if gained < needed:",
+        "if False:",
+        _RESALE_TESTS,
+    ),
+    Defect(
         "a caution seller triggers automatic resale alerts",
         "src/uirasu/domain/seller.py",
         "return self.level is not ReliabilityLevel.CAUTION",
         "return True",
-        ("tests/unit/test_seller_reliability.py", *_RESALE_TESTS),
+        ("tests/unit/test_seller_reliability.py",),
+    ),
+    Defect(
+        "a resale opportunity alerts whatever the seller",
+        "src/uirasu/domain/resale.py",
+        "return self.seller.allows_automatic_resale_alert",
+        "return True",
+        _RESALE_TESTS,
+    ),
+    Defect(
+        "missing seller data is treated as caution",
+        "src/uirasu/domain/seller.py",
+        'ReliabilityLevel.UNREPORTED, f"the source gave no seller data;',
+        'ReliabilityLevel.CAUTION, f"the source gave no seller data;',
+        ("tests/unit/test_seller_reliability.py",),
+    ),
+    Defect(
+        "an extreme discount never flags a price bug",
+        "src/uirasu/domain/classification.py",
+        "if Fraction(drop) * 100 >= Fraction(rules.extreme_discount_percent) * Fraction(",
+        "if False and Fraction(drop) * 100 >= Fraction(rules.extreme_discount_percent) * Fraction(",
+        ("tests/unit/test_classification.py",),
+    ),
+    Defect(
+        "a discount exactly at the threshold is not a price bug",
+        "src/uirasu/domain/classification.py",
+        "if Fraction(drop) * 100 >= Fraction(rules.extreme_discount_percent) * Fraction(",
+        "if Fraction(drop) * 100 > Fraction(rules.extreme_discount_percent) * Fraction(",
+        ("tests/unit/test_classification.py",),
+    ),
+    Defect(
+        "pricing-error text signals are ignored",
+        "src/uirasu/domain/classification.py",
+        "signal = rules.signal_in(text) if text else None",
+        "signal = None",
+        ("tests/unit/test_classification.py",),
+    ),
+    Defect(
+        "a possible price bug carries no risk warning",
+        "src/uirasu/domain/classification.py",
+        "return PRICE_BUG_WARNING if self.is_possible_price_bug else None",
+        "return None",
+        ("tests/unit/test_classification.py",),
     ),
 ]
 
@@ -107,15 +175,21 @@ def _copy_tree(destination: Path) -> None:
         shutil.copytree(
             ROOT / folder,
             destination / folder,
-            ignore=shutil.ignore_patterns("__pycache__", ".hypothesis"),
+            # The copies never need this suite itself, so the copy stays small as it grows.
+            ignore=shutil.ignore_patterns("__pycache__", ".hypothesis", "sabotage"),
         )
     shutil.copy2(ROOT / "pyproject.toml", destination / "pyproject.toml")
 
 
+_INHERITED_NOISE = ("COV_", "COVERAGE", "PYTEST_ADDOPTS")
+
+
 def _run_guards(copy: Path, guards: tuple[str, ...]) -> subprocess.CompletedProcess[str]:
-    env = {key: value for key, value in os.environ.items() if not key.startswith("COV_")}
+    env = {key: value for key, value in os.environ.items() if not key.startswith(_INHERITED_NOISE)}
+    env["PYTHONPATH"] = str(copy / "src")
+    command = [sys.executable, "-m", "pytest", "-x", "-q", "-p", "no:cacheprovider"]
     return subprocess.run(  # noqa: S603 - fixed arguments: this interpreter and test paths
-        [sys.executable, "-m", "pytest", "-x", "-q", "-p", "no:cacheprovider", *guards],
+        [*command, "-p", "no:pytest_cov", *guards],
         cwd=copy,
         env=env,
         capture_output=True,
@@ -125,12 +199,16 @@ def _run_guards(copy: Path, guards: tuple[str, ...]) -> subprocess.CompletedProc
     )
 
 
+def _tail(result: subprocess.CompletedProcess[str]) -> str:
+    return f"{result.stdout[-2000:]}\n--- stderr ---\n{result.stderr[-2000:]}"
+
+
 def test_control_copy_passes(tmp_path: Path) -> None:
     """Without a defect the copied tree passes every guard, so failures below mean detection."""
     _copy_tree(tmp_path)
     guards = sorted({path for defect in CATALOG for path in defect.guards})
     result = _run_guards(tmp_path, tuple(guards))
-    assert result.returncode == 0, result.stdout[-2000:]
+    assert result.returncode == 0, _tail(result)
 
 
 @pytest.mark.parametrize("defect", CATALOG, ids=[defect.name for defect in CATALOG])
@@ -142,5 +220,5 @@ def test_defect_is_caught(defect: Defect, tmp_path: Path) -> None:
     target.write_text(source.replace(defect.before, defect.after), encoding="utf-8")
     result = _run_guards(tmp_path, defect.guards)
     assert result.returncode == 1, (
-        f"defect not caught (exit {result.returncode}): {defect.name}\n{result.stdout[-2000:]}"
+        f"defect not caught (exit {result.returncode}): {defect.name}\n{_tail(result)}"
     )

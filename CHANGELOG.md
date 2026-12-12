@@ -110,12 +110,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   dates), retries only for 429/503 with `Retry-After` and never for 403 or CAPTCHA
   walls, and an in-memory, size-bounded ETag cache that answers `304 Not Modified`
   with the stored body (#36, ADR 0003).
-- **Domain sabotage suite (`tests/sabotage/test_domain_sabotage.py`):** seven
-  hand-written "from -> to" defects (float or missing costs in Net Margin, Money
-  across currencies, a Possible Price Bug in the price baseline, a `caution`
-  seller triggering automatic resale alerts), each planted in a copy of the
-  source tree and caught by the guarding tests, with a defect-free control run
-  (#28).
+- **Domain sabotage suite (`tests/sabotage/test_domain_sabotage.py`):** sixteen
+  hand-written "from -> to" defects on Net Margin (float, missing costs, wrong
+  percentage base, ignored minimums), Money across currencies, Possible Price
+  Bugs (both triggers, the threshold boundary, the warning, the price
+  baseline), and seller reliability (`caution` alerts, missing data as
+  `caution`), each planted in an isolated copy of the source tree and caught by
+  the guarding tests, with a defect-free control run (#28).
 - **TOML configuration (`src/uirasu/config/`, `config/examples/`):** one file per
   subject (`niches`, `sellers`, `curated`, `routing`, `sources`, `classification`) read with `tomllib`
   and validated with Pydantic v2 at the edge; unknown keys, float amounts, unknown
