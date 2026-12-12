@@ -32,6 +32,7 @@ CREATE TABLE offer_posts (
     post_id TEXT NOT NULL,
     posted_at TEXT NOT NULL,
     offer TEXT NOT NULL,
+    admitted INTEGER NOT NULL DEFAULT 0 CHECK (admitted IN (0, 1)),
     PRIMARY KEY (source, post_id)
 );
 

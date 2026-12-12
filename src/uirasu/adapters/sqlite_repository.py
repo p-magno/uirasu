@@ -21,7 +21,7 @@ import json
 import sqlite3
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from decimal import Decimal
+from decimal import Context, Decimal, localcontext
 from typing import Any
 
 from uirasu.domain.money import Market, Money
@@ -50,7 +50,8 @@ def _moment(text: str) -> datetime:
 
 
 def _amount_key(amount: Decimal) -> str:
-    return f"{amount.normalize():f}"
+    with localcontext(Context(prec=100)):  # normalize() rounds to the context precision
+        return f"{amount.normalize():f}"
 
 
 def _key(product_key: ProductKey) -> str:
@@ -245,7 +246,8 @@ class SqliteOfferRepository:
         if offer.source != source:
             raise ValueError(f"offer.source {offer.source!r} does not match {source!r}.")
         cursor = self.connection.execute(
-            "INSERT OR IGNORE INTO offer_posts VALUES (?, ?, ?, ?)",
+            "INSERT OR IGNORE INTO offer_posts (source, post_id, posted_at, offer) "
+            "VALUES (?, ?, ?, ?)",
             (source, post_id, _time(moment), _offer_json(offer)),
         )
         return cursor.rowcount == 1
@@ -253,7 +255,7 @@ class SqliteOfferRepository:
     def get(self, source: str, post_id: str) -> StoredOffer | None:
         check_ids(source, post_id)
         row = self.connection.execute(
-            "SELECT posted_at, offer FROM offer_posts WHERE source = ? AND post_id = ?",
+            "SELECT posted_at, offer, admitted FROM offer_posts WHERE source = ? AND post_id = ?",
             (source, post_id),
         ).fetchone()
         if row is None:
@@ -266,7 +268,18 @@ class SqliteOfferRepository:
                 (source, post_id),
             )
         )
-        return StoredOffer(source, post_id, _moment(row[0]), _offer(row[1]), publications)
+        return StoredOffer(
+            source, post_id, _moment(row[0]), _offer(row[1]), publications, bool(row[2])
+        )
+
+    def mark_admitted(self, source: str, post_id: str) -> None:
+        check_ids(source, post_id)
+        cursor = self.connection.execute(
+            "UPDATE offer_posts SET admitted = 1 WHERE source = ? AND post_id = ?",
+            (source, post_id),
+        )
+        if cursor.rowcount == 0:
+            raise UnknownPostError(f"post {post_id!r} of {source!r} was never saved.")
 
     def add_publication(self, source: str, post_id: str, publication: Publication) -> bool:
         check_ids(source, post_id)

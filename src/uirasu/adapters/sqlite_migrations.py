@@ -97,13 +97,16 @@ def migrate(connection: sqlite3.Connection, migrations: Sequence[Migration] | No
             f"the database is at version {current}, newer than this code ({len(ordered)})."
         )
     for migration in ordered[current:]:
+        statements = _statements(migration.sql)  # parsed before BEGIN: a bad file opens nothing
         connection.execute("BEGIN")
         try:
-            for statement in _statements(migration.sql):
+            for statement in statements:
                 connection.execute(statement)
             connection.execute(f"PRAGMA user_version = {migration.version:d}")
-        except sqlite3.Error as error:
+            connection.execute("COMMIT")
+        except BaseException as error:
             connection.execute("ROLLBACK")
-            raise MigrationError(f"{migration.name} failed: {error}") from error
-        connection.execute("COMMIT")
+            if isinstance(error, sqlite3.Error):
+                raise MigrationError(f"{migration.name} failed: {error}") from error
+            raise
     return connection.execute("PRAGMA user_version").fetchone()[0]

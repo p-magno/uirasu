@@ -36,6 +36,13 @@ class InMemoryOfferRepository:
         check_ids(source, post_id)
         return self._posts.get((source, post_id))
 
+    def mark_admitted(self, source: str, post_id: str) -> None:
+        check_ids(source, post_id)
+        stored = self._posts.get((source, post_id))
+        if stored is None:
+            raise UnknownPostError(f"post {post_id!r} of {source!r} was never saved.")
+        self._posts[(source, post_id)] = replace(stored, admitted=True)
+
     def add_publication(self, source: str, post_id: str, publication: Publication) -> bool:
         check_ids(source, post_id)
         if not isinstance(publication, Publication):

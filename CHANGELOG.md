@@ -214,8 +214,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (ADR 0014); the price history (Discovered Products and observations, baselines
   that exclude Possible Price Bugs and never mix currencies, in SQL), the Offer
   Repository, and a Deduplicator that decides exactly like the domain one but
-  survives restarts. The Engine records every admitted Offer's product and price,
-  and `python -m uirasu run --database FILE` keeps state across runs (#31).
+  survives restarts and is pruned as posts arrive. The Offer Repository marks
+  admitted posts, so a replay after a failure or a restart finishes their price
+  and missing publications while duplicates stay skipped. The Engine records
+  every admitted Offer's product and price, and `python -m uirasu run --database
+  FILE` keeps state across runs (#31).
 - **TOML configuration (`src/uirasu/config/`, `config/examples/`):** one file per
   subject (`niches`, `sellers`, `curated`, `routing`, `sources`, `classification`) read with `tomllib`
   and validated with Pydantic v2 at the edge; unknown keys, float amounts, unknown

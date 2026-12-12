@@ -23,7 +23,6 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
-from datetime import timedelta
 from pathlib import Path
 
 from uirasu.adapters.memory_offer_repository import InMemoryOfferRepository
@@ -33,7 +32,7 @@ from uirasu.adapters.sqlite_repository import (
     SqliteOfferRepository,
     SqlitePriceHistoryRepository,
 )
-from uirasu.app.engine import Engine, MalformedPostError
+from uirasu.app.engine import DEFAULT_DEDUP_WINDOW, Engine, MalformedPostError
 from uirasu.app.log import configure
 from uirasu.app.retry import TRANSIENT
 from uirasu.config.loader import load_config
@@ -158,7 +157,7 @@ def build_engine(
             SqliteOfferRepository(connection),
             affiliator=chosen,
             price_history=SqlitePriceHistoryRepository(connection),
-            dedup=SqliteDeduplicator(connection, window=timedelta(hours=6)),
+            dedup=SqliteDeduplicator(connection, window=DEFAULT_DEDUP_WINDOW),
         )
     sources = [load_source(s.plugin, s.id) for s in config.sources if s.plugin is not None]
     return engine, sources

@@ -141,10 +141,34 @@ class TestMigrations:
         (tmp_path / "1_bad_name.sql").write_text("SELECT 1;", encoding="utf-8")
         assert [m.name for m in load_migrations(tmp_path)] == ["0001_first.sql"]
 
-    def test_an_incomplete_statement_is_refused(self) -> None:
-        broken = Migration(1, "0001_a.sql", "CREATE TABLE a (x INTEGER")
+    def test_an_incomplete_statement_opens_no_transaction(self) -> None:
+        broken = Migration(1, "0001_a.sql", "CREATE TABLE a (x INTEGER); SELECT 1 FROM")
+        connection = connect(":memory:")
         with pytest.raises(MigrationError, match="incomplete"):
-            migrate(connect(":memory:"), [broken])
+            migrate(connection, [broken])
+        assert not connection.in_transaction
+        assert migrate(connection, [Migration(1, "0001_a.sql", "CREATE TABLE a (x);")]) == 1
+
+    def test_an_interruption_rolls_the_migration_back(self) -> None:
+        class Interrupting:
+            """Delegates to a real connection and is interrupted while the file runs."""
+
+            def __init__(self) -> None:
+                self.real = connect(":memory:")
+                self.isolation_level = None
+
+            def execute(self, sql: str, *args: object) -> sqlite3.Cursor:
+                if sql.startswith("INSERT"):
+                    raise KeyboardInterrupt
+                return self.real.execute(sql, *args)
+
+        db = Interrupting()
+        migration = Migration(1, "0001_a.sql", "CREATE TABLE a (x);\nINSERT INTO a VALUES (1);")
+        with pytest.raises(KeyboardInterrupt):
+            migrate(db, [migration])  # type: ignore[arg-type]
+        assert not db.real.in_transaction
+        assert db.real.execute("PRAGMA user_version").fetchone()[0] == 0
+        assert db.real.execute("SELECT name FROM sqlite_master").fetchall() == []
 
 
 def test_price_history_honours_the_contract() -> None:

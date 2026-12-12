@@ -55,10 +55,16 @@ class MalformedPostError(ValueError):
     """A post's raw Offer could not be normalized: bad data from the Source, not a bug."""
 
 
+DEFAULT_DEDUP_WINDOW = timedelta(hours=6)
+_PRUNE_EVERY = 500
+
+
 class OfferDeduplicator(Protocol):
-    """The domain ``Deduplicator`` or its SQLite twin: ``admit`` says whether an Offer is new."""
+    """The domain ``Deduplicator`` or its SQLite twin."""
 
     def admit(self, offer: Offer) -> bool: ...
+
+    def prune(self, now: datetime) -> int: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,7 +92,7 @@ class Engine:
     market: Market = MARKET_BR
     affiliator: Affiliator | None = None
     formatter: Formatter = field(default_factory=Formatter)
-    dedup_window: timedelta = timedelta(hours=6)
+    dedup_window: timedelta = DEFAULT_DEDUP_WINDOW
     retry: RetryPolicy = field(default_factory=RetryPolicy)
     price_history: PriceHistoryRepository | None = None
     dedup: OfferDeduplicator | None = None
@@ -107,6 +113,7 @@ class Engine:
         self._comments: dict[tuple[str, str], list[SourceComment]] = {}
         # By (Publisher, publication id): two Publishers may hand out the same ids.
         self._rendered: dict[tuple[str, str], _Rendered] = {}
+        self._posts_seen = 0
         for destination in self._router.destinations:
             if destination.publisher not in self.publishers:
                 raise ValueError(
@@ -147,49 +154,53 @@ class Engine:
         )
 
     async def _on_post(self, event: SourcePost) -> None:
-        key = (event.source, event.post_id)
         try:
             offer = self._normalizer.normalize(event.offer)
         except OfferError as error:
             raise MalformedPostError(str(error)) from error
-        if not self.offers.save(event.source, event.post_id, event.posted_at, offer):
-            if key in self._comments:  # admitted before: finish what a failed publish left out
-                stored = self.offers.get(event.source, event.post_id)
-                before = len(stored.publications) if stored else 0
-                decision = self._decide(offer, self._sellers[key])
-                verdict = self._policy.evaluate(
-                    offer, decision.classification, self._comments[key], posted_at=event.posted_at
-                )
-                await self._publish(
-                    event.source, event.post_id, offer, decision, verdict.is_great_deal
-                )
-                after = self.offers.get(event.source, event.post_id)
-                if after is not None and len(after.publications) > before:
-                    self.notes.append(
-                        f"{event.source}/{event.post_id}: replayed post, missing publications done"
-                    )
-                    return
-            self.notes.append(f"{event.source}/{event.post_id}: replayed post, skipped")
+        self._posts_seen += 1
+        if self._posts_seen % _PRUNE_EVERY == 0:
+            self._dedup.prune(self.clock())  # expired admissions never pile up
+        replay = not self.offers.save(event.source, event.post_id, event.posted_at, offer)
+        stored = self.offers.get(event.source, event.post_id)
+        if replay and stored is not None and stored.admitted:
+            # A replay of an admitted post (this run, or before a restart with SQLite): finish
+            # what a failure left out, never more.
+            await self._admitted(event, offer, finishing=len(stored.publications))
             return
         if not self._dedup.admit(offer):
-            self.notes.append(f"{event.source}/{event.post_id}: duplicate offer, skipped")
+            reason = "replayed post" if replay else "duplicate offer"
+            self.notes.append(f"{event.source}/{event.post_id}: {reason}, skipped")
             return
+        self.offers.mark_admitted(event.source, event.post_id)
+        await self._admitted(event, offer, finishing=None)
+
+    async def _admitted(self, event: SourcePost, offer: Offer, *, finishing: int | None) -> None:
+        """Record, decide, and publish an admitted post; ``finishing`` = publications it had."""
+        key = (event.source, event.post_id)
         self._sellers[key] = event.seller
-        self._comments[key] = []
+        self._comments.setdefault(key, [])
         decision = self._decide(offer, event.seller)
-        self._record_price(offer, decision.classification)
-        suppressed = [
-            o.item.name
-            for o in find_resale_opportunities(offer, self._curated, decision.seller)
-            if not o.automatic_alert
-        ]
-        for name in suppressed:
-            self.notes.append(
-                f"{event.source}/{event.post_id}: resale opportunity for {name} not alerted "
-                "(caution seller)"
-            )
-        verdict = self._policy.evaluate(offer, decision.classification, posted_at=event.posted_at)
+        self._record_price(offer, decision.classification)  # idempotent on a replay
+        if finishing is None:
+            for name in (
+                o.item.name
+                for o in find_resale_opportunities(offer, self._curated, decision.seller)
+                if not o.automatic_alert
+            ):
+                self.notes.append(
+                    f"{event.source}/{event.post_id}: resale opportunity for {name} not alerted "
+                    "(caution seller)"
+                )
+        verdict = self._policy.evaluate(
+            offer, decision.classification, self._comments[key], posted_at=event.posted_at
+        )
         await self._publish(event.source, event.post_id, offer, decision, verdict.is_great_deal)
+        if finishing is not None:
+            stored = self.offers.get(event.source, event.post_id)
+            done = stored is not None and len(stored.publications) > finishing
+            outcome = "missing publications done" if done else "skipped"
+            self.notes.append(f"{event.source}/{event.post_id}: replayed post, {outcome}")
 
     def _record_price(self, offer: Offer, classification: OfferClassification) -> None:
         """Register the Discovered Product and its price (a price bug never enters a baseline)."""
