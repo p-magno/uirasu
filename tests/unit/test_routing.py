@@ -185,6 +185,7 @@ class TestValidation:
             ({"destinations": "resale"}, "not one string"),
             ({"destinations": ("resale", "resale")}, "twice"),
             ({"destinations": ("Bad",)}, "destinations"),
+            ({"great_deals_only": 1}, "great_deals_only"),
         ],
     )
     def test_invalid_rule(self, kwargs: dict[str, object], message: str) -> None:
@@ -224,10 +225,68 @@ class TestValidation:
 @pytest.mark.unit
 def test_router_from_the_example_configuration_has_no_hardcoded_destinations() -> None:
     router = load_config(EXAMPLES).router()
-    assert {d.id for d in router.destinations} == {"personal-resale", "public-hardware"}
+    assert {d.id for d in router.destinations} == {
+        "personal-resale",
+        "public-general",
+        "public-hardware",
+    }
     hw = router.route(market=MARKET_BR, niche="hardware", kind=PROMO, source="example")
     assert [d.id for d in hw] == ["public-hardware"]
+    great = router.route(
+        market=MARKET_BR, niche="hardware", kind=PROMO, source="example", great_deal=True
+    )
+    assert [d.id for d in great] == ["public-hardware", "public-general"]
+    whey = router.route(
+        market=MARKET_BR, niche="supplements", kind=PROMO, source="example", great_deal=True
+    )
+    assert [d.id for d in whey] == ["public-general"]
     blocked = router.route(market=MARKET_BR, niche="hardware", kind=PROMO, source="curated-channel")
     assert blocked == ()
     resale = router.route(market=MARKET_BR, niche="games", kind=RESALE, source="curated-channel")
     assert [d.id for d in resale] == ["personal-resale"]
+
+
+GENERAL = Destination("general", DestinationKind.THIRD_PARTY, "terminal", "general-channel")
+GATED = Router(
+    destinations=(PUBLIC_HW, GENERAL),
+    rules=(
+        RoutingRule(MARKET_BR, "hardware", PROMO, ("public-hw",)),
+        RoutingRule(MARKET_BR, ANY_NICHE, PROMO, ("general",), great_deals_only=True),
+    ),
+    third_party_sources=frozenset({"official-api"}),
+)
+
+
+def gated(niche: str, *, great_deal: bool, source: str = "official-api") -> list[str]:
+    routed = GATED.route(
+        market=MARKET_BR, niche=niche, kind=PROMO, source=source, great_deal=great_deal
+    )
+    return [d.id for d in routed]
+
+
+@pytest.mark.unit
+class TestGreatDealsOnly:
+    """ADR 0030: niche channels get every offer; the general channel only Great Deals."""
+
+    def test_an_ordinary_offer_stays_in_its_niche_channel(self) -> None:
+        assert gated("hardware", great_deal=False) == ["public-hw"]
+
+    def test_a_great_deal_also_reaches_the_general_channel(self) -> None:
+        assert gated("hardware", great_deal=True) == ["public-hw", "general"]
+
+    def test_a_great_deal_of_a_niche_without_its_own_channel_reaches_only_the_general_one(
+        self,
+    ) -> None:
+        assert gated("supplements", great_deal=True) == ["general"]
+        assert gated("supplements", great_deal=False) == []
+
+    def test_a_later_confirmation_adds_only_the_general_channel(self) -> None:
+        first = set(gated("hardware", great_deal=False))
+        assert set(gated("hardware", great_deal=True)) - first == {"general"}
+
+    def test_republication_policy_still_applies_to_great_deals(self) -> None:
+        assert gated("hardware", great_deal=True, source="not-opted-in") == []
+
+    def test_great_deal_must_be_a_bool(self) -> None:
+        with pytest.raises(TypeError, match="great_deal"):
+            GATED.route(market=MARKET_BR, niche="hardware", kind=PROMO, source="x", great_deal=1)  # type: ignore[arg-type]

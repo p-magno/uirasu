@@ -311,6 +311,7 @@ class RoutingRuleConfig(_Model):
     niche: NicheReference
     classification: Literal["promotion", "possible_price_bug", "resale_opportunity"]
     destinations: tuple[Identifier, ...] = Field(min_length=1)
+    great_deals_only: StrictBool = False
 
 
 class _RoutingFile(_Model):
@@ -400,6 +401,7 @@ class UirasuConfig(_Model):
                     niche=r.niche,
                     kind=AlertKind(r.classification),
                     destinations=r.destinations,
+                    great_deals_only=r.great_deals_only,
                 )
                 for r in self.routing_rules
             ),

@@ -1,13 +1,21 @@
 # Destinations and Routing Rules (ADR 0006, ADR 0010, ADR 0025). Synthetic example.
 # `kind` is "personal" (always the clean Canonical URL, never affiliated) or "third_party".
 # `publisher` names the Publisher plugin and `target` is the address it understands.
-# A rule sends offers of a market, niche ("*" = any) and classification to destinations.
+# A rule sends offers of a market, niche ("*" = any) and classification to destinations. Every
+# matching rule applies. `great_deals_only = true` makes a rule apply only to Great Deals (ADR 0030):
+# a general channel gets the very good deals of every niche, while each niche channel gets them all.
 
 [[destinations]]
 id = "personal-resale"
 kind = "personal"
 publisher = "terminal"
 target = "resale-radar"
+
+[[destinations]]
+id = "public-general"
+kind = "third_party"
+publisher = "terminal"
+target = "example-general-channel"
 
 [[destinations]]
 id = "public-hardware"
@@ -32,3 +40,10 @@ market = "BR"
 niche = "*"
 classification = "possible_price_bug"
 destinations = ["personal-resale"]
+
+[[rules]]
+market = "BR"
+niche = "*"
+classification = "promotion"
+destinations = ["public-general"]
+great_deals_only = true

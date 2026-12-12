@@ -2,7 +2,10 @@
 
 A **Destination** is either ``personal`` (the owner's resale radar) or ``third_party`` (public
 channels and community groups). A **Routing Rule** sends an alert of a ``(Market, Niche, kind)`` to
-one or more Destinations; ``*`` matches any Niche. No Destination is hardcoded: they all come from
+one or more Destinations; ``*`` matches any Niche. Every matching rule applies, so a niche channel
+receives every Offer of its niche. A rule can be **great deals only** (ADR 0030): it applies only
+when the caller says the Offer is a **Great Deal**, which is how a general channel (a ``*`` rule)
+receives only the very good deals of every niche. No Destination is hardcoded: they all come from
 ``routing.toml``.
 
 Two guards are enforced here, in the domain, so no adapter can skip them:
@@ -96,10 +99,13 @@ class RoutingRule:
     niche: str
     kind: AlertKind
     destinations: tuple[str, ...]
+    great_deals_only: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.market, Market):
             raise ValueError("market must be a Market.")
+        if not isinstance(self.great_deals_only, bool):
+            raise ValueError("great_deals_only must be a bool.")
         if self.niche != ANY_NICHE:
             _identifier(self.niche, "niche")
         if not isinstance(self.kind, AlertKind):
@@ -115,11 +121,14 @@ class RoutingRule:
             raise ValueError("a rule lists a destination twice.")
         object.__setattr__(self, "destinations", ids)
 
-    def matches(self, market: Market, niche: str, kind: AlertKind) -> bool:
+    def matches(
+        self, market: Market, niche: str, kind: AlertKind, *, great_deal: bool = False
+    ) -> bool:
         return (
             self.market == market
             and self.kind is kind
             and (self.niche == ANY_NICHE or self.niche == niche)
+            and (great_deal or not self.great_deals_only)
         )
 
 
@@ -156,13 +165,18 @@ class Router:
         object.__setattr__(self, "third_party_sources", sources)
 
     def route(
-        self, *, market: Market, niche: str, kind: AlertKind, source: str
+        self, *, market: Market, niche: str, kind: AlertKind, source: str, great_deal: bool = False
     ) -> tuple[Destination, ...]:
         """Destinations for an alert, in rule order, without repeats.
 
         ``third_party`` Destinations are dropped when ``source`` did not opt in to republication.
-        Every matching rule contributes (a specific niche rule adds to a ``*`` rule).
+        Every matching rule contributes (a specific niche rule adds to a ``*`` rule); a great-deals
+        rule contributes only when ``great_deal`` is true (ADR 0030). When a Great Deal is confirmed
+        later (the community signal), routing again with ``great_deal=True`` gives the Destinations
+        it adds.
         """
+        if not isinstance(great_deal, bool):
+            raise TypeError(f"great_deal must be a bool, got {type(great_deal).__name__}.")
         if not isinstance(market, Market):
             raise TypeError(f"market must be a Market, got {type(market).__name__}.")
         _identifier(niche, "niche")
@@ -176,7 +190,7 @@ class Router:
         republish = source in self.third_party_sources
         chosen: list[Destination] = []
         for rule in self.rules:
-            if not rule.matches(market, niche, kind):
+            if not rule.matches(market, niche, kind, great_deal=great_deal):
                 continue
             for destination_id in rule.destinations:
                 destination = by_id[destination_id]

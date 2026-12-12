@@ -246,6 +246,15 @@ class TestFailFast:
         )
         assert "rules[1].destinations: a destination is listed twice" in _error(config_dir)
 
+    def test_great_deals_only_must_be_a_real_boolean(self, config_dir: Path) -> None:
+        text = (config_dir / "routing.toml").read_text(encoding="utf-8")
+        _write(
+            config_dir,
+            "routing.toml",
+            text.replace("great_deals_only = true", 'great_deals_only = "yes"'),
+        )
+        assert "routing.toml: rules[3].great_deals_only" in _error(config_dir)
+
     def test_invalid_niche_reference_points_at_the_key(self, config_dir: Path) -> None:
         text = (config_dir / "routing.toml").read_text(encoding="utf-8")
         _write(
