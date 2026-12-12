@@ -117,6 +117,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   baseline), and seller reliability (`caution` alerts, missing data as
   `caution`), each planted in an isolated copy of the source tree and caught by
   the guarding tests, with a defect-free control run (#28).
+- **GTIN layer in the Product Key (`src/uirasu/domain/gtin.py`):** a valid GS1
+  barcode (EAN-13, UPC-A, EAN-8, GTIN-14) now outranks the retailer native ID and
+  unifies the same product across stores in its 14-digit form; wrong check digits,
+  store-internal and coupon ranges (also as the base of a GTIN-14), magazine ISSNs,
+  variable-measure items, and the all-zero number are ignored, so the Offer falls
+  back to the native ID or the title (#39, ADR 0007).
 - **TOML configuration (`src/uirasu/config/`, `config/examples/`):** one file per
   subject (`niches`, `sellers`, `curated`, `routing`, `sources`, `classification`) read with `tomllib`
   and validated with Pydantic v2 at the edge; unknown keys, float amounts, unknown

@@ -3,12 +3,15 @@
 A **Product Key** is the identity used to recognize that two **Offers** refer to the same
 **Product**. It is resolved in priority order:
 
-1. the retailer native identifier carried by the **Canonical URL** (for example an Amazon ASIN);
-2. a deterministic normalized title signature, when no native identifier exists.
+1. a valid, globally unique GS1 barcode (GTIN: EAN-13, UPC-A, EAN-8, GTIN-14) from an official
+   retail API, which unifies the same product across stores (see ``uirasu.domain.gtin``);
+2. the retailer native identifier carried by the **Canonical URL** (for example an Amazon ASIN);
+3. a deterministic normalized title signature, when neither exists.
 
-Every kind has a ``precedence`` so a higher-precedence layer (EAN/GTIN in ``v0.3.0``, curated
-aliases on **Curated Items**) can be added without changing callers: ``resolve_product_key``
-always returns the candidate with the highest precedence.
+An invalid barcode is ignored, so the Offer falls back to the native identifier or the title.
+Every kind has a ``precedence``, so other layers (curated aliases on **Curated Items**) can be
+added without changing callers: ``resolve_product_key`` always returns the candidate with the
+highest precedence.
 
 Pure and zero-I/O; standard library only (ADR 0013).
 """
@@ -21,6 +24,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import StrEnum
 
+from uirasu.domain.gtin import normalize_gtin
 from uirasu.domain.url import CanonicalUrl
 
 __all__ = [
@@ -43,16 +47,18 @@ class ProductKeyError(ValueError):
 class ProductKeyKind(StrEnum):
     """Where a Product Key came from; higher ``precedence`` wins during resolution."""
 
+    GTIN = "gtin"
     NATIVE = "native"
     TITLE = "title"
 
     @property
     def precedence(self) -> int:
-        """Resolution rank (a future EAN/GTIN kind ranks above ``NATIVE``)."""
+        """Resolution rank: a cross-store GTIN, then a store's native ID, then the title."""
         return _PRECEDENCE[self]
 
 
 _PRECEDENCE: dict[ProductKeyKind, int] = {
+    ProductKeyKind.GTIN: 30,
     ProductKeyKind.NATIVE: 20,
     ProductKeyKind.TITLE: 10,
 }
@@ -285,6 +291,10 @@ class ProductKey:
             raise ProductKeyError(f"kind must be a ProductKeyKind, got {self.kind!r}.")
         if not isinstance(self.value, str) or not self.value.strip():
             raise ProductKeyError("value must be a non-empty string.")
+        if self.kind is ProductKeyKind.GTIN and normalize_gtin(self.value) != self.value:
+            raise ProductKeyError(
+                f"GTIN value must be a valid 14-digit GTIN; use normalize_gtin(): {self.value!r}"
+            )
         if self.kind is ProductKeyKind.NATIVE and not _NATIVE_VALUE_RE.fullmatch(self.value):
             raise ProductKeyError(
                 f"Native value must be 'retailer:native_id' without whitespace: {self.value!r}"
@@ -302,11 +312,13 @@ def resolve_product_key(
     *,
     url: CanonicalUrl | None = None,
     title: str | None = None,
+    gtin: str | None = None,
     extra_keys: Iterable[ProductKey] = (),
 ) -> ProductKey:
     """Resolve the highest-precedence Product Key available for an Offer.
 
-    ``extra_keys`` is the seam for higher layers (EAN/GTIN in ``v0.3.0``) and curated aliases.
+    ``gtin`` is a barcode as an official API returns it; an invalid or store-internal one is
+    ignored. ``extra_keys`` is the seam for other layers, such as curated aliases.
     The title is only read when no other key exists, so a noisy post title never blocks an
     Offer that already has a native identifier. Among keys of the same precedence, the smallest
     value wins, so the result never depends on the order (or hashing) of ``extra_keys``.
@@ -320,11 +332,19 @@ def resolve_product_key(
     for key in candidates:
         if not isinstance(key, ProductKey):
             raise ProductKeyError(f"extra_keys must contain ProductKey values, got {key!r}.")
+    if gtin is not None:
+        if not isinstance(gtin, str):
+            raise ProductKeyError(f"gtin must be a str or None, got {type(gtin).__name__}.")
+        normalized = normalize_gtin(gtin)
+        if normalized is not None:
+            candidates.append(ProductKey(ProductKeyKind.GTIN, normalized))
     if url is not None and url.native_key is not None:
         candidates.append(ProductKey(ProductKeyKind.NATIVE, url.native_key))
     if not candidates and title is not None:
         candidates.append(ProductKey(ProductKeyKind.TITLE, title_signature(title)))
     if not candidates:
-        raise ProductKeyError("No retailer native ID or title available to resolve a Product Key.")
+        raise ProductKeyError(
+            "No valid GTIN, retailer native ID, or title available to resolve a Product Key."
+        )
     best = max(k.kind.precedence for k in candidates)
     return min((k for k in candidates if k.kind.precedence == best), key=lambda k: k.value)
