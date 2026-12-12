@@ -24,6 +24,8 @@ classifiers = [
 # ADR 0013: pydantic v2 is a runtime dependency for edge adapters (such as the
 # TOML configuration loader), while src/uirasu/domain remains stdlib-only.
 dependencies = [
+    "aiohttp>=3.11",
+    "protego>=0.4",
     "pydantic>=2.0,<3.0",
 ]
 
