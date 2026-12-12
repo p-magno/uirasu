@@ -13,8 +13,10 @@ Two guards are enforced here, in the domain, so no adapter can skip them:
 - **Republication policy:** offers from a Source that did not opt in (``sources.toml``) are never
   routed to ``third_party`` Destinations.
 - **Self-referral guard:** a ``personal`` Destination always receives the Canonical URL; passing an
-  Affiliator for it raises ``SelfReferralError`` instead of producing an Affiliate Link, which would
-  be a self-referral and can get an affiliate account banned.
+  Affiliate Link for it raises ``SelfReferralError``, since that would be a self-referral and can
+  get an affiliate account banned. The Affiliator is asynchronous (ADR 0035), so callers get the
+  link through ``uirasu.ports.affiliator.publishable_link``, which never calls an Affiliator for a
+  personal Destination.
 
 Pure and zero-I/O; standard library only (ADR 0013).
 """
@@ -22,7 +24,6 @@ Pure and zero-I/O; standard library only (ADR 0013).
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -31,6 +32,7 @@ from uirasu.domain.url import CanonicalUrl
 
 __all__ = [
     "ANY_NICHE",
+    "AffiliateLink",
     "AlertKind",
     "Destination",
     "DestinationKind",
@@ -57,6 +59,19 @@ class AlertKind(StrEnum):
     PROMOTION = "promotion"
     POSSIBLE_PRICE_BUG = "possible_price_bug"
     RESALE_OPPORTUNITY = "resale_opportunity"
+
+
+@dataclass(frozen=True, slots=True)
+class AffiliateLink:
+    """A monetized link an Affiliator built from a Canonical URL, for third-party Destinations."""
+
+    url: str
+    program: str
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.url, str) or not re.fullmatch(r"https://[^\s/]+\S*", self.url):
+            raise ValueError(f"url must be an https link without spaces, got {self.url!r}.")
+        _identifier(self.program, "program")
 
 
 class SelfReferralError(Exception):
@@ -206,22 +221,24 @@ class Router:
 def link_for(
     destination: Destination,
     url: CanonicalUrl,
-    affiliate: Callable[[CanonicalUrl], str] | None = None,
+    affiliate_link: AffiliateLink | None = None,
 ) -> str:
     """The link to publish for ``destination``.
 
-    A ``personal`` Destination always gets the Canonical URL; passing an Affiliator for it raises
-    ``SelfReferralError`` (ADR 0006). A ``third_party`` Destination gets the Affiliate Link when an
-    Affiliator is given, otherwise the Canonical URL.
+    A ``personal`` Destination always gets the Canonical URL; an Affiliate Link for it raises
+    ``SelfReferralError`` (ADR 0006). A ``third_party`` Destination gets the Affiliate Link when
+    one is given, otherwise the Canonical URL.
     """
     if not isinstance(destination, Destination):
         raise TypeError(f"expected Destination, got {type(destination).__name__}.")
     if not isinstance(url, CanonicalUrl):
         raise TypeError(f"expected CanonicalUrl, got {type(url).__name__}.")
+    if affiliate_link is not None and not isinstance(affiliate_link, AffiliateLink):
+        raise TypeError(f"expected AffiliateLink or None, got {type(affiliate_link).__name__}.")
     if destination.is_personal:
-        if affiliate is not None:
+        if affiliate_link is not None:
             raise SelfReferralError(
                 f"destination {destination.id!r} is personal: it never gets an Affiliate Link."
             )
         return url.value
-    return url.value if affiliate is None else affiliate(url)
+    return url.value if affiliate_link is None else affiliate_link.url

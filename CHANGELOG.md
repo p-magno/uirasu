@@ -31,7 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`.github/workflows/mutation.yml`) with floors of 70% on `src/uirasu/domain`
   and 50% elsewhere (`scripts/mutation_gate.py`); every undetected mutant is
   listed with its diff in the job summary and a 90-day report artifact (#13).
-- **Architecture Decision Records (`docs/adr/0001` – `docs/adr/0032`):**
+- **Architecture Decision Records (`docs/adr/0001` – `docs/adr/0036`):**
   - Core boundaries & domain decisions (`0001–0010`): public/private boundary
     and `entry_points`, All Rights Reserved license, permitted sources and
     egress gateway, resale-first hybrid radar, `Promotion` vs. `Possible Price
@@ -39,7 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     guard, cascading `Product Key`, configurable `Niches` and Two-Phase
     Publication, English Ubiquitous Language and Uirasu brand, and the
     `v0.1.0–v0.4.0` incremental roadmap.
-  - Technical & milestone decisions (`0011–0032`): `hatchling` + `uv`
+  - Technical & milestone decisions (`0011–0036`): `hatchling` + `uv`
     packaging, monthly GitHub DORA metrics script, dataclass core + Pydantic at
     the edges, numbered SQLite migrations via `PRAGMA user_version`, `aiohttp` +
     `protego` egress gateway, benchmark-selected optional local embeddings,
@@ -53,7 +53,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     port, Net Margin percentage on the purchase price, a synchronous price
     history port, a great-deals-only general channel (target prices, price
     bugs, and the community purchase signal), named message parts from the
-    Formatter, and a per-locale alert text catalog.
+    Formatter, a per-locale alert text catalog, Sources as a continuous event
+    stream, a synchronous Offer Repository, an asynchronous Affiliator, and
+    Phase 2 edits that send the whole message.
 - **Quality pipeline:** GitHub Actions CI (Ruff, `pytest`, coverage, `pip-audit`),
   weekly Dependabot, and SonarQube Cloud with a mandatory quality gate (#9, #10).
 - **Pure domain core (`src/uirasu/domain/`, standard library only):**
@@ -121,7 +123,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   dates), retries only for 429/503 with `Retry-After` and never for 403 or CAPTCHA
   walls, and an in-memory, size-bounded ETag cache that answers `304 Not Modified`
   with the stored body (#36, ADR 0003).
-- **Domain sabotage suite (`tests/sabotage/test_domain_sabotage.py`):** twenty-six
+- **Domain sabotage suite (`tests/sabotage/test_domain_sabotage.py`):** twenty-eight
   hand-written "from -> to" defects on Net Margin (float, missing costs, wrong
   percentage base, ignored minimums), Money across currencies, Possible Price
   Bugs (both triggers, the threshold boundary, the warning, the price
@@ -160,6 +162,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ignored within a clause). Targets and, optionally, the purchase words and
   thresholds come from the new `[great_deals]` section of `routing.toml`; seven
   more sabotage defects guard the thresholds and the window (#106, ADR 0030).
+- **Core ports (`src/uirasu/ports/`):** `Source` as a continuous stream of
+  events (new posts and new comments, ADR 0033), `Publisher` with Phase 1
+  `publish` and Phase 2 `edit` of the whole `AlertMessage` of named parts (ADR
+  0031, ADR 0036), the asynchronous `Affiliator` with `publishable_link`, which
+  never calls it for a personal Destination (ADR 0035), and the synchronous
+  `OfferRepository` of posts and their publications with an in-memory adapter
+  (ADR 0034). `link_for` now takes a ready `AffiliateLink`. Reusable contract
+  checks run against in-memory doubles (#25).
 - **TOML configuration (`src/uirasu/config/`, `config/examples/`):** one file per
   subject (`niches`, `sellers`, `curated`, `routing`, `sources`, `classification`) read with `tomllib`
   and validated with Pydantic v2 at the edge; unknown keys, float amounts, unknown
