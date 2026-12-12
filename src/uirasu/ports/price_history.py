@@ -1,0 +1,101 @@
+"""PriceHistoryRepository port (ADR 0004, ADR 0005, ADR 0014).
+
+Every Offer observed from any Source is recorded under its Product Key: the Product becomes a
+**Discovered Product** (first and last seen, last title, market) and each price becomes a
+``PriceObservation`` that keeps its ``Money`` currency and its ``exclude_from_baseline`` flag.
+
+``clean_prices`` is the only query the anomaly detector uses, and it never returns an observation
+flagged ``exclude_from_baseline`` (a Possible Price Bug, ADR 0005), so one outlier cannot poison a
+baseline. It also returns only one currency, because a median across currencies is meaningless.
+
+The port is synchronous: its adapter is SQLite through the standard ``sqlite3`` module (ADR 0014).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Protocol, runtime_checkable
+
+from uirasu.domain.money import Market, Money
+from uirasu.domain.product_key import ProductKey
+
+__all__ = ["DiscoveredProduct", "PriceHistoryRepository", "PriceObservation"]
+
+
+def _aware_utc(moment: object, what: str) -> datetime:
+    if not isinstance(moment, datetime) or moment.tzinfo is None or moment.utcoffset() is None:
+        raise ValueError(f"{what} must be a timezone-aware datetime.")
+    return moment.astimezone(UTC)
+
+
+@dataclass(frozen=True, slots=True)
+class PriceObservation:
+    """One observed price of a Product, from one Source, at one time."""
+
+    product_key: ProductKey
+    price: Money
+    observed_at: datetime
+    source: str
+    exclude_from_baseline: bool = False
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.product_key, ProductKey):
+            raise ValueError("product_key must be a ProductKey.")
+        if not isinstance(self.price, Money) or not self.price.is_positive:
+            raise ValueError("price must be positive Money.")
+        object.__setattr__(self, "observed_at", _aware_utc(self.observed_at, "observed_at"))
+        if not isinstance(self.source, str) or not self.source.strip():
+            raise ValueError("source must be a non-empty identifier.")
+        if not isinstance(self.exclude_from_baseline, bool):
+            raise ValueError("exclude_from_baseline must be a bool.")
+
+
+@dataclass(frozen=True, slots=True)
+class DiscoveredProduct:
+    """A Product seen through a Source, tracked so its price history can feed anomaly detection."""
+
+    product_key: ProductKey
+    title: str
+    market: Market
+    first_seen: datetime
+    last_seen: datetime
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.product_key, ProductKey):
+            raise ValueError("product_key must be a ProductKey.")
+        if not isinstance(self.title, str) or not self.title.strip():
+            raise ValueError("title must be a non-empty string.")
+        if not isinstance(self.market, Market):
+            raise ValueError("market must be a Market.")
+        first = _aware_utc(self.first_seen, "first_seen")
+        last = _aware_utc(self.last_seen, "last_seen")
+        if last < first:
+            raise ValueError("last_seen must not be before first_seen.")
+        object.__setattr__(self, "first_seen", first)
+        object.__setattr__(self, "last_seen", last)
+
+
+@runtime_checkable
+class PriceHistoryRepository(Protocol):
+    """Discovered Products and their price observations."""
+
+    def upsert_product(
+        self, product_key: ProductKey, title: str, market: Market, seen_at: datetime
+    ) -> DiscoveredProduct:
+        """Create the Discovered Product or update its last title and the seen window."""
+        ...
+
+    def get_product(self, product_key: ProductKey) -> DiscoveredProduct | None:
+        """The Discovered Product, or ``None`` if it was never seen."""
+        ...
+
+    def record(self, observation: PriceObservation) -> None:
+        """Store one price observation (the product must have been upserted first)."""
+        ...
+
+    def clean_prices(
+        self, product_key: ProductKey, currency: str, *, since: datetime | None = None
+    ) -> tuple[Money, ...]:
+        """Prices in ``currency`` not flagged ``exclude_from_baseline``, oldest first."""
+        ...

@@ -136,6 +136,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   User-Agent cannot be replaced. `EgressUrlResolver` turns shortened links into
   `CanonicalUrl`s. Offline integration tests run the HttpClient and UrlResolver
   contracts against `aiohttp`'s local test server (#37).
+- **Price history port (`src/uirasu/ports/price_history.py`, `v0.2.0`):** the
+  `PriceHistoryRepository` protocol (Discovered Product upsert, price observations
+  that keep their currency and baseline-exclusion flag, and clean baseline queries
+  that never return Possible Price Bugs or other currencies), an in-memory
+  reference implementation, and reusable contract checks for the SQLite adapter
+  (#30, ADR 0004, ADR 0005, ADR 0014).
 - **TOML configuration (`src/uirasu/config/`, `config/examples/`):** one file per
   subject (`niches`, `sellers`, `curated`, `routing`, `sources`, `classification`) read with `tomllib`
   and validated with Pydantic v2 at the edge; unknown keys, float amounts, unknown
