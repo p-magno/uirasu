@@ -5,7 +5,7 @@
 # Affiliator) once, with no credentials; real deployments pass their own config and plugins.
 
 # --- build: install the locked runtime dependencies and the package into a virtual environment ---
-FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS build
+FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS build
 COPY --from=ghcr.io/astral-sh/uv:0.13.1 /uv /usr/local/bin/uv
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
@@ -18,7 +18,7 @@ COPY src ./src
 RUN uv sync --locked --no-dev --no-editable --no-build
 
 # --- runtime: only the virtual environment and the sample configuration, as an unprivileged user ---
-FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS runtime
+FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS runtime
 RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin uirasu
 WORKDIR /app
 COPY --from=build /app/.venv /app/.venv
