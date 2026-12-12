@@ -32,6 +32,8 @@ TEXT_KEYS = frozenset(
         "physical_receipt",
         "resale_item",
         "resale_margin",
+        "anomaly_drop",
+        "anomaly_median",
         "resale_manual",
         "ended",
     }

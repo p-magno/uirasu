@@ -10,7 +10,8 @@ holds no user-facing text:
   a Resale Opportunity gets the physical-receipt reminder, plus a check-the-seller warning when its
   seller is ``caution`` (no automatic alert, ADR 0005);
 - details: the resale item and its Net Margin (amount and percentage of the purchase price, ADR
-  0028), then any Phase 2 enrichment.
+  0028), or, for a Price Anomaly of an uncurated product, its drop below the recent median and the
+  median itself; then any Phase 2 enrichment.
 
 A **Phase 2** edit calls ``alert`` again with the enrichment (``details``) or ``ended=True`` and
 sends the whole new message (ADR 0036). The same inputs always give the same message.
@@ -21,6 +22,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from decimal import ROUND_HALF_UP, Decimal
 
+from uirasu.domain.anomaly import PriceAnomaly
 from uirasu.domain.money import format_price
 from uirasu.domain.niche import UNCATEGORIZED
 from uirasu.domain.offer import Offer
@@ -56,6 +58,7 @@ class Formatter:
         seller: SellerReliability | None = None,
         niche: str | None = None,
         resale: ResaleOpportunity | None = None,
+        anomaly: PriceAnomaly | None = None,
         details: Sequence[str] = (),
         ended: bool = False,
     ) -> AlertMessage:
@@ -64,9 +67,15 @@ class Formatter:
             raise TypeError(f"expected Offer, got {type(offer).__name__}.")
         if not isinstance(kind, AlertKind):
             raise TypeError(f"kind must be an AlertKind, got {type(kind).__name__}.")
-        if (kind is AlertKind.RESALE_OPPORTUNITY) != (resale is not None):
-            raise ValueError("a Resale Opportunity alert needs its ResaleOpportunity, and only it.")
-        if resale is not None and resale.offer != offer:
+        if resale is not None and anomaly is not None:
+            raise ValueError("an alert is a curated opportunity or a Price Anomaly, not both.")
+        found = resale if resale is not None else anomaly
+        if (kind is AlertKind.RESALE_OPPORTUNITY) != (found is not None):
+            raise ValueError(
+                "a Resale Opportunity alert needs its ResaleOpportunity or PriceAnomaly, "
+                "and only it."
+            )
+        if found is not None and found.offer != offer:
             raise ValueError("resale must be the opportunity of this Offer.")
         if seller is not None and not isinstance(seller, SellerReliability):
             raise TypeError(f"seller must be SellerReliability, got {type(seller).__name__}.")
@@ -85,6 +94,21 @@ class Formatter:
             if not resale.automatic_alert:
                 warnings.append(phrase(catalog, "resale_manual"))
             lines += self._resale_lines(catalog, resale)
+        if anomaly is not None:
+            warnings.append(phrase(catalog, "physical_receipt"))
+            if not anomaly.automatic_alert:
+                warnings.append(phrase(catalog, "resale_manual"))
+            lines += [
+                phrase(
+                    catalog, "anomaly_drop", percent=percent_text(catalog, anomaly.drop_percent)
+                ),
+                phrase(
+                    catalog,
+                    "anomaly_median",
+                    median=format_price(anomaly.median, offer.market),
+                    samples=str(anomaly.samples),
+                ),
+            ]
         if ended:
             lines.insert(0, phrase(catalog, "ended"))
         lines += list(details)

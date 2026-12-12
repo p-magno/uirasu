@@ -291,8 +291,17 @@ CATALOG = [
     Defect(
         "a resale alert forgets the physical-receipt reminder",
         "src/uirasu/formatting/formatter.py",
+        "        if resale is not None:\n"
         '            warnings.append(phrase(catalog, "physical_receipt"))\n',
-        "",
+        "        if resale is not None:\n",
+        ("tests/unit/test_formatter.py",),
+    ),
+    Defect(
+        "a price anomaly alert forgets the physical-receipt reminder",
+        "src/uirasu/formatting/formatter.py",
+        "        if anomaly is not None:\n"
+        '            warnings.append(phrase(catalog, "physical_receipt"))\n',
+        "        if anomaly is not None:\n",
         ("tests/unit/test_formatter.py",),
     ),
     Defect(

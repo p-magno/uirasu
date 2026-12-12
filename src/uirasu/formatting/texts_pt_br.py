@@ -20,6 +20,8 @@ PT_BR = MappingProxyType(
         "physical_receipt": "Só revenda depois que o produto chegar fisicamente.",
         "resale_item": "Revenda: {item}",
         "resale_margin": "Margem líquida estimada: {amount} ({percent}% sobre a compra)",
+        "anomaly_drop": "{percent}% abaixo da mediana dos preços recentes",
+        "anomaly_median": "Mediana recente: {median} ({samples} preços)",
         "resale_manual": "Revenda sem alerta automático: confira o vendedor antes de comprar.",
         "ended": "Encerrada: esgotou ou o preço subiu.",
     }
