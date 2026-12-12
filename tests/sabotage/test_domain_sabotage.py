@@ -198,6 +198,27 @@ CATALOG = [
         ("tests/unit/test_great_deal.py",),
     ),
     Defect(
+        "comments before the post count",
+        "src/uirasu/domain/great_deal.py",
+        "if timedelta(0) <= elapsed <= window and self.is_purchase(comment.text):",
+        "if elapsed <= window and self.is_purchase(comment.text):",
+        ("tests/unit/test_great_deal.py",),
+    ),
+    Defect(
+        "a comment exactly at the end of the window does not count",
+        "src/uirasu/domain/great_deal.py",
+        "if timedelta(0) <= elapsed <= window and self.is_purchase(comment.text):",
+        "if timedelta(0) <= elapsed < window and self.is_purchase(comment.text):",
+        ("tests/unit/test_great_deal.py",),
+    ),
+    Defect(
+        "the window starts at observation even when the post time is known",
+        "src/uirasu/domain/great_deal.py",
+        "start = offer.observed_at if posted_at is None else posted_at",
+        "start = offer.observed_at",
+        ("tests/unit/test_great_deal.py",),
+    ),
+    Defect(
         "a negated purchase ('nao comprei') counts",
         "src/uirasu/domain/great_deal.py",
         "start == 0 or words[start - 1] not in _NEGATIONS",

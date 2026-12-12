@@ -360,6 +360,32 @@ class TestGreatDealsSection:
         assert message.startswith("routing.toml: great_deals.")
         assert where in message
 
+    def test_targets_alone_without_the_community_signal(self, config_dir: Path) -> None:
+        text = (config_dir / "routing.toml").read_text(encoding="utf-8")
+        for line in (
+            'purchase_words = ["comprei", "peguei", "garanti", "consegui", "comprado", '
+            '"pedido feito"]\n',
+            "min_purchase_comments = 2\n",
+            "window_minutes = 15\n",
+        ):
+            assert text.count(line) == 1
+            text = text.replace(line, "")
+        _write(config_dir, "routing.toml", text)
+        policy = load_config(config_dir).great_deal_policy()
+        assert ([t.id for t in policy.targets], policy.community) == (["console-example"], None)
+
+    def test_community_keys_go_together(self, config_dir: Path) -> None:
+        text = (config_dir / "routing.toml").read_text(encoding="utf-8")
+        _write(config_dir, "routing.toml", text.replace("window_minutes = 15\n", ""))
+        assert "go together" in _error(config_dir)
+
+    def test_a_purchase_word_without_letters_fails_at_load_time(self, config_dir: Path) -> None:
+        text = (config_dir / "routing.toml").read_text(encoding="utf-8")
+        _write(config_dir, "routing.toml", text.replace('"comprado"', '"!!!"'))
+        message = _error(config_dir)
+        assert message.startswith("routing.toml: great_deals")
+        assert "no letters" in message
+
     def test_duplicate_target_ids(self, config_dir: Path) -> None:
         text = (config_dir / "routing.toml").read_text(encoding="utf-8")
         target = text[text.index("[[great_deals.targets]]") :]

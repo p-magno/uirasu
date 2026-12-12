@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal
 
 import pytest
@@ -121,8 +121,10 @@ class TestCommunitySignal:
             ("pedido feito, valeu", True),
             ("peguei 3 kkk", True),
             ("não comprei, acabou", False),
-            ("nao peguei", False),
+            ("Não. Comprei sim", True),  # the negation ends with its clause
+            ("nao, comprei", True),
             ("nem comprei", False),
+            ("nao peguei", False),
             ("comprei-o", True),
             ("compreide", False),  # whole words only
             ("o pedido foi feito", False),  # a phrase must be contiguous
@@ -224,3 +226,35 @@ class TestValidation:
             POLICY.evaluate(ORDINARY, "promotion")  # type: ignore[arg-type]
         with pytest.raises(TypeError, match="SourceComment"):
             POLICY.evaluate(ORDINARY, PROMO, ["comprei"])  # type: ignore[list-item]
+
+
+@pytest.mark.unit
+class TestPostTime:
+    def test_the_window_starts_at_the_post_not_at_observation(self) -> None:
+        late = OfferNormalizer(MARKET_BR).normalize(
+            RawOffer(
+                title="Mouse Logitech G203",
+                price="99,90",
+                source="example",
+                observed_at=T0 + timedelta(minutes=5),
+            )
+        )
+        comments = [said(2, "comprei"), said(4, "peguei")]
+        assert not POLICY.evaluate(late, PROMO, comments).is_great_deal
+        assert POLICY.evaluate(late, PROMO, comments, posted_at=T0).is_great_deal
+        assert not POLICY.evaluate(
+            late, PROMO, [said(1, "comprei"), said(16, "peguei")], posted_at=T0
+        ).is_great_deal
+
+    def test_comment_times_in_another_timezone_compare_correctly(self) -> None:
+        brasilia = timezone(timedelta(hours=-3))
+        comments = [
+            SourceComment(datetime(2026, 12, 12, 9, 1, tzinfo=brasilia), "comprei"),
+            SourceComment(datetime(2026, 12, 12, 9, 14, tzinfo=brasilia), "peguei"),
+        ]
+        assert POLICY.evaluate(ORDINARY, PROMO, comments).is_great_deal
+
+    @pytest.mark.parametrize("posted_at", [datetime(2026, 12, 12), "12:00"])
+    def test_post_time_must_be_aware(self, posted_at: object) -> None:
+        with pytest.raises(ValueError, match="posted_at"):
+            POLICY.evaluate(ORDINARY, PROMO, posted_at=posted_at)  # type: ignore[arg-type]

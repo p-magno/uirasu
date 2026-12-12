@@ -7,13 +7,15 @@ order (the first two are decided as soon as the Offer arrives):
    same Market) and its price is at or below the listed target, in the same currency;
 2. **Possible Price Bug** (ADR 0005), from the Offer's classification;
 3. **Community signal:** the source post received at least ``min_purchase_comments`` purchase
-   comments within ``window_minutes`` of the Offer. Decided when the comments arrive; routing again
-   with ``great_deal=True`` gives the Destinations it adds.
+   comments within ``window_minutes`` of the post (``posted_at``; the Offer's ``observed_at`` when
+   the Source gives no post time). Decided when the comments arrive; routing again with
+   ``great_deal=True`` gives the Destinations it adds.
 
 A purchase comment contains one of the configured purchase words or phrases ("comprei", "peguei",
-"pedido feito") as whole words, accents and case ignored, and not right after a negation ("nao
-comprei" does not count). Each comment counts once. Nothing here is hardcoded: the targets, the
-words, and both thresholds come from ``routing.toml`` (ADR 0025).
+"pedido feito") as whole words, accents and case ignored, and not right after a negation in the
+same clause: "nao comprei" does not count, "Nao. Comprei sim" does. Each comment counts once.
+Nothing here is hardcoded: the targets, the words, and both thresholds come from ``routing.toml``
+(ADR 0025).
 
 Pure and zero-I/O; standard library only (ADR 0013).
 """
@@ -42,14 +44,23 @@ __all__ = [
 ]
 
 _WORD_RE = re.compile(r"[a-z0-9]+")
+_CLAUSE_BREAK_RE = re.compile(r"[.,;:!?\n]+")
 _NEGATIONS = frozenset({"nao", "nem", "nunca"})
 _ID_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 
 
-def _words(text: str) -> tuple[str, ...]:
+def _fold(text: str) -> str:
     decomposed = unicodedata.normalize("NFKD", text)
-    folded = "".join(ch for ch in decomposed if not unicodedata.combining(ch)).casefold()
-    return tuple(_WORD_RE.findall(folded))
+    return "".join(ch for ch in decomposed if not unicodedata.combining(ch)).casefold()
+
+
+def _words(text: str) -> tuple[str, ...]:
+    return tuple(_WORD_RE.findall(_fold(text)))
+
+
+def _clauses(text: str) -> tuple[tuple[str, ...], ...]:
+    """The words of each clause; punctuation ends a clause, so a negation never crosses it."""
+    return tuple(_words(part) for part in _CLAUSE_BREAK_RE.split(_fold(text)))
 
 
 class GreatDealReason(StrEnum):
@@ -154,15 +165,15 @@ class CommunitySignalRules:
         object.__setattr__(self, "_phrases", tuple(phrases))
 
     def is_purchase(self, text: str) -> bool:
-        """Whether a comment says the person bought, not after a negation."""
-        words = _words(text)
-        for phrase in self._phrases:
-            size = len(phrase)
-            for start in range(len(words) - size + 1):
-                if words[start : start + size] == phrase and (
-                    start == 0 or words[start - 1] not in _NEGATIONS
-                ):
-                    return True
+        """Whether a comment says the person bought, not after a negation in the same clause."""
+        for words in _clauses(text):
+            for phrase in self._phrases:
+                size = len(phrase)
+                for start in range(len(words) - size + 1):
+                    if words[start : start + size] == phrase and (
+                        start == 0 or words[start - 1] not in _NEGATIONS
+                    ):
+                        return True
         return False
 
     def purchase_comments(self, posted_at: datetime, comments: Iterable[SourceComment]) -> int:
@@ -201,10 +212,20 @@ class GreatDealPolicy:
         offer: Offer,
         classification: OfferClassification,
         comments: Iterable[SourceComment] = (),
+        *,
+        posted_at: datetime | None = None,
     ) -> GreatDealVerdict:
-        """The verdict for ``offer``; ``comments`` are those of its source post so far."""
+        """The verdict for ``offer``.
+
+        ``comments`` are those of its source post so far, and ``posted_at`` the time of that post;
+        without it the window starts at ``offer.observed_at``.
+        """
         if not isinstance(offer, Offer):
             raise TypeError(f"expected Offer, got {type(offer).__name__}.")
+        if posted_at is not None and (
+            not isinstance(posted_at, datetime) or posted_at.tzinfo is None
+        ):
+            raise ValueError("posted_at must be a timezone-aware datetime or None.")
         if not isinstance(classification, OfferClassification):
             raise TypeError(f"expected OfferClassification, got {type(classification).__name__}.")
         for target in self.targets:
@@ -216,7 +237,8 @@ class GreatDealPolicy:
         if classification.is_possible_price_bug:
             return GreatDealVerdict(GreatDealReason.PRICE_BUG, "; ".join(classification.reasons))
         if self.community is not None:
-            count = self.community.purchase_comments(offer.observed_at, comments)
+            start = offer.observed_at if posted_at is None else posted_at
+            count = self.community.purchase_comments(start, comments)
             if count >= self.community.min_purchase_comments:
                 return GreatDealVerdict(
                     GreatDealReason.COMMUNITY_SIGNAL,

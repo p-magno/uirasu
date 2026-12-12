@@ -336,17 +336,44 @@ class TargetPriceConfig(_Model):
 
 
 class GreatDealsConfig(_Model):
-    """The Great Deal policy: purchase words, the community-signal thresholds, and targets."""
+    """The Great Deal policy: targets, and optionally the community signal (ADR 0030).
 
-    purchase_words: tuple[Text, ...] = Field(min_length=1)
-    min_purchase_comments: Annotated[StrictInt, Field(ge=1)]
-    window_minutes: Annotated[StrictInt, Field(ge=1, le=1440)]
+    The three community keys go together; leaving all three out keeps only target prices and
+    price bugs, for Sources without comments.
+    """
+
+    purchase_words: tuple[Text, ...] | None = Field(default=None, min_length=1)
+    min_purchase_comments: Annotated[StrictInt, Field(ge=1)] | None = None
+    window_minutes: Annotated[StrictInt, Field(ge=1, le=1440)] | None = None
     targets: tuple[TargetPriceConfig, ...] = ()
 
     @model_validator(mode="after")
-    def _unique_targets(self) -> GreatDealsConfig:
+    def _consistent(self) -> GreatDealsConfig:
         _require_unique((t.id for t in self.targets), "targets", "target")
+        given = [
+            self.purchase_words is not None,
+            self.min_purchase_comments is not None,
+            self.window_minutes is not None,
+        ]
+        if any(given) and not all(given):
+            raise ValueError(
+                "purchase_words, min_purchase_comments, and window_minutes go together"
+            )
+        self.community_rules()  # domain validation, so a bad word fails at load time
         return self
+
+    def community_rules(self) -> CommunitySignalRules | None:
+        if (
+            self.purchase_words is None
+            or self.min_purchase_comments is None
+            or self.window_minutes is None
+        ):
+            return None
+        return CommunitySignalRules(
+            purchase_words=self.purchase_words,
+            min_purchase_comments=self.min_purchase_comments,
+            window_minutes=self.window_minutes,
+        )
 
 
 class _RoutingFile(_Model):
@@ -433,11 +460,7 @@ class UirasuConfig(_Model):
         section = self.great_deals
         return GreatDealPolicy(
             targets=tuple(t.to_target() for t in section.targets),
-            community=CommunitySignalRules(
-                purchase_words=section.purchase_words,
-                min_purchase_comments=section.min_purchase_comments,
-                window_minutes=section.window_minutes,
-            ),
+            community=section.community_rules(),
         )
 
     def router(self) -> Router:
