@@ -20,8 +20,8 @@ from uirasu.adapters.sqlite_repository import (
 from uirasu.adapters.terminal_publisher import TerminalPublisher
 from uirasu.app.engine import Engine
 from uirasu.config.loader import load_config
-from uirasu.domain.anomaly import PriceAnomaly
 from uirasu.demo import DEFAULT_CONFIG
+from uirasu.domain.anomaly import PriceAnomaly
 from uirasu.domain.money import MARKET_BR, Money
 from uirasu.domain.offer import OfferNormalizer, RawOffer
 from uirasu.domain.seller import SellerInfo
