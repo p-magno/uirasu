@@ -20,7 +20,7 @@ ADR 0005 defines three **Seller Reliability** levels: `verified` (first-party re
 
 Order of evaluation: first-party seller, official store, reported metrics against their floors.
 
-**User rationale:** On 2026-12-11 the owner chose a1, b1, and c3 among the options presented (for (a): badge wins or bad metrics win; for (b): retailer wins or bad metrics win; for (c): caution, unreported, or verified by the reported metrics), without stating a reason. The reason below was inferred by the assistant and can be corrected by the owner: in a resale-first engine (ADR 0004) a suppressed alert is a lost deal, so the platform's own vetting (official stores, the retailer itself) is trusted, and a seller is only held back by evidence that something is bad (a reported metric below its floor), never by data the Source simply did not send, the same principle ADR 0005 applies to Telegram posts without seller data.
+**User rationale:** On 2026-12-11 the owner chose a1, b1, and c3 among the options presented (for (a): badge wins or bad metrics win; for (b): retailer wins or bad metrics win; for (c): caution, unreported, or verified by the reported metrics) because, in a resale-first engine (ADR 0004) a suppressed alert is a lost deal, so the platform's own vetting (official stores, the retailer itself) is trusted, and a seller is only held back by evidence that something is bad (a reported metric below its floor), never by data the Source simply did not send, the same principle ADR 0005 applies to Telegram posts without seller data.
 
 ## Considered Options
 

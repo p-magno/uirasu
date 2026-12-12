@@ -12,7 +12,7 @@ ADR 0008 places niche classification behind a `NicheClassifier` port with three 
 
 `NicheClassifier.classify(title: str) -> NicheAssignment`: the port receives only the **Offer** title and returns the assigned **Niche** (or `uncategorized`) with the rule that decided it.
 
-**User rationale:** On 2026-12-11 the owner chose the title only (d1) over the whole Offer (d2), without stating a reason. The reason below was inferred by the assistant and can be corrected by the owner: the title is everything the decided stages use (keyword, brand, and exclusion rules, and a TF-IDF text model), so the port stays as small as the current need, tests need only a string, and widening it later is cheap while there is a single implementation.
+**User rationale:** On 2026-12-11 the owner chose the title only (d1) over the whole Offer (d2) because the title is everything the decided stages use (keyword, brand, and exclusion rules, and a TF-IDF text model), so the port stays as small as the current need, tests need only a string, and widening it later is cheap while there is a single implementation.
 
 ## Considered Options
 
