@@ -1,0 +1,46 @@
+"""A feed item needs exactly one price (issue #49, ADR 0041)."""
+
+from __future__ import annotations
+
+import pytest
+
+from uirasu.domain.money import MARKET_BR, MARKET_PT, MARKET_US
+from uirasu.sources.rss_feed import TitlePrice, title_price
+
+pytestmark = pytest.mark.unit
+
+
+@pytest.mark.parametrize(
+    ("title", "price"),
+    [
+        ("SSD Kingston NV2 1TB por R$ 299,90", "R$ 299,90"),
+        ("SSD Kingston NV2 1TB R$299", "R$299"),
+        ("Notebook Acer R$ 1.299,90.", "R$ 1.299,90"),
+        ("(R$ 49,90) Mouse Logitech", "R$ 49,90"),
+    ],
+)
+def test_a_title_with_one_price_gives_it(title: str, price: str) -> None:
+    assert title_price(title, MARKET_BR) == TitlePrice(price, None)
+
+
+@pytest.mark.parametrize(
+    ("title", "reason"),
+    [
+        ("SSD Kingston NV2 1TB", "no price"),
+        ("SSD R$ 1.2.3", "no price"),
+        ("de R$ 399 por R$ 299", "several prices"),
+        ("SSD R$ 299 + frete R$ 15,00", "several prices"),
+        ("Notebook 10x de R$ 299,90", "installment price"),
+        ("Notebook em 12 x R$ 50,00", "installment price"),
+        ("Notebook em 10X sem juros de R$ 299,90", "installment price"),
+        ("Geladeira R$ 3.999 em parcelas", "installment price"),
+    ],
+)
+def test_other_titles_are_skipped_with_the_reason(title: str, reason: str) -> None:
+    assert title_price(title, MARKET_BR) == TitlePrice(None, reason)
+
+
+def test_prefix_and_suffix_markets() -> None:
+    assert title_price("Kingston NV2 $49.99", MARKET_US) == TitlePrice("$49.99", None)
+    assert title_price("SSD por R$ 299,90", MARKET_US) == TitlePrice(None, "no price")
+    assert title_price("SSD Kingston 49,99 €", MARKET_PT) == TitlePrice("49,99 €", None)

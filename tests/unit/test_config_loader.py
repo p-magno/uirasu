@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from uirasu.config import CONFIG_FILES, ConfigError, load_config
+from uirasu.config.feeds import FEEDS_FILE
 from uirasu.config.loader import SellersConfig
 from uirasu.domain.money import MARKET_BR
 from uirasu.domain.product_key import ProductKey, ProductKeyKind
@@ -53,7 +54,9 @@ class TestShippedExamples:
         assert config.routing_rules[0].classification == "resale_opportunity"
 
     def test_every_subject_has_its_own_file(self) -> None:
-        assert sorted(p.name for p in EXAMPLES.glob("*.toml")) == sorted(CONFIG_FILES)
+        # feeds.toml belongs to the rss Source plugin, which reads it on its own (ADR 0040).
+        expected = sorted((*CONFIG_FILES, FEEDS_FILE))
+        assert sorted(p.name for p in EXAMPLES.glob("*.toml")) == expected
 
     def test_examples_hold_no_real_handles_or_secrets(self) -> None:
         text = "\n".join(p.read_text(encoding="utf-8") for p in EXAMPLES.glob("*.toml")).lower()

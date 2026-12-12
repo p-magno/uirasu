@@ -34,7 +34,7 @@ Every concept below maps directly to [`GLOSSARY.md`](./GLOSSARY.md) and an accep
 Uirasu uses a hexagonal (ports-and-adapters) architecture with a pure, zero-I/O standard-library dataclass core (`src/uirasu/domain/`, planned in `v0.1.0`) and validated adapters at the edges ([ADR 0013](./docs/adr/0013-dataclass-core-and-pydantic-at-the-edges.md)):
 
 ```text
-Permitted Sources (official APIs, ExampleSource, or private entry_points plugins)
+Permitted Sources (official APIs, RSS/Atom feeds, ExampleSource, or private entry_points plugins)
         │
         ▼
 ┌──────────────────────────────────────────────────────────────────────┐

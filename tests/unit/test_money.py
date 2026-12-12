@@ -24,6 +24,7 @@ from uirasu.domain import (
     Money,
     MoneyError,
     PriceParseError,
+    currency_symbol,
     format_price,
     parse_price,
 )
@@ -455,3 +456,12 @@ class TestLocalePriceParsingAndFormatting:
 
     def test_supported_locales_match_issue_scope(self) -> None:
         assert {"pt-BR", "en-US", "pt-PT", "es-ES", "de-DE", "en-GB"} <= set(SUPPORTED_LOCALES)
+
+
+@pytest.mark.unit
+def test_currency_symbol_and_its_position() -> None:
+    assert currency_symbol(MARKET_BR) == ("R$", True)
+    assert currency_symbol(MARKET_US) == ("$", True)
+    assert currency_symbol(MARKET_PT) == ("€", False)
+    with pytest.raises(TypeError, match="Market"):
+        currency_symbol("BR")  # type: ignore[arg-type]

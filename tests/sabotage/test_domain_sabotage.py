@@ -14,7 +14,9 @@ the price baseline; seller reliability, where missing data is ``unreported`` and
 blocks automatic resale alerts (ADR 0005); and routing, where a ``personal`` Destination never gets
 an Affiliate Link, a Source that did not opt in never reaches a public channel (ADR 0006), and the
 general channel gets only Great Deals, with exact Great Deal thresholds (ADR 0030); and the post
-state a restart must keep, its comments, seller, and published alerts (ADR 0038).
+state a restart must keep, its comments, seller, and published alerts (ADR 0038); and feeds, where a
+DTD is always refused and a title gives a price only when it holds exactly one, not an installment
+(ADR 0039, ADR 0041).
 
 The child pytest runs isolated from the parent: ``PYTEST_ADDOPTS`` and coverage variables are
 removed, the coverage plugin is disabled, and ``PYTHONPATH`` points at the copy.
@@ -346,6 +348,27 @@ CATALOG = [
         "if added and publication.alert is not None:",
         "if False:",
         ("tests/integration/test_restart.py", "tests/integration/test_sqlite_repository.py"),
+    ),
+    Defect(
+        "a feed is parsed without the DTD check",
+        "src/uirasu/sources/feed_parser.py",
+        "    _check_no_dtd(body)\n",
+        "",
+        ("tests/unit/test_feed_parser.py",),
+    ),
+    Defect(
+        "a feed title with several prices gives one of them",
+        "src/uirasu/sources/rss_feed.py",
+        "    if len(found) > 1:",
+        "    if False:",
+        ("tests/unit/test_feed_price.py", "tests/property/test_feed_price_properties.py"),
+    ),
+    Defect(
+        "an installment in a feed title is taken for the price",
+        "src/uirasu/sources/rss_feed.py",
+        "    if _mentions_installments(title):",
+        "    if False:",
+        ("tests/unit/test_feed_price.py", "tests/property/test_feed_price_properties.py"),
     ),
 ]
 

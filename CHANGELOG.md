@@ -31,7 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`.github/workflows/mutation.yml`) with floors of 70% on `src/uirasu/domain`
   and 50% elsewhere (`scripts/mutation_gate.py`); every undetected mutant is
   listed with its diff in the job summary and a 90-day report artifact (#13).
-- **Architecture Decision Records (`docs/adr/0001` – `docs/adr/0038`):**
+- **Architecture Decision Records (`docs/adr/0001` – `docs/adr/0041`):**
   - Core boundaries & domain decisions (`0001–0010`): public/private boundary
     and `entry_points`, All Rights Reserved license, permitted sources and
     egress gateway, resale-first hybrid radar, `Promotion` vs. `Possible Price
@@ -39,7 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     guard, cascading `Product Key`, configurable `Niches` and Two-Phase
     Publication, English Ubiquitous Language and Uirasu brand, and the
     `v0.1.0–v0.4.0` incremental roadmap.
-  - Technical & milestone decisions (`0011–0038`): `hatchling` + `uv`
+  - Technical & milestone decisions (`0011–0041`): `hatchling` + `uv`
     packaging, monthly GitHub DORA metrics script, dataclass core + Pydantic at
     the edges, numbered SQLite migrations via `PRAGMA user_version`, `aiohttp` +
     `protego` egress gateway, benchmark-selected optional local embeddings,
@@ -234,6 +234,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for `caution` sellers. A Possible Price Bug keeps its own alert instead of an
   anomaly, and a curated resale alert for an Offer that is also a price bug
   carries the cancellation warning (#33, ADR 0004).
+- **RSS/Atom feed Source (`src/uirasu/sources/`, plugin `rss`):** polls a
+  permitted public feed through the Egress HTTP Gateway (robots.txt, per-domain
+  rate limits, ETag `304` answered from the cache), and turns each new RSS 2.0
+  item or Atom entry into a post, oldest first, skipping items older than
+  `max_age_hours`. Feeds are parsed with the standard library after `expat`
+  refuses any DTD or entity declaration, closing XXE and entity expansion
+  (ADR 0039). The plugin reads its own `feeds.toml`, found through
+  `UIRASU_FEEDS` (ADR 0040). A price comes from the feed's `price_field`, or
+  from a title with exactly one price that mentions no installments; every
+  skipped item is logged once with its whole title and the reason (ADR 0041).
+  Only feeds of the Engine's Market (Brazil) are published until #47/#48 (#49).
 - **TOML configuration (`src/uirasu/config/`, `config/examples/`):** one file per
   subject (`niches`, `sellers`, `curated`, `routing`, `sources`, `classification`) read with `tomllib`
   and validated with Pydantic v2 at the edge; unknown keys, float amounts, unknown

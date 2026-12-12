@@ -653,6 +653,14 @@ def parse_price(
     return Money(amount, resolved_currency)
 
 
+def currency_symbol(market: Market) -> tuple[str, bool]:
+    """The currency symbol of ``market``'s locale and whether it comes before the number."""
+    if not isinstance(market, Market):
+        raise TypeError(f"expected Market, got {type(market).__name__}")
+    spec = _resolve_locale_spec(market, None)
+    return spec.symbol, spec.symbol_position == "prefix"
+
+
 def _group_integer_digits(digits: str, separator: str) -> str:
     remainder = len(digits) % 3
     groups = [digits[:remainder]] if remainder else []
