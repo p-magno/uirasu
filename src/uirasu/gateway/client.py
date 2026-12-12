@@ -1,0 +1,299 @@
+"""The composed Egress HTTP Gateway: the ``aiohttp`` adapter of the HttpClient port (ADR 0015).
+
+Every outbound request, and every redirect hop, goes through the same steps in order:
+
+1. **SSRF check** of the URL (``check_url``): only public, canonical hosts;
+2. **robots.txt** for the hop's origin (``RobotsGuard``), refusing disallowed paths;
+3. **per-domain rate limit** (``RateLimiter``): the gateway waits for its slot, or refuses if the
+   wait is too long;
+4. **ETag cache** (``HttpCache``): ``If-None-Match`` on GETs, a ``304`` answered from the cache;
+5. the request itself, with redirects off: the gateway reads ``Location`` and validates the next hop
+   with ``RedirectPolicy``. Every name is resolved through ``SsrfSafeResolver``, which refuses
+   non-public addresses before connecting, so DNS cannot point a public name at an internal host;
+6. **metrics** (``GatewayMetrics``): one structured record per ``fetch``.
+
+A 429 or 503 with a usable ``Retry-After`` blocks the domain and is retried up to ``max_retries``
+times when the wait fits the limiter's ``max_wait_seconds``; past that the gateway raises
+``RateLimitExhaustedError``. Every other status, 403 included, is returned as it came: a block or a
+CAPTCHA is never retried or worked around (ADR 0003). On redirects a 303, or a 301/302 after a
+POST, continues as a GET without a body; ``Authorization`` and ``Cookie`` headers are dropped when
+a redirect leaves the origin. ``timeout_seconds`` covers the whole request, redirects, waits, and
+robots fetches included, and ``max_timeout_seconds`` can cap it for every request. Every request
+carries the gateway's ``User-Agent``; callers cannot replace it.
+
+``EgressUrlResolver`` turns a link (often a shortener) into the ``CanonicalUrl`` of its destination
+through the same gateway, trying ``HEAD`` first and ``GET`` when the server refuses ``HEAD``.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import socket
+import time
+from collections.abc import Awaitable, Callable
+from dataclasses import replace
+from datetime import UTC, datetime
+from urllib.parse import urlsplit
+
+import aiohttp
+from aiohttp.abc import AbstractResolver, ResolveResult
+
+from uirasu.domain.url import CanonicalUrl
+from uirasu.gateway.cache import HttpCache
+from uirasu.gateway.metrics import GatewayMetrics, RequestRecord
+from uirasu.gateway.rate_limit import RateLimiter, retry_after
+from uirasu.gateway.robots import ROBOTS_MAX_BYTES, RobotsGuard
+from uirasu.gateway.ssrf import RedirectPolicy, check_resolved, check_url
+from uirasu.ports.http_client import (
+    EgressError,
+    HttpRequest,
+    HttpResponse,
+    RateLimitExhaustedError,
+    ResponseTooLargeError,
+    TransportError,
+)
+
+__all__ = ["EgressHttpGateway", "EgressUrlResolver", "SsrfSafeResolver"]
+
+_REDIRECTS = frozenset({301, 302, 303, 307, 308})
+_SEE_OTHER = 303
+_TO_GET_AFTER_POST = frozenset({301, 302})
+_CROSS_ORIGIN_DROPPED = frozenset({"authorization", "cookie", "proxy-authorization"})
+_HEAD_REFUSED = frozenset({405, 501})
+_CHUNK = 64 * 1024
+
+
+class SsrfSafeResolver(AbstractResolver):
+    """Resolves names and refuses the result unless every address is public (ADR 0015)."""
+
+    def __init__(self, inner: AbstractResolver | None = None) -> None:
+        self._inner = inner  # the system resolver is built on first use, inside the event loop
+
+    async def resolve(
+        self, host: str, port: int = 0, family: socket.AddressFamily = socket.AF_INET
+    ) -> list[ResolveResult]:
+        if self._inner is None:
+            self._inner = aiohttp.ThreadedResolver()
+        results = await self._inner.resolve(host, port, family)
+        check_resolved(f"http://{host}/", [result["host"] for result in results])
+        return results
+
+    async def close(self) -> None:
+        if self._inner is not None:
+            await self._inner.close()
+
+
+def _origin(url: str) -> tuple[str, str, int | None]:
+    parts = urlsplit(url)
+    return (parts.scheme, parts.hostname or "", parts.port)
+
+
+def _joined_headers(response: aiohttp.ClientResponse) -> dict[str, str]:
+    """Response headers with repeated names joined by ", " (RFC 9110)."""
+    names = dict.fromkeys(name.lower() for name in response.headers)
+    return {name: ", ".join(response.headers.getall(name)) for name in names}
+
+
+class EgressHttpGateway:
+    """HttpClient adapter on ``aiohttp`` with SSRF, robots, rate-limit, cache, and metrics steps."""
+
+    def __init__(
+        self,
+        *,
+        user_agent: str,
+        product_token: str,
+        rate_limiter: RateLimiter | None = None,
+        cache: HttpCache | None = None,
+        metrics: GatewayMetrics | None = None,
+        redirect_policy: RedirectPolicy | None = None,
+        resolver: AbstractResolver | None = None,
+        max_retries: int = 2,
+        max_timeout_seconds: float | None = None,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ) -> None:
+        if (
+            not isinstance(user_agent, str)
+            or not user_agent.strip()
+            or not user_agent.isprintable()
+        ):
+            raise ValueError("user_agent must be printable, non-empty text.")
+        if isinstance(max_retries, bool) or not isinstance(max_retries, int) or max_retries < 0:
+            raise ValueError("max_retries must be a non-negative int.")
+        self._user_agent = user_agent.strip()
+        self._limiter = rate_limiter if rate_limiter is not None else RateLimiter()
+        self._cache = cache if cache is not None else HttpCache()
+        self.metrics = metrics if metrics is not None else GatewayMetrics()
+        self._policy = redirect_policy if redirect_policy is not None else RedirectPolicy()
+        self._resolver = resolver if resolver is not None else SsrfSafeResolver()
+        self._robots = RobotsGuard(product_token=product_token, fetch=self._fetch_robots)
+        self._max_retries = max_retries
+        if max_timeout_seconds is not None and (
+            isinstance(max_timeout_seconds, bool)
+            or not isinstance(max_timeout_seconds, int | float)
+            or not 0 < max_timeout_seconds <= 120
+        ):
+            raise ValueError("max_timeout_seconds must be a number in (0, 120] or None.")
+        self._max_timeout = max_timeout_seconds
+        self._sleep = sleep
+        self._now = now
+        self._session: aiohttp.ClientSession | None = None
+
+    async def __aenter__(self) -> EgressHttpGateway:
+        return self
+
+    async def __aexit__(self, *_: object) -> None:
+        await self.close()
+
+    async def close(self) -> None:
+        """Close the HTTP session (the composition root calls this once)."""
+        if self._session is not None:
+            await self._session.close()
+            self._session = None
+
+    def _http(self) -> aiohttp.ClientSession:
+        if self._session is None:
+            connector = aiohttp.TCPConnector(resolver=self._resolver)
+            self._session = aiohttp.ClientSession(
+                connector=connector,
+                auto_decompress=True,
+                cookie_jar=aiohttp.DummyCookieJar(),
+            )
+        return self._session
+
+    async def fetch(self, request: HttpRequest) -> HttpResponse:
+        """Send ``request`` through every gateway step; see the module docstring."""
+        started = time.perf_counter()
+        current = [request.url]
+        status: int | None = None
+        from_cache = False
+        redirects = 0
+        outcome = "ok"
+        try:
+            timeout = request.timeout_seconds
+            if self._max_timeout is not None:
+                timeout = min(timeout, self._max_timeout)
+            async with asyncio.timeout(timeout):
+                response = await self._pipeline(request, current, robots=True)
+            status, from_cache, redirects = (
+                response.status,
+                response.from_cache,
+                len(response.redirects),
+            )
+            outcome = "ok" if response.ok else "http_error"
+            return replace(response, latency_ms=(time.perf_counter() - started) * 1000)
+        except TimeoutError:
+            outcome = TransportError.__name__
+            raise TransportError("request timed out", url=current[0]) from None
+        except EgressError as error:
+            outcome = type(error).__name__
+            raise
+        finally:
+            self.metrics.record(
+                RequestRecord(
+                    domain=urlsplit(request.url).hostname or "",
+                    method=request.method,
+                    status=status,
+                    latency_ms=(time.perf_counter() - started) * 1000,
+                    from_cache=from_cache,
+                    redirects=redirects,
+                    outcome=outcome,
+                )
+            )
+
+    async def _fetch_robots(self, url: str) -> tuple[int, bytes]:
+        request = HttpRequest(url=url, max_body_bytes=ROBOTS_MAX_BYTES)
+        response = await self._pipeline(request, [url], robots=False, truncate=True)
+        return response.status, response.body
+
+    async def _pipeline(
+        self, request: HttpRequest, current: list[str], *, robots: bool, truncate: bool = False
+    ) -> HttpResponse:
+        url = check_url(request.url)
+        chain: list[str] = []
+        method, body, headers = request.method, request.body, dict(request.headers)
+        retries = 0
+        while True:
+            current[0] = url
+            if robots:
+                await self._robots.check(url)
+            domain = urlsplit(url).hostname or ""
+            await self._sleep(self._limiter.delay(domain, url=url))
+            hop = replace(request, url=url, method=method, body=body, headers=headers)
+            raw = await self._send(hop, truncate=truncate)
+            location = raw.header("location")
+            if raw.status in _REDIRECTS and location:
+                chain.append(url)
+                target = self._policy.next_hop(chain, location)
+                if raw.status == _SEE_OTHER or (
+                    raw.status in _TO_GET_AFTER_POST and method == "POST"
+                ):
+                    method, body = "GET", None
+                    headers = {k: v for k, v in headers.items() if k != "content-type"}
+                if _origin(target) != _origin(url):
+                    headers = {k: v for k, v in headers.items() if k not in _CROSS_ORIGIN_DROPPED}
+                url, retries = target, 0
+                continue
+            wait = retry_after(raw.status, raw.headers, self._now())
+            if wait is not None:
+                self._limiter.block(domain, wait)
+                if retries < self._max_retries:
+                    retries += 1
+                    continue  # the next delay() waits for the block, or refuses if too long
+                raise RateLimitExhaustedError(
+                    f"{domain} still answers {raw.status} after {retries} retries",
+                    url=url,
+                    retry_after_seconds=wait,
+                )
+            served = self._cache.resolve(hop, raw)
+            return replace(served, final_url=url, redirects=tuple(chain))
+
+    async def _send(self, hop: HttpRequest, *, truncate: bool) -> HttpResponse:
+        headers = {**hop.headers, **self._cache.conditional_headers(hop)}
+        headers["user-agent"] = self._user_agent
+        try:
+            async with self._http().request(
+                hop.method,
+                hop.url,
+                headers=headers,
+                data=hop.body,
+                allow_redirects=False,
+            ) as answer:
+                body = await self._read(answer, hop, truncate=truncate)
+                return HttpResponse(
+                    status=answer.status,
+                    headers=_joined_headers(answer),
+                    body=body,
+                    final_url=hop.url,
+                )
+        except EgressError:
+            raise
+        except (aiohttp.ClientError, OSError, ValueError) as error:
+            raise TransportError(f"{type(error).__name__}: {error}", url=hop.url) from None
+
+    @staticmethod
+    async def _read(answer: aiohttp.ClientResponse, hop: HttpRequest, *, truncate: bool) -> bytes:
+        limit = hop.max_body_bytes
+        chunks: list[bytes] = []
+        size = 0
+        async for chunk in answer.content.iter_chunked(_CHUNK):
+            size += len(chunk)
+            chunks.append(chunk)
+            if size > limit:
+                if truncate:
+                    return b"".join(chunks)[:limit]
+                raise ResponseTooLargeError(f"body is larger than {limit} bytes", url=hop.url)
+        return b"".join(chunks)
+
+
+class EgressUrlResolver:
+    """UrlResolver adapter: follows a link through the gateway to its CanonicalUrl."""
+
+    def __init__(self, client: EgressHttpGateway) -> None:
+        self._client = client
+
+    async def resolve(self, url: str) -> CanonicalUrl:
+        response = await self._client.fetch(HttpRequest(url=url, method="HEAD"))
+        if response.status in _HEAD_REFUSED:
+            response = await self._client.fetch(HttpRequest(url=url))
+        return response.canonical_url

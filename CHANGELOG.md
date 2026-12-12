@@ -123,6 +123,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   store-internal and coupon ranges (also as the base of a GTIN-14), magazine ISSNs,
   variable-measure items, and the all-zero number are ignored, so the Offer falls
   back to the native ID or the title (#39, ADR 0007).
+- **Egress HTTP Gateway (`src/uirasu/gateway/client.py`, `robots.py`, `metrics.py`,
+  `v0.2.0`):** the `aiohttp` adapter of the HttpClient port (ADR 0015). Every request
+  and redirect hop passes the SSRF check, `robots.txt` (RFC 9309, parsed by
+  `protego`), the per-domain rate limit, and the ETag cache, and leaves one
+  structured metrics record without paths or query strings. Names resolve through
+  an SSRF-safe resolver; `Retry-After` is honoured with bounded retries and 403 is
+  never retried; credentials are dropped on cross-origin redirects; the
+  User-Agent cannot be replaced. `EgressUrlResolver` turns shortened links into
+  `CanonicalUrl`s. Offline integration tests run the HttpClient and UrlResolver
+  contracts against `aiohttp`'s local test server (#37).
 - **TOML configuration (`src/uirasu/config/`, `config/examples/`):** one file per
   subject (`niches`, `sellers`, `curated`, `routing`, `sources`, `classification`) read with `tomllib`
   and validated with Pydantic v2 at the edge; unknown keys, float amounts, unknown
