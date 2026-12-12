@@ -16,7 +16,15 @@ BLOCKED_V4 = [
     "192.0.0.0/24", "192.0.2.0/24", "192.168.0.0/16", "198.18.0.0/15", "198.51.100.0/24",
     "203.0.113.0/24", "224.0.0.0/4", "240.0.0.0/4",
 ]  # fmt: skip
-BLOCKED_V6 = ["::1/128", "fc00::/7", "fe80::/10", "ff00::/8", "2001:db8::/32"]
+BLOCKED_V6 = [
+    "::1/128",
+    "::/128",
+    "fc00::/7",
+    "fe80::/10",
+    "fec0::/10",
+    "ff00::/8",
+    "2001:db8::/32",
+]
 
 
 def _address_in(network: str) -> st.SearchStrategy[ipaddress.IPv4Address | ipaddress.IPv6Address]:
@@ -64,7 +72,8 @@ def test_ipv6_forms_that_embed_a_blocked_ipv4_are_refused(address: ipaddress.IPv
 @given(_BLOCKED_V4)
 def test_blocked_ipv4_never_passes_in_any_written_form(address: ipaddress.IPv4Address) -> None:
     n = int(address)
-    for host in (str(address), str(n), hex(n), f"[::ffff:{address}]"):
+    octal = ".".join(f"0{int(part):o}" for part in str(address).split("."))
+    for host in (str(address), str(n), hex(n), octal, f"{address}.", f"[::ffff:{address}]"):
         with pytest.raises(SsrfViolationError):
             check_url(f"http://{host}/x")
 

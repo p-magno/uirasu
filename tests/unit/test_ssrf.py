@@ -91,6 +91,22 @@ class TestCheckUrl:
             check_url(url)
         assert caught.value.url == url
 
+    @pytest.mark.parametrize(
+        ("url", "normalized"),
+        [
+            ("https://Example.COM:443/a?b=1#f", "https://example.com/a?b=1#f"),
+            ("http://example.com:8080/x", "http://example.com:8080/x"),
+            ("https://loj\u00e3o.com.br/p", "https://xn--lojo-ioa.com.br/p"),
+            ("HTTPS://[2001:4860:4860::8888]/", "https://[2001:4860:4860::8888]/"),
+        ],
+    )
+    def test_returns_the_url_with_the_host_it_checked(self, url: str, normalized: str) -> None:
+        assert check_url(url) == normalized
+
+    def test_invalid_idna_host_is_refused(self) -> None:
+        with pytest.raises(SsrfViolationError, match="not a valid hostname"):
+            check_url("http://" + "\u00e9" * 70 + ".com/")
+
     def test_url_must_be_text(self) -> None:
         with pytest.raises(TypeError):
             check_url(b"http://example.com")  # type: ignore[arg-type]
@@ -160,3 +176,17 @@ class TestRedirectPolicy:
     def test_invalid_max_hops(self, hops: object) -> None:
         with pytest.raises(ValueError, match="max_hops"):
             RedirectPolicy(max_hops=hops)  # type: ignore[arg-type]
+
+
+@pytest.mark.unit
+def test_port_zero_is_refused() -> None:
+    with pytest.raises(SsrfViolationError, match="invalid port"):
+        check_url("http://example.com:0/")
+
+
+@pytest.mark.unit
+def test_a_chain_url_with_a_broken_port_does_not_break_loop_detection() -> None:
+    policy = RedirectPolicy()
+    assert policy.next_hop(["https://a.example:99999/1"], "https://b.example/2") == (
+        "https://b.example/2"
+    )

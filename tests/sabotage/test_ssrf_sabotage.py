@@ -37,6 +37,21 @@ BYPASS_URLS = [
     "http://user@127.0.0.1/",
     "gopher://example.com/",
     "file:///etc/passwd",
+    # Second review: Unicode and parser-disagreement tricks.
+    "http://\uff11\uff12\uff17.\uff10.\uff10.\uff11/",  # full-width digits
+    "http://127\u30020\u30020\u30021/",  # ideographic full stops
+    "http://\uff4c\uff4f\uff43\uff41\uff4c\uff48\uff4f\uff53\uff54/",  # full-width localhost
+    "http://local\u200bhost/",  # zero-width space
+    "http://127.0.0.1\\@example.com/",  # backslash: WHATWG reads host 127.0.0.1
+    "http://example.com/\r\nX-Injected: 1",
+    "http://user:pass@example.com/",
+    "http://example.com:99999/",
+    "http://[fec0::1]/",  # deprecated site-local
+    "http://[2001:0:7f00:0001:8000:0000:f7f7:f7f7]/",  # Teredo with a loopback server
+    "http://[2001:4860:4860::8888%25lo0]/",  # zone identifier
+    "http://127.0.0.1./",
+    "http://0x7f.0.0.1./",
+    "http://2130706433./",
 ]
 
 
@@ -51,7 +66,9 @@ def test_bypass_url_is_refused(url: str) -> None:
 @pytest.mark.parametrize(
     "addresses",
     [
-        ["93.184.216.34", "127.0.0.1"],  # DNS answer mixing public and loopback (rebinding)
+        ["93.184.216.34", "127.0.0.1"],  # one answer with a public and a loopback record
+        ["fec0::1"],
+        ["2001:4860:4860::8888%lo0"],
         ["::ffff:10.0.0.1"],
         ["0.0.0.0"],  # noqa: S104 - an address the guard must refuse, not a bind
     ],
@@ -75,3 +92,14 @@ def test_redirect_ping_pong_is_a_loop() -> None:
         RedirectPolicy().next_hop(
             ["https://a.example/x", "https://b.example/y"], "https://a.example/x"
         )
+
+
+@pytest.mark.sabotage
+@pytest.mark.parametrize(
+    "location",
+    ["https://A.EXAMPLE/x", "/x#again", "https://a.example:443/x", "https://a.example./x"],
+)
+def test_loop_variants_are_detected(location: str) -> None:
+    with pytest.raises(RedirectLimitError) as caught:
+        RedirectPolicy().next_hop(["https://a.example/x"], location)
+    assert caught.value.loop is True
