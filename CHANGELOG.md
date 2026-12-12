@@ -105,6 +105,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`2130706433`, `0x7f.1`, `127.1`), and `localhost` names; every resolved address
   must be public; a redirect policy validates each hop with a hop limit and loop
   detection (#35, ADR 0003, ADR 0015).
+- **Rate limiting and HTTP cache (`src/uirasu/gateway/`, `v0.2.0`):** per-domain token
+  buckets with configurable rates, `Retry-After` blocks (delta-seconds and HTTP
+  dates), retries only for 429/503 with `Retry-After` and never for 403 or CAPTCHA
+  walls, and an in-memory, size-bounded ETag cache that answers `304 Not Modified`
+  with the stored body (#36, ADR 0003).
 - **TOML configuration (`src/uirasu/config/`, `config/examples/`):** one file per
   subject (`niches`, `sellers`, `curated`, `routing`, `sources`, `classification`) read with `tomllib`
   and validated with Pydantic v2 at the edge; unknown keys, float amounts, unknown
