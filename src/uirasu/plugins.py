@@ -60,6 +60,14 @@ def _factory(group: str, name: str) -> Callable[..., object]:
     return factory
 
 
+def _build(group: str, name: str, *args: str) -> object:
+    factory = _factory(group, name)
+    try:
+        return factory(*args)
+    except Exception as error:  # a plugin's own failure, reported with its group and name
+        raise PluginError(f"plugin {name!r} in {group} failed to build: {error}") from error
+
+
 def _checked(adapter: object, port: type, group: str, name: str) -> object:
     if not isinstance(adapter, port):
         raise PluginError(
@@ -71,7 +79,7 @@ def _checked(adapter: object, port: type, group: str, name: str) -> object:
 
 def load_source(name: str, source_id: str) -> Source:
     """Build the Source plugin ``name`` for the Source ``source_id``."""
-    source = _checked(_factory(SOURCES, name)(source_id), Source, SOURCES, name)
+    source = _checked(_build(SOURCES, name, source_id), Source, SOURCES, name)
     if source.id != source_id:  # type: ignore[attr-defined]
         raise PluginError(f"plugin {name!r} built Source {source.id!r}, not {source_id!r}.")  # type: ignore[attr-defined]
     return source  # type: ignore[return-value]
@@ -79,9 +87,9 @@ def load_source(name: str, source_id: str) -> Source:
 
 def load_publisher(name: str) -> Publisher:
     """Build the Publisher plugin ``name``."""
-    return _checked(_factory(PUBLISHERS, name)(), Publisher, PUBLISHERS, name)  # type: ignore[return-value]
+    return _checked(_build(PUBLISHERS, name), Publisher, PUBLISHERS, name)  # type: ignore[return-value]
 
 
 def load_affiliator(name: str) -> Affiliator:
     """Build the Affiliator plugin ``name``."""
-    return _checked(_factory(AFFILIATORS, name)(), Affiliator, AFFILIATORS, name)  # type: ignore[return-value]
+    return _checked(_build(AFFILIATORS, name), Affiliator, AFFILIATORS, name)  # type: ignore[return-value]

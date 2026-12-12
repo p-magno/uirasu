@@ -81,7 +81,8 @@ class Engine:
         self._dedup = Deduplicator(window=self.dedup_window)
         self._sellers: dict[tuple[str, str], SellerInfo | None] = {}
         self._comments: dict[tuple[str, str], list[SourceComment]] = {}
-        self._rendered: dict[str, _Rendered] = {}
+        # By (Publisher, publication id): two Publishers may hand out the same ids.
+        self._rendered: dict[tuple[str, str], _Rendered] = {}
         for destination in self._router.destinations:
             if destination.publisher not in self.publishers:
                 raise ValueError(
@@ -149,8 +150,11 @@ class Engine:
     async def _on_comments(self, event: NewComments) -> None:
         key = (event.source, event.post_id)
         stored = self.offers.get(event.source, event.post_id)
-        if stored is None or key not in self._comments:
+        if stored is None:
             self.notes.append(f"{event.source}/{event.post_id}: comments on an unknown post")
+            return
+        if key not in self._comments:
+            self.notes.append(f"{event.source}/{event.post_id}: comments on a skipped post")
             return
         self._comments[key].extend(event.comments)
         decision = self._decide(stored.offer, self._sellers[key])
@@ -192,7 +196,9 @@ class Engine:
                 self.offers.add_publication(
                     source, post_id, Publication(destination.id, publication_id, self.clock())
                 )
-                self._rendered[publication_id] = _Rendered(destination, kind, resale)
+                self._rendered[(destination.publisher, publication_id)] = _Rendered(
+                    destination, kind, resale
+                )
                 served.add(destination.id)
 
     async def add_details(
@@ -204,8 +210,10 @@ class Engine:
             raise LookupError(f"post {post_id!r} of {source!r} was never handled.")
         decision = self._decide(stored.offer, self._sellers.get((source, post_id)))
         edited = 0
+        destinations = {d.id: d for d in self._router.destinations}
         for publication in stored.publications:
-            rendered = self._rendered[publication.publication_id]
+            publisher_name = destinations[publication.destination_id].publisher
+            rendered = self._rendered[(publisher_name, publication.publication_id)]
             link = await publishable_link(rendered.destination, stored.offer.url, self.affiliator)  # type: ignore[arg-type]
             message = self.formatter.alert(
                 stored.offer,

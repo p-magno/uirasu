@@ -1,10 +1,11 @@
 """Offline demo: ``python -m uirasu.demo`` (ADR 0010).
 
-Runs the sample configuration (``config/examples``) through the Engine with the ``example`` Source
-and the ``terminal`` Publisher, both loaded as plugins, with no credentials and no network. It
-shows a curated Resale Opportunity, a Possible Price Bug, a Resale Opportunity suppressed for a
-``caution`` seller, an ``unreported`` seller reminder, a Great Deal confirmed by comments, a target
-price, links that are never affiliated for the personal Destination, and a Phase 2 edit.
+Runs the sample configuration (``config/examples`` of a repository checkout, or ``--config``)
+through the Engine with the ``example`` Source, the ``terminal`` Publisher, and the ``example``
+Affiliator, all loaded as plugins, with no credentials and no network. It shows a curated Resale
+Opportunity, a Possible Price Bug, a Resale Opportunity suppressed for a ``caution`` seller, an
+``unreported`` seller reminder, a Great Deal confirmed by comments, a target price, public links
+with the demo affiliate tag while the personal radar keeps the clean link, and a Phase 2 edit.
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ from typing import TextIO
 from uirasu.adapters.memory_offer_repository import InMemoryOfferRepository
 from uirasu.app.engine import Engine
 from uirasu.config.loader import load_config
-from uirasu.plugins import load_publisher, load_source
+from uirasu.plugins import load_affiliator, load_publisher, load_source
 
 __all__ = ["main", "run_demo"]
 
@@ -33,7 +34,12 @@ async def run_demo(config_dir: Path, out: TextIO) -> Engine:
     config = load_config(config_dir)
     with contextlib.redirect_stdout(out):  # the terminal plugin writes to the current stdout
         publisher = load_publisher("terminal")
-    engine = Engine(config, {"terminal": publisher}, InMemoryOfferRepository())
+    engine = Engine(
+        config,
+        {"terminal": publisher},
+        InMemoryOfferRepository(),
+        affiliator=load_affiliator("example"),
+    )
     source = load_source("example", "example")
     async for event in source.events():
         await engine.handle(event)
@@ -48,6 +54,8 @@ def main(argv: Sequence[str] | None = None, out: TextIO | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m uirasu.demo", description=__doc__)
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG, help="configuration folder")
     args = parser.parse_args(argv)
+    if not args.config.is_dir():
+        parser.error(f"configuration folder {args.config} not found; pass --config")
     asyncio.run(run_demo(args.config, out if out is not None else sys.stdout))
     return 0
 

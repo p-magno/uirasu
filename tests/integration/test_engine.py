@@ -109,6 +109,34 @@ def test_comments_on_an_unknown_post_are_noted() -> None:
     assert eng.notes == ["example/99: comments on an unknown post"]
 
 
+def test_comments_on_a_skipped_duplicate_are_noted() -> None:
+    eng, _, _ = engine()
+    run(eng.handle(post("1")), eng.handle(post("2")))
+    run(eng.handle(NewComments("example", "2", T0, (SourceComment(T0, "comprei"),))))
+    assert eng.notes[-1] == "example/2: comments on a skipped post"
+
+
+def test_two_publishers_with_the_same_ids_are_edited_apart() -> None:
+    out_a, out_b = io.StringIO(), io.StringIO()
+    hardware, general = TerminalPublisher(out_a), TerminalPublisher(out_b)
+    routing = CONFIG.model_copy(
+        update={
+            "destinations": tuple(
+                d.model_copy(update={"publisher": "other"}) if d.id == "public-general" else d
+                for d in CONFIG.destinations
+            )
+        }
+    )
+    eng = Engine(routing, {"terminal": hardware, "other": general}, InMemoryOfferRepository())
+    comments = (SourceComment(T0, "comprei"), SourceComment(T0, "peguei"))
+    run(eng.handle(post("1")), eng.handle(NewComments("example", "1", T0, comments)))
+    assert "terminal-1" in out_a.getvalue()
+    assert "terminal-1" in out_b.getvalue()  # both Publishers numbered their first message 1
+    run(eng.add_details("example", "1", ("Resumo.",)))
+    assert "== edit terminal-1 -> public-hardware ==" in out_a.getvalue()
+    assert "== edit terminal-1 -> public-general ==" in out_b.getvalue()
+
+
 def test_comments_that_are_not_enough_publish_nothing_more() -> None:
     eng, _, out = engine()
     run(eng.handle(post("1")))
@@ -148,3 +176,12 @@ def test_ended_edit_reaches_every_publication() -> None:
 
     assert asyncio.run(end()) == 1
     assert "Encerrada: esgotou ou o preço subiu." in publisher.shown("terminal-1")
+
+
+def test_example_affiliator_honours_the_contract() -> None:
+    from uirasu.adapters.example_affiliator import ExampleAffiliator
+
+    asyncio.run(contract.check_affiliator_contract(ExampleAffiliator()))
+    with_query = CanonicalUrl.parse("https://loja.example/produto?id=123")
+    link = asyncio.run(ExampleAffiliator().affiliate(with_query))
+    assert link.url == "https://loja.example/produto?id=123&tag=demo-20"

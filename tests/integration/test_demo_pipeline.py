@@ -30,6 +30,13 @@ def test_runs_offline_and_shows_every_path() -> None:
     resale = block(output, "== publish terminal-1 -> personal-resale [resale_opportunity] ==")
     assert "Margem líquida estimada: R$ 65,00 (21,7% sobre a compra)" in resale
     assert resale.endswith("https://www.amazon.com.br/dp/B0EXAMPLE1")  # no tag, no utm
+    # Self-referral guard: the public channel gets the demo Affiliate Link, the radar never does.
+    public = block(output, "== publish terminal-2 -> public-hardware [promotion] ==")
+    assert public.endswith("https://www.amazon.com.br/dp/B0EXAMPLE1?tag=demo-20")
+    for line in output.splitlines():
+        if "personal-resale" in line:
+            radar = block(output, line)
+            assert "tag=" not in radar
     assert "Vendedor verificado" in resale
     # Possible Price Bug: personal radar and, as a Great Deal, the general channel.
     for header in (
@@ -64,3 +71,9 @@ def test_the_demo_is_deterministic() -> None:
 def test_run_demo_returns_the_engine(tmp_path: Path) -> None:
     engine = asyncio.run(run_demo(DEFAULT_CONFIG, io.StringIO()))
     assert len(engine.notes) == 1
+
+
+def test_a_missing_configuration_folder_is_a_usage_error(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit) as caught:
+        main(["--config", str(tmp_path / "missing")], out=io.StringIO())
+    assert caught.value.code == 2

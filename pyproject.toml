@@ -59,6 +59,7 @@ example = "uirasu.adapters.example_source:example_source"
 terminal = "uirasu.adapters.terminal_publisher:terminal_publisher"
 
 [project.entry-points."uirasu.affiliators"]
+example = "uirasu.adapters.example_affiliator:example_affiliator"
 
 [tool.hatch.version]
 path = "src/uirasu/__init__.py"

@@ -55,6 +55,7 @@ ENTRY_POINTS = textwrap.dedent(
     """
     [uirasu.affiliators]
     private = uirasu_private_plugin:affiliator
+    broken = uirasu_private_plugin:broken
 
     [uirasu.publishers]
     not-a-publisher = uirasu_private_plugin:not_a_publisher
@@ -91,6 +92,7 @@ def private_package(tmp_path: Path) -> Iterator[Path]:
 def test_built_in_plugins_are_registered() -> None:
     assert "example" in available(SOURCES)
     assert "terminal" in available(PUBLISHERS)
+    assert "example" in available(AFFILIATORS)
     assert isinstance(load_source("example", "example"), ExampleSource)
     assert isinstance(load_publisher("terminal"), TerminalPublisher)
 
@@ -114,6 +116,7 @@ def test_an_external_package_registers_an_affiliator(private_package: Path) -> N
         (lambda: load_publisher("terminal"), "more than one package"),
         (lambda: load_source("wrong-id", "example"), "built Source 'another'"),
         (lambda: load_source("missing-module", "example"), "failed to load"),
+        (lambda: load_affiliator("broken"), "'broken' in uirasu.affiliators failed to build"),
     ],
 )
 def test_plugin_errors_name_the_group_and_plugin(load: object, message: str) -> None:

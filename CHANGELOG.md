@@ -184,8 +184,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `src/uirasu/app/engine.py`):** the Engine runs one Source event through the
   whole pipeline (normalize, store, dedup, classify, niche, seller, resale radar,
   Great Deal, route, `publishable_link`, format, publish, record) and edits
-  every publication of a post in Phase 2. `ExampleSource` and `TerminalPublisher`
-  are registered as `entry_points` plugins (one group per port, ADR 0037), and
+  every publication of a post in Phase 2. `ExampleSource`, `TerminalPublisher`,
+  and the offline `ExampleAffiliator` (a `tag=demo-20` link, so the demo shows
+  public links affiliated and the personal radar clean) are registered as
+  `entry_points` plugins (one group per port, ADR 0037), and
   `SourcePost` carries the seller data a Source knows (#27).
 - **TOML configuration (`src/uirasu/config/`, `config/examples/`):** one file per
   subject (`niches`, `sellers`, `curated`, `routing`, `sources`, `classification`) read with `tomllib`
