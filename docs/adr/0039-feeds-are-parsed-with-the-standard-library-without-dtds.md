@@ -10,7 +10,7 @@ The RSS/Atom Source (#49) reads XML from public feeds through the Egress HTTP Ga
 
 ## Decision
 
-Feeds are parsed with the standard library: `xml.parsers.expat` first checks the document and refuses it if it declares a DTD (`<!DOCTYPE`) or any entity, whatever its encoding; only then `xml.etree.ElementTree` builds the tree. The Source maps RSS 2.0 and Atom 1.0 itself. The gateway's `max_body_bytes` caps the size of a feed.
+Feeds are parsed with the standard library: `xml.parsers.expat` first checks the document and refuses it if it declares a DTD (`<!DOCTYPE`) or any entity, in every encoding expat reads (a feed in an encoding it cannot read, such as `shift_jis`, is refused as unreadable); only then `xml.etree.ElementTree` builds the tree. The Source maps RSS 2.0 and Atom 1.0 itself. The gateway's `max_body_bytes` caps the size of a feed.
 
 **User rationale:** The owner chose the standard library (A) so reading feeds adds no dependency, as with the HTTP stack and the migrations he chose before (ADR 0014); refusing every DTD closes both attacks on any Python version.
 

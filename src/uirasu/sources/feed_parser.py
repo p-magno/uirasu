@@ -68,8 +68,12 @@ def _check_no_dtd(body: bytes) -> None:
     parser.EntityDeclHandler = _refuse
     try:
         parser.Parse(body, True)
+    except FeedError:
+        raise
     except expat.ExpatError as error:
         raise FeedError(f"the feed is not well-formed XML: {error}") from None
+    except (ValueError, LookupError) as error:  # "shift_jis", an unknown name: expat cannot read it
+        raise FeedError(f"the feed's encoding cannot be read: {error}") from None
 
 
 def _local(tag: str) -> str:

@@ -34,7 +34,16 @@ from uirasu.domain.money import MARKET_BR
 from uirasu.gateway.client import EgressHttpGateway
 from uirasu.gateway.rate_limit import RateLimiter
 from uirasu.plugins import PluginError, load_source
-from uirasu.ports.http_client import HttpRequest, HttpResponse, RateLimitExhaustedError
+from uirasu.ports.http_client import (
+    HttpRequest,
+    HttpResponse,
+    RateLimitExhaustedError,
+    RedirectLimitError,
+    ResponseTooLargeError,
+    RobotsDisallowedError,
+    SsrfViolationError,
+    TransportError,
+)
 from uirasu.ports.source import SourcePost
 from uirasu.sources.rss_feed import FEEDS_ENV, RssFeedSource
 
@@ -249,17 +258,37 @@ def test_refusals_and_bad_feeds_are_logged_and_polling_goes_on(logs: io.StringIO
     client = ScriptedClient(
         refused,
         RateLimitExhaustedError("busy", url=URL, retry_after_seconds=60),
+        RobotsDisallowedError("robots.txt disallows this URL", url=URL),
+        SsrfViolationError("internal address", url=URL),
+        RedirectLimitError("too many redirects", url=URL, hops=10),
+        ResponseTooLargeError("body is larger than 2097152 bytes", url=URL),
         ok(b"<!DOCTYPE rss><rss/>"),
+        ok(b'<?xml version="1.0" encoding="shift_jis"?><rss><channel/></rss>'),
         ok(FEED),
     )
-    assert len(collect(source(client, polls=4))) == 2
-    problems = [(e["level"], e["message"]) for e in entries(logs)]
+    assert len(collect(source(client, polls=9))) == 2
+    problems = [(e["level"], e["message"], e.get("error_type")) for e in entries(logs)]
     assert problems == [
-        ("warning", "feed answered an error status"),
-        ("warning", "feed rate limited"),
-        ("error", "feed could not be read"),
+        ("warning", "feed answered an error status", None),
+        ("warning", "feed rate limited", None),
+        ("warning", "feed refused by the gateway", "RobotsDisallowedError"),
+        ("warning", "feed refused by the gateway", "SsrfViolationError"),
+        ("warning", "feed refused by the gateway", "RedirectLimitError"),
+        ("error", "feed could not be read", None),
+        ("error", "feed could not be read", None),
+        ("error", "feed could not be read", None),
     ]
     assert entries(logs)[0]["status"] == 403
+
+
+def test_a_network_failure_ends_the_stream_for_the_runner_to_restart() -> None:
+    # TransportError is transient: run_forever restarts the stream, which keeps what it has seen.
+    client = ScriptedClient(ok(FEED), TransportError("connection reset", url=URL))
+    src = source(client, polls=2)
+    with pytest.raises(TransportError):
+        collect(src)
+    client.answers += [ok(FEED), ok(FEED)]
+    assert collect(src) == []  # restarted: what it already posted is not posted again
 
 
 def test_closing_the_stream_closes_the_client() -> None:

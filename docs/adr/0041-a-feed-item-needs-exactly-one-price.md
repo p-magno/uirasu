@@ -10,7 +10,7 @@ RSS and Atom have no price field. A wrong price is dangerous in a deal: reading 
 
 ## Decision
 
-The price of a feed item comes from the element or attribute named by the feed's `price_field` when there is one (`price` or `merchant@price`, matched by local name). Otherwise it comes from the title, only when the title holds **exactly one** price in the feed's Market format. A title with no price, with several prices, or with an installment price ("10x de R$ 29,90") is skipped, and the skip is logged with the whole title and the reason.
+The price of a feed item comes from the element or attribute named by the feed's `price_field` when there is one (`price` or `merchant@price`, matched by local name). Otherwise it comes from the title, only when the title holds **exactly one** price in the feed's Market format. A title with no price, with several prices, or whose only price is not the product's price is skipped: an installment ("10x de R$ 29,90", "em 10 vezes"), a discount amount ("R$ 50 off", "cupom de R$ 20", "R$ 30 de desconto"), or a unit price ("R$ 29,90/mês", "R$ 49,90 por kg"). Each skip is logged with the whole title and the reason.
 
 **User rationale:** The owner chose this rule (q1) to start safe and to collect the skipped titles in the logs; once their patterns are known, per-feed rules (q3) can be written from them.
 

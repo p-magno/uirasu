@@ -14,8 +14,10 @@ from uirasu.sources.rss_feed import TitlePrice, title_price
 pytestmark = pytest.mark.property
 
 amounts = st.decimals(min_value=Decimal("0.01"), max_value=Decimal("999999.99"), places=2)
-# Words without digits, "$", or the letters of installment words ("juros", "parcela", "10x").
-words = st.text(alphabet="abcdefghiklmnoqrstuvwyz ", max_size=30)
+# Words that can never spell a price context: no digits or "$", and none of the letters that
+# installment, discount, and unit words need ("juros", "parcela", "vezes", "off", "desconto",
+# "ao mês", "por kg").
+words = st.text(alphabet="bcghiklnqrstuwy ", max_size=30)
 
 
 def shown(amount: Decimal) -> str:

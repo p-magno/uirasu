@@ -17,6 +17,8 @@ pytestmark = pytest.mark.unit
         ("SSD Kingston NV2 1TB R$299", "R$299"),
         ("Notebook Acer R$ 1.299,90.", "R$ 1.299,90"),
         ("(R$ 49,90) Mouse Logitech", "R$ 49,90"),
+        ("Fone JBL R$ 149 no Pix com cupom CUPOM10", "R$ 149"),
+        ("Fone JBL R$ 149 à vista, 30% off no app", "R$ 149"),
     ],
 )
 def test_a_title_with_one_price_gives_it(title: str, price: str) -> None:
@@ -34,6 +36,18 @@ def test_a_title_with_one_price_gives_it(title: str, price: str) -> None:
         ("Notebook em 12 x R$ 50,00", "installment price"),
         ("Notebook em 10X sem juros de R$ 299,90", "installment price"),
         ("Geladeira R$ 3.999 em parcelas", "installment price"),
+        ("Fone R$ 299 em 10 vezes", "installment price"),
+        ("Fone R$ 299 em até 10 vezes", "installment price"),
+        ("R$ 299 12xR$ 30", "several prices"),
+        ("R$ 50 OFF no Fone", "discount amount"),
+        ("Cupom R$ 20 off em compras acima", "discount amount"),
+        ("Cupom de R$ 20 em compras na loja", "discount amount"),
+        ("Fone com R$ 30 de desconto", "discount amount"),
+        ("Fone com cashback de R$ 15", "discount amount"),
+        ("Streaming R$ 29,90/mês", "unit price"),
+        ("Streaming R$ 29,90 / mês", "unit price"),
+        ("Plano R$ 299 ao ano", "unit price"),
+        ("Café R$ 49,90 por kg", "unit price"),
     ],
 )
 def test_other_titles_are_skipped_with_the_reason(title: str, reason: str) -> None:

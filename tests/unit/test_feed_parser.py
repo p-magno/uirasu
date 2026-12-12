@@ -159,6 +159,8 @@ class TestNoDtd:
 @pytest.mark.parametrize(
     ("body", "message"),
     [
+        (b'<?xml version="1.0" encoding="shift_jis"?><rss><channel/></rss>', "encoding"),
+        (b'<?xml version="1.0" encoding="x-bad"?><rss><channel/></rss>', "encoding"),
         (b"<rss><channel><item>", "well-formed"),
         (b"<rss><channel><title>&nbsp;</title></channel></rss>", "well-formed"),
         (b"<html><body/></html>", "RSS 2.0 or Atom"),

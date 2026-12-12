@@ -242,8 +242,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   refuses any DTD or entity declaration, closing XXE and entity expansion
   (ADR 0039). The plugin reads its own `feeds.toml`, found through
   `UIRASU_FEEDS` (ADR 0040). A price comes from the feed's `price_field`, or
-  from a title with exactly one price that mentions no installments; every
-  skipped item is logged once with its whole title and the reason (ADR 0041).
+  from a title with exactly one price that is not an installment, a discount
+  amount, or a unit price; every skipped item is logged once with its whole
+  title and the reason (ADR 0041). Gateway refusals (robots.txt, internal
+  addresses, redirect loops) and unreadable feeds are logged and the next poll
+  tries again; a network failure ends the stream for the runner to restart.
   Only feeds of the Engine's Market (Brazil) are published until #47/#48 (#49).
 - **TOML configuration (`src/uirasu/config/`, `config/examples/`):** one file per
   subject (`niches`, `sellers`, `curated`, `routing`, `sources`, `classification`) read with `tomllib`

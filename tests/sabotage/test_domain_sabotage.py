@@ -364,6 +364,13 @@ CATALOG = [
         ("tests/unit/test_feed_price.py", "tests/property/test_feed_price_properties.py"),
     ),
     Defect(
+        "a discount amount or a unit price in a feed title is taken for the price",
+        "src/uirasu/sources/rss_feed.py",
+        "    if contexts[0] is not None:",
+        "    if False:",
+        ("tests/unit/test_feed_price.py",),
+    ),
+    Defect(
         "an installment in a feed title is taken for the price",
         "src/uirasu/sources/rss_feed.py",
         "    if _mentions_installments(title):",
