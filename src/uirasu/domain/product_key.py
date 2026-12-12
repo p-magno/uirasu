@@ -333,6 +333,8 @@ def resolve_product_key(
         if not isinstance(key, ProductKey):
             raise ProductKeyError(f"extra_keys must contain ProductKey values, got {key!r}.")
     if gtin is not None:
+        if not isinstance(gtin, str):
+            raise ProductKeyError(f"gtin must be a str or None, got {type(gtin).__name__}.")
         normalized = normalize_gtin(gtin)
         if normalized is not None:
             candidates.append(ProductKey(ProductKeyKind.GTIN, normalized))

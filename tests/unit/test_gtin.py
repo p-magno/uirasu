@@ -81,13 +81,28 @@ class TestNormalize:
             "0200000",  # EAN-8 prefix 0: restricted
             "2123456",  # EAN-8 prefix 2: restricted
             "9001234567890",  # GTIN-14 indicator 9: variable measure
+            "977123456700",  # ISSN: every issue of a magazine shares it
+            "1000000000000",  # GTIN-14 on the all-zero base
+            "1000000200000",  # GTIN-14 on a reserved EAN-8 (prefix 2)
+            "1000002123456",
+            "1020000000000",  # GTIN-14 on a reserved EAN-13 (prefix 02)
         ],
     )
     def test_store_internal_and_coupon_numbers_are_none(self, body: str) -> None:
         raw = body + str(gs1_check_digit(body))
         assert normalize_gtin(raw) is None
 
-    @pytest.mark.parametrize("body", ["030000000000", "060000000000", "979000000000", "3123456"])
+    @pytest.mark.parametrize(
+        "body",
+        [
+            "030000000000",
+            "060000000000",
+            "978000000000",
+            "979000000000",
+            "3123456",
+            "1000003123456",
+        ],
+    )
     def test_neighbors_of_reserved_ranges_are_valid(self, body: str) -> None:
         raw = body + str(gs1_check_digit(body))
         assert normalize_gtin(raw) == raw.zfill(14)

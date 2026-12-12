@@ -321,10 +321,17 @@ class TestGtinLayer:
 
     def test_same_ean_in_two_stores_is_one_product(self) -> None:
         amazon = CanonicalUrl.parse("https://www.amazon.com.br/dp/B0BBWH1R8H")
-        title = "SSD Kingston NV2 1TB"
-        one = resolve_product_key(url=amazon, title=title, gtin="7891000100103")
-        other = resolve_product_key(url=None, title="Kingston NV2 1 TB", gtin="07891000100103")
+        kabum = CanonicalUrl.parse("https://www.kabum.com.br/produto/123456/ssd-1tb")
+        one = resolve_product_key(url=amazon, title="SSD Kingston NV2 1TB", gtin="7891000100103")
+        other = resolve_product_key(url=kabum, title="Kingston NV2 1 TB", gtin="07891000100103")
         assert one == other == ProductKey(ProductKeyKind.GTIN, "07891000100103")
+        without = resolve_product_key(url=kabum, title="Kingston NV2 1 TB")
+        assert without == ProductKey(ProductKeyKind.NATIVE, "kabum:123456")
+
+    @pytest.mark.parametrize("gtin", [7891000100103, b"7891000100103"])
+    def test_gtin_must_be_text(self, gtin: object) -> None:
+        with pytest.raises(ProductKeyError, match="gtin must be a str"):
+            resolve_product_key(title="SSD", gtin=gtin)  # type: ignore[arg-type]
 
     @pytest.mark.parametrize("gtin", ["7891000100104", "2000000000008", "", "not a code"])
     def test_invalid_gtin_falls_back_to_native_id(self, gtin: str) -> None:

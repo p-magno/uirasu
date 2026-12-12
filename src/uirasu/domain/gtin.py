@@ -11,9 +11,12 @@ product across stores:
 - wrong length (only 8, 12, 13, or 14 digits), non-digits, or a wrong GS1 check digit;
 - numbers GS1 reserves for use inside one company or region and for coupons and receipts
   (EAN-13 prefixes ``02``, ``04``, ``05``, ``2``, ``980``-``984``, ``99``; EAN-8 prefixes ``0`` and
-  ``2``), which two stores may reuse for different things;
-- GTIN-14 indicator ``9`` (variable-measure items, priced by weight). The all-zero number falls in
-  the reserved EAN-8 range.
+  ``2``), which two stores may reuse for different things. The rule reads the base number, so a
+  GTIN-14 built on a reserved number (``1`` + ``00000`` + a reserved EAN-8) is refused too, and the
+  all-zero number falls in the reserved EAN-8 range;
+- ISSN prefix ``977``: every issue of a magazine shares one EAN-13 (the issue number is a separate
+  add-on), so it would merge different issues;
+- GTIN-14 indicator ``9`` (variable-measure items, priced by weight).
 
 Spaces and hyphens between digits are ignored. Pure and zero-I/O; standard library only.
 """
@@ -24,9 +27,9 @@ __all__ = ["gs1_check_digit", "normalize_gtin"]
 
 _LENGTHS = frozenset({8, 12, 13, 14})
 _SEPARATORS = str.maketrans("", "", " -")
-_GTIN8_PAD = "000000"
+_GTIN8_IN_GTIN13 = "00000"
 _RESTRICTED_GTIN8 = ("0", "2")
-_RESTRICTED_GTIN13 = ("02", "04", "05", "2", "980", "981", "982", "983", "984", "99")
+_RESTRICTED_GTIN13 = ("02", "04", "05", "2", "977", "980", "981", "982", "983", "984", "99")
 _VARIABLE_MEASURE = "9"
 
 
@@ -53,8 +56,9 @@ def normalize_gtin(raw: str) -> str | None:
     gtin14 = digits.zfill(14)
     if gtin14.startswith(_VARIABLE_MEASURE):
         return None
-    if gtin14.startswith(_GTIN8_PAD):
-        restricted = gtin14[len(_GTIN8_PAD) :].startswith(_RESTRICTED_GTIN8)
+    base = gtin14[1:]  # the GTIN-13 without the GTIN-14 indicator digit
+    if base.startswith(_GTIN8_IN_GTIN13):
+        restricted = base[len(_GTIN8_IN_GTIN13) :].startswith(_RESTRICTED_GTIN8)
     else:
-        restricted = gtin14[1:].startswith(_RESTRICTED_GTIN13)
+        restricted = base.startswith(_RESTRICTED_GTIN13)
     return None if restricted else gtin14

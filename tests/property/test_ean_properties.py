@@ -30,6 +30,22 @@ def test_a_barcode_with_its_check_digit_is_valid_or_reserved(body: str) -> None:
     )
 
 
+_UNRESERVED_PREFIXES = st.sampled_from(["789", "40", "50", "76", "978", "001", "3"])
+
+
+@given(_UNRESERVED_PREFIXES, st.integers(0, 10**9))
+def test_unreserved_barcodes_always_normalize(prefix: str, number: int) -> None:
+    """A wrong refusal cannot hide behind the 'or reserved' branch above.
+
+    The prefixes are EAN-13 prefixes outside every reserved range; a body starting with 0 is also
+    checked as the UPC-A it is.
+    """
+    code = _with_check((prefix + str(number).zfill(12))[:12])
+    assert normalize_gtin(code) == code.zfill(14)
+    if code.startswith("0"):
+        assert normalize_gtin(code[1:]) == code.zfill(14)
+
+
 @given(_BODIES, st.data())
 def test_any_single_digit_error_is_detected(body: str, data: st.DataObject) -> None:
     code = _with_check(body)
@@ -59,7 +75,10 @@ def test_normalization_is_stable_and_padding_does_not_change_identity(body: str)
     result = normalize_gtin(code)
     assume(result is not None)
     assert normalize_gtin(result) == result
-    assert normalize_gtin(code.zfill(14)) == result
+    for width in range(len(code), 15):  # every padding: UPC-A as 13 digits, EAN-8 as 12, ...
+        padded = code.zfill(width)
+        if len(padded) in (8, 12, 13, 14):
+            assert normalize_gtin(padded) == result
 
 
 @given(_BODIES, st.lists(st.sampled_from([" ", "-"]), max_size=4), st.data())
