@@ -20,6 +20,7 @@ from uirasu.adapters.sqlite_repository import (
 from uirasu.adapters.terminal_publisher import TerminalPublisher
 from uirasu.app.engine import Engine
 from uirasu.config.loader import load_config
+from uirasu.domain.anomaly import PriceAnomaly
 from uirasu.demo import DEFAULT_CONFIG
 from uirasu.domain.money import MARKET_BR, Money
 from uirasu.domain.offer import OfferNormalizer, RawOffer
@@ -114,6 +115,9 @@ def test_a_curated_product_never_takes_the_anomaly_path() -> None:
                 key, Money(Decimal("599.90"), "BRL"), T0 - timedelta(days=10, hours=i), "h"
             )
         )
+    curated = OfferNormalizer(MARKET_BR).normalize(raw("SSD Kingston NV2 1TB", "300,00", url))
+    decision = eng._decide(curated, None)
+    assert not any(isinstance(found, PriceAnomaly) for _, found in decision.alerts)
     handle(eng, SourcePost("example", "1", T0, raw("SSD Kingston NV2 1TB", "300,00", url)))
     shown = out.getvalue()
     assert "Margem líquida estimada: R$ 65,00 (21,7% sobre a compra)" in shown
