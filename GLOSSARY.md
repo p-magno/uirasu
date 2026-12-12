@@ -88,6 +88,10 @@ _Avoid_: Channel, chat, output, group
 A policy mapping an **Offer**'s **Market**, **Niche**, and classification (**Promotion**, **Possible Price Bug**, or **Resale Opportunity**) to one or more **Destinations**.
 _Avoid_: Dispatch rule, channel mapping
 
+**Great Deal**:
+An **Offer** good enough for a great-deals-only **Destination** (such as a general channel): its price is at or below a target price the owner lists for the product, it is a **Possible Price Bug**, or its source post receives enough purchase comments within minutes (the community signal).
+_Avoid_: Top deal, hot deal, best offer
+
 **Publisher**:
 A domain boundary responsible for delivering an **Offer** to a **Destination** and updating a previously delivered message in place.
 _Avoid_: Forwarder, sender, poster
