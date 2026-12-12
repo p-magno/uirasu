@@ -89,7 +89,7 @@ A policy mapping an **Offer**'s **Market**, **Niche**, and classification (**Pro
 _Avoid_: Dispatch rule, channel mapping
 
 **Great Deal**:
-An **Offer** good enough for a great-deals-only **Destination** (such as a general channel): its price is at or below a target price the owner lists for the product, it is a **Possible Price Bug**, or its source post receives enough purchase comments within minutes (the community signal).
+An **Offer** good enough for a great-deals-only **Routing Rule** (such as the one feeding a general channel): its price is at or below a target price the owner lists for the product, it is a **Possible Price Bug**, or its source post receives enough purchase comments within minutes (the community signal).
 _Avoid_: Top deal, hot deal, best offer
 
 **Publisher**:

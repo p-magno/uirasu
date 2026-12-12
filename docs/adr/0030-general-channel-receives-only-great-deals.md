@@ -22,7 +22,7 @@ The third purchase comment arrives a median of 9 minutes after the post. The mos
 ## Decision
 
 1. Every rule that matches an Offer applies (additive): a niche channel receives every Offer of its niche.
-2. A Destination can be **great deals only**. The general channel is one: it receives an Offer of any niche only when the Offer is a **Great Deal**, which is any of:
+2. A Routing Rule can be **great deals only**. The general channel's rule (every niche, `*`) is one: the channel receives an Offer of any niche only when the Offer is a **Great Deal**, which is any of:
    - **Target price:** the Offer is a product the owner lists with a target price (for example a PS5 at R$ 1,500 or less, an AW2725QF monitor at R$ 2,000 or less) and its price is at or below that target. It goes out immediately.
    - **Possible Price Bug** (ADR 0005). It goes out immediately.
    - **Community signal:** the source post receives at least 2 purchase comments within 15 minutes. It goes out when the signal arrives.
