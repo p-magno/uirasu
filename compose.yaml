@@ -5,7 +5,9 @@ services:
   uirasu:
     build: .
     image: uirasu:local
+    user: "10001"
     read_only: true
+    tmpfs: [/tmp]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     network_mode: none  # the sample needs no network

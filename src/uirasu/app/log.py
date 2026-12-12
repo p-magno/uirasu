@@ -6,9 +6,10 @@ never reach the output:
 
 - a field whose name looks secret (``token``, ``secret``, ``password``, ``api_key``,
   ``authorization``, ``cookie``, ``session``) is replaced by ``[redacted]``;
-- inside every text (the message, field values, tracebacks), bearer tokens, Telegram bot tokens,
-  ``sk-``/``ghp_``-style API keys, and the values of secret-looking URL query parameters are
-  replaced by ``[redacted]``.
+- inside every text (the message, field values, tracebacks): bearer and basic credentials,
+  Telegram bot tokens (also inside ``/bot<token>/`` URLs), Discord webhook tokens, ``sk-``/``ghp_``
+  API keys, passwords in URLs (``user:pass@``), ``name: value`` or ``name=value`` pairs whose name
+  looks secret, and secret-looking URL query parameters are replaced by ``[redacted]``.
 
 ``configure(level)`` installs the formatter on the root logger.
 """
@@ -29,11 +30,17 @@ _SECRET_NAME = re.compile(
     r"token|secret|passw(or)?d|api[_-]?key|authorization|cookie|session", re.IGNORECASE
 )
 _SECRET_TEXT = (
-    re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]+"),
-    re.compile(r"\b\d{6,12}:[A-Za-z0-9_-]{30,}\b"),  # Telegram bot token
+    re.compile(r"(?i)\b(?:bearer|basic)\s+[A-Za-z0-9._~+/=-]+"),
+    re.compile(r"(?<![0-9])\d{6,12}:[A-Za-z0-9_-]{30,}"),  # Telegram bot token, also after /bot
     re.compile(r"\b(?:sk|pk|rk)-[A-Za-z0-9_-]{16,}\b"),  # API keys such as OpenAI's
     re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}\b"),  # GitHub tokens
 )
+_SECRET_PAIR = re.compile(
+    r"(?i)\b((?:x-)?(?:api[_-]?key|apikey|token|secret|passw(?:or)?d|pwd)\s*[:=]\s*)"
+    r"(?!\[redacted\])[^\s,;&\"']+"
+)
+_URL_PASSWORD = re.compile(r"(?i)(\b[a-z][a-z0-9+.-]*://[^/\s:@]+:)[^/\s@]+(@)")
+_WEBHOOK = re.compile(r"(?i)(/api/webhooks/\d+/)[A-Za-z0-9_-]+")
 _SECRET_QUERY = re.compile(
     r"(?i)([?&](?:[a-z0-9_]*(?:token|secret|key|signature|password|auth)[a-z0-9_]*)=)[^&#\s]+"
 )
@@ -48,7 +55,10 @@ def redact(text: str) -> str:
     """``text`` with every recognizable secret replaced by ``[redacted]``."""
     for pattern in _SECRET_TEXT:
         text = pattern.sub(REDACTED, text)
-    return _SECRET_QUERY.sub(lambda m: m.group(1) + REDACTED, text)
+    text = _URL_PASSWORD.sub(lambda m: m.group(1) + REDACTED + m.group(2), text)
+    text = _WEBHOOK.sub(lambda m: m.group(1) + REDACTED, text)
+    text = _SECRET_QUERY.sub(lambda m: m.group(1) + REDACTED, text)
+    return _SECRET_PAIR.sub(lambda m: m.group(1) + REDACTED, text)
 
 
 def _clean(name: str, value: Any) -> Any:

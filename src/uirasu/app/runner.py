@@ -3,8 +3,10 @@
 ``run_once(source, engine)`` reads a Source's stream until it ends. A **malformed** payload (raw
 Offer data the normalizer refuses) is logged as a structured error and skipped, so one bad post
 never stops the others. Transient network failures while publishing are retried by the Engine's
-``RetryPolicy``. Any other exception is **not** swallowed: it is logged with its traceback and
-raised, because it means a bug or a broken adapter.
+``RetryPolicy``; when retries run out, the failure is logged as an error and the batch goes on
+(the post keeps the publications it got, and a replay completes it). Any other exception is
+**not** swallowed: it is logged with its traceback and raised, because it means a bug or a broken
+adapter.
 
 ``run_forever(source, engine)`` keeps a live Source running: when its stream ends or fails with a
 transient error, it waits ``restart_delay`` seconds and starts it again; other errors stop it.
@@ -24,11 +26,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from uirasu.adapters.memory_offer_repository import InMemoryOfferRepository
-from uirasu.app.engine import Engine
+from uirasu.app.engine import Engine, MalformedPostError
 from uirasu.app.log import configure
 from uirasu.app.retry import TRANSIENT
 from uirasu.config.loader import load_config
-from uirasu.domain.offer import OfferError
 from uirasu.plugins import load_affiliator, load_publisher, load_source
 from uirasu.ports.source import Source
 
@@ -43,6 +44,7 @@ class RunReport:
 
     handled: int = 0
     malformed: int = 0
+    failed: int = 0
 
 
 async def run_once(source: Source, engine: Engine) -> RunReport:
@@ -53,7 +55,7 @@ async def run_once(source: Source, engine: Engine) -> RunReport:
         async for event in stream:
             try:
                 await engine.handle(event)
-            except OfferError as error:
+            except MalformedPostError as error:
                 report.malformed += 1
                 _log.error(
                     "malformed offer skipped",
@@ -61,6 +63,17 @@ async def run_once(source: Source, engine: Engine) -> RunReport:
                         "source": event.source,
                         "post_id": event.post_id,
                         "reason": str(error),
+                    },
+                )
+                continue
+            except TRANSIENT as error:
+                report.failed += 1  # retries ran out: logged, and the batch goes on
+                _log.error(
+                    "publishing failed after retries",
+                    extra={
+                        "source": event.source,
+                        "post_id": event.post_id,
+                        "error_type": type(error).__name__,
                     },
                 )
                 continue
@@ -76,7 +89,12 @@ async def run_once(source: Source, engine: Engine) -> RunReport:
             await close()
     _log.info(
         "source pass finished",
-        extra={"source": source.id, "handled": report.handled, "malformed": report.malformed},
+        extra={
+            "source": source.id,
+            "handled": report.handled,
+            "malformed": report.malformed,
+            "failed": report.failed,
+        },
     )
     return report
 
@@ -93,6 +111,8 @@ async def run_forever(
 
     ``passes`` bounds the number of passes (tests); ``None`` runs until cancelled.
     """
+    if isinstance(restart_delay, bool) or not restart_delay > 0:
+        raise ValueError("restart_delay must be a positive number of seconds.")
     done = 0
     while passes is None or done < passes:
         try:
@@ -123,13 +143,20 @@ def build_engine(config_dir: Path, affiliator: str | None) -> tuple[Engine, list
     return engine, sources
 
 
+def _positive_seconds(text: str) -> float:
+    value = float(text)
+    if not value > 0:
+        raise argparse.ArgumentTypeError("must be a positive number of seconds")
+    return value
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """``python -m uirasu run``."""
     parser = argparse.ArgumentParser(prog="python -m uirasu run")
     parser.add_argument("--config", type=Path, required=True, help="configuration folder")
     parser.add_argument("--affiliator", help="Affiliator plugin for third-party Destinations")
     parser.add_argument("--once", action="store_true", help="read each Source until it ends")
-    parser.add_argument("--restart-delay", type=float, default=30.0)
+    parser.add_argument("--restart-delay", type=_positive_seconds, default=30.0)
     args = parser.parse_args(argv)
     configure()
     engine, sources = build_engine(args.config, args.affiliator)

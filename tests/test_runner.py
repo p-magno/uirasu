@@ -111,14 +111,53 @@ def test_retries_transient_error_then_succeeds(logs: io.StringIO) -> None:
     assert [e["attempt"] for e in retries] == [1, 2]
 
 
-def test_a_third_timeout_is_raised_not_swallowed(logs: io.StringIO) -> None:
-    with pytest.raises(TransportError):
+def test_when_retries_run_out_the_failure_is_logged_and_the_batch_goes_on(
+    logs: io.StringIO,
+) -> None:
+    publisher = Flaky(failures=3)
+    eng = engine(publisher)
+    source = ScriptedSource(post("1", "Water Cooler 240mm ARGB"), post("2", "SSD NVMe 2TB Gen4"))
+    report = asyncio.run(run_once(source, eng))
+    assert report == RunReport(handled=1, malformed=0, failed=1)
+    (error,) = [e for e in entries(logs) if e["message"] == "publishing failed after retries"]
+    assert (error["post_id"], error["error_type"]) == ("1", "TransportError")
+    # The post kept no publication; replaying it publishes what is missing, once.
+    asyncio.run(eng.handle(post("1", "Water Cooler 240mm ARGB")))
+    asyncio.run(eng.handle(post("1", "Water Cooler 240mm ARGB")))
+    assert eng.notes[-2:] == [
+        "example/1: replayed post, missing publications done",
+        "example/1: replayed post, skipped",
+    ]
+    stored = eng.offers.get("example", "1")
+    assert stored is not None
+    assert len(stored.publications) == 1
+
+
+def test_unexpected_errors_are_logged_and_raised(logs: io.StringIO) -> None:
+    class Broken(TerminalPublisher):
+        async def publish(self, destination: Destination, message: AlertMessage) -> str:
+            raise KeyError("bug")
+
+    with pytest.raises(KeyError):
         asyncio.run(
-            run_once(ScriptedSource(post("1", "Water Cooler 240mm ARGB")), engine(Flaky(3)))
+            run_once(ScriptedSource(post("1", "Water Cooler 240mm ARGB")), engine(Broken()))
         )
     failed = [e for e in entries(logs) if e["message"] == "event failed"]
     assert failed[0]["post_id"] == "1"
-    assert "TransportError" in str(failed[0]["error"])
+    assert "KeyError" in str(failed[0]["error"])
+
+
+def test_an_internal_offer_error_is_not_mistaken_for_a_malformed_post() -> None:
+    from uirasu.domain.offer import OfferError
+
+    eng = engine()
+
+    def broken_decision(*_: object) -> None:
+        raise OfferError("a bug building an Offer")
+
+    eng._decide = broken_decision  # type: ignore[method-assign]
+    with pytest.raises(OfferError):
+        asyncio.run(run_once(ScriptedSource(post("1", "Water Cooler 240mm ARGB")), eng))
 
 
 def test_logs_and_continues_on_malformed_offer(logs: io.StringIO) -> None:
@@ -128,7 +167,7 @@ def test_logs_and_continues_on_malformed_offer(logs: io.StringIO) -> None:
         post("3", "SSD NVMe 2TB Gen4"),
     )
     report = asyncio.run(run_once(source, engine()))
-    assert report == RunReport(handled=2, malformed=1)
+    assert report == RunReport(handled=2, malformed=1, failed=0)
     (error,) = [e for e in entries(logs) if e["level"] == "error"]
     assert (error["message"], error["source"], error["post_id"]) == (
         "malformed offer skipped",
@@ -193,6 +232,12 @@ def test_run_forever_restarts_after_an_end_and_a_transient_failure(logs: io.Stri
     assert any(e["message"] == "source failed transiently, restarting" for e in entries(logs))
 
 
+@pytest.mark.parametrize("delay", [0, -1, True])
+def test_restart_delay_must_be_positive(delay: object) -> None:
+    with pytest.raises(ValueError, match="restart_delay"):
+        asyncio.run(run_forever(ScriptedSource(), engine(), restart_delay=delay, passes=1))  # type: ignore[arg-type]
+
+
 def test_run_forever_stops_on_other_errors() -> None:
     source = ScriptedSource(fail=RuntimeError("bug"))
     with pytest.raises(RuntimeError):
@@ -210,6 +255,16 @@ class TestRedaction:
             ("ghp_abcdefghijklmnopqrstuvwxyz1234 leaked", "leaked", "ghp_abcdef"),
             ("https://api.example/x?id=1&access_token=SECRET&page=2", "page=2", "SECRET"),
             ("https://x.example/?api_key=K&sig=1", "sig=1", "=K"),
+            (
+                "POST https://api.telegram.org/bot123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw/send",
+                "/send",
+                "AAHdq",
+            ),
+            ("https://u:p4ss@host.example/x", "host.example", "p4ss"),
+            ("Authorization: Basic dXNlcjpwYXNz", "Authorization", "dXNlcjpwYXNz"),
+            ("X-Api-Key: abcd1234efgh5678", "X-Api-Key", "abcd1234"),
+            ("login with password=hunter2 now", "now", "hunter2"),
+            ("https://discord.com/api/webhooks/123456/AbCdEf-gh_ij", "123456", "AbCdEf"),
         ],
     )
     def test_secrets_in_text(self, text: str, kept: str, gone: str) -> None:
@@ -285,6 +340,10 @@ class TestCommandLine:
         assert module_main(["run", "--config", str(DEFAULT_CONFIG), "--once"]) == 0
         logging.getLogger().handlers.clear()
 
+    def test_restart_delay_option_must_be_positive(self) -> None:
+        with pytest.raises(SystemExit):
+            main(["--config", str(DEFAULT_CONFIG), "--restart-delay", "0"])
+
     def test_run_forever_from_the_command_line(self, monkeypatch: pytest.MonkeyPatch) -> None:
         seen: list[float] = []
 
@@ -316,3 +375,15 @@ def test_a_source_without_aclose_is_read_to_the_end() -> None:
             return self.items.pop()
 
     assert asyncio.run(run_once(Plain(), engine())) == RunReport(handled=1, malformed=0)  # type: ignore[arg-type]
+
+
+def test_a_replayed_duplicate_is_still_skipped() -> None:
+    eng = engine()
+    first = post("1", "Water Cooler 240mm ARGB")
+    duplicate = SourcePost("example", "2", T0, first.offer)
+    for event in (first, duplicate, duplicate):
+        asyncio.run(eng.handle(event))
+    assert eng.notes == [
+        "example/2: duplicate offer, skipped",
+        "example/2: replayed post, skipped",
+    ]
