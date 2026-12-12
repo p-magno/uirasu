@@ -13,7 +13,8 @@ currency safety in Money; both Possible Price Bug triggers, its warning, and its
 the price baseline; seller reliability, where missing data is ``unreported`` and ``caution``
 blocks automatic resale alerts (ADR 0005); and routing, where a ``personal`` Destination never gets
 an Affiliate Link, a Source that did not opt in never reaches a public channel (ADR 0006), and the
-general channel gets only Great Deals, with exact Great Deal thresholds (ADR 0030).
+general channel gets only Great Deals, with exact Great Deal thresholds (ADR 0030); and the post
+state a restart must keep, its comments, seller, and published alerts (ADR 0038).
 
 The child pytest runs isolated from the parent: ``PYTEST_ADDOPTS`` and coverage variables are
 removed, the coverage plugin is disabled, and ``PYTHONPATH`` points at the copy.
@@ -324,6 +325,27 @@ CATALOG = [
         "level = ReliabilityLevel.UNREPORTED if seller is None else seller.level",
         "level = ReliabilityLevel.VERIFIED if seller is None else seller.level",
         ("tests/unit/test_formatter.py",),
+    ),
+    Defect(
+        "comments received before a restart stop counting for the community signal",
+        "src/uirasu/app/engine.py",
+        "comments = (*stored.comments, *event.comments)",
+        "comments = event.comments",
+        ("tests/integration/test_restart.py",),
+    ),
+    Defect(
+        "the seller is not stored with the post",
+        "src/uirasu/adapters/sqlite_repository.py",
+        "(source, post_id, _time(moment), _offer_json(offer), _seller_json(seller)),",
+        "(source, post_id, _time(moment), _offer_json(offer), None),",
+        ("tests/integration/test_restart.py", "tests/integration/test_sqlite_repository.py"),
+    ),
+    Defect(
+        "a publication's alert is not stored",
+        "src/uirasu/adapters/sqlite_repository.py",
+        "if added and publication.alert is not None:",
+        "if False:",
+        ("tests/integration/test_restart.py", "tests/integration/test_sqlite_repository.py"),
     ),
 ]
 
