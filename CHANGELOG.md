@@ -257,5 +257,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   upgrades without losing rows, and its earlier posts and publications, stored
   without seller data or alerts, count as an `unreported` seller and are edited
   as their classification (#118, ADR 0038).
+- **Engine notes reach the logs:** every decision that published nothing
+  (replayed posts, duplicates, alerts suppressed for a `caution` seller,
+  comments on unknown or skipped posts, publications not edited) is now logged
+  by `uirasu.engine` with the text in a `note` field, so `python -m uirasu run`
+  shows it in its JSON logs; `Engine.notes` keeps only the latest 1000 (#121).
 
 [Unreleased]: https://github.com/p-magno/uirasu/commits/main

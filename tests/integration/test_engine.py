@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import importlib.util
 import io
+import logging
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -14,6 +15,7 @@ import pytest
 from uirasu.adapters.example_source import ExampleSource
 from uirasu.adapters.memory_offer_repository import InMemoryOfferRepository
 from uirasu.adapters.terminal_publisher import TerminalPublisher
+from uirasu.app import engine as engine_module
 from uirasu.app.engine import Engine
 from uirasu.config.loader import load_config
 from uirasu.demo import DEFAULT_CONFIG
@@ -185,3 +187,20 @@ def test_example_affiliator_honours_the_contract() -> None:
     with_query = CanonicalUrl.parse("https://loja.example/produto?id=123")
     link = asyncio.run(ExampleAffiliator().affiliate(with_query))
     assert link.url == "https://loja.example/produto?id=123&tag=demo-20"
+
+
+def test_every_note_is_logged_for_the_runner(caplog: pytest.LogCaptureFixture) -> None:
+    eng, _, _ = engine()
+    with caplog.at_level(logging.INFO, logger="uirasu.engine"):
+        run(eng.handle(post("1")), eng.handle(post("1")))
+    logged = [r for r in caplog.records if r.name == "uirasu.engine"]
+    assert [(r.getMessage(), r.__dict__["note"]) for r in logged] == [
+        ("engine note", "example/1: replayed post, skipped")
+    ]
+
+
+def test_only_the_latest_notes_are_kept(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(engine_module, "MAX_NOTES", 2)
+    eng, _, _ = engine()
+    run(*(eng.handle(post("1")) for _ in range(4)))
+    assert eng.notes == ["example/1: replayed post, skipped"] * 2

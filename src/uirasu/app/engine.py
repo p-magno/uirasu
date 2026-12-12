@@ -18,8 +18,10 @@ least once: a timeout after the Destination received a message can make a retry 
 while an edit is safe to repeat. When retries run out, the post stays stored with the publications
 it got; handling the same post again publishes only what is missing.
 ``add_details(source, post_id, details, ended=False)`` is Phase 2: it renders the whole message of
-every publication of the post again and edits it (ADR 0036). ``notes`` keeps a line for each
-decision that published nothing (replays, duplicates, suppressed resale alerts).
+every publication of the post again and edits it (ADR 0036). Each decision that published nothing
+(replays, duplicates, suppressed resale alerts) becomes a note: it is logged (``uirasu.engine``,
+info, the text in the ``note`` field), so it reaches the runner's JSON logs, and ``notes`` keeps
+the latest ``MAX_NOTES`` of them for the demo and the tests.
 
 What a post needs after it was handled (its seller data, its comments, the alert each publication
 carried) is stored in the ``OfferRepository`` (ADR 0038), never only in memory, so with SQLite it
@@ -29,6 +31,7 @@ Phase 2 edit still renders each publication's alert.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -59,6 +62,8 @@ class MalformedPostError(ValueError):
 
 
 DEFAULT_DEDUP_WINDOW = timedelta(hours=6)
+MAX_NOTES = 1000
+_log = logging.getLogger("uirasu.engine")
 _PRUNE_EVERY = 500
 
 
@@ -128,6 +133,13 @@ class Engine:
                     f"destination {destination.id!r} needs Publisher {destination.publisher!r}, "
                     f"which is not loaded."
                 )
+
+    def _note(self, text: str) -> None:
+        """Log a decision that published nothing and keep the latest ``MAX_NOTES`` of them."""
+        _log.info("engine note", extra={"note": text})
+        self.notes.append(text)
+        if len(self.notes) > MAX_NOTES:
+            del self.notes[: len(self.notes) - MAX_NOTES]
 
     async def handle(self, event: SourceEvent) -> None:
         """Run the pipeline for one Source event."""
@@ -204,7 +216,7 @@ class Engine:
             return
         if not self._dedup.admit(offer):
             reason = "replayed post" if replay else "duplicate offer"
-            self.notes.append(f"{event.source}/{event.post_id}: {reason}, skipped")
+            self._note(f"{event.source}/{event.post_id}: {reason}, skipped")
             return
         self.offers.mark_admitted(event.source, event.post_id)
         await self._admitted(event, offer, event.seller, (), finishing=None)
@@ -227,12 +239,12 @@ class Engine:
                 for o in find_resale_opportunities(offer, self._curated, decision.seller)
                 if not o.automatic_alert
             ):
-                self.notes.append(
+                self._note(
                     f"{event.source}/{event.post_id}: resale opportunity for {name} not alerted "
                     "(caution seller)"
                 )
             if decision.suppressed_anomaly is not None:
-                self.notes.append(
+                self._note(
                     f"{event.source}/{event.post_id}: price anomaly not alerted (caution seller)"
                 )
         verdict = self._policy.evaluate(
@@ -243,7 +255,7 @@ class Engine:
             stored = self.offers.get(event.source, event.post_id)
             done = stored is not None and len(stored.publications) > finishing
             outcome = "missing publications done" if done else "skipped"
-            self.notes.append(f"{event.source}/{event.post_id}: replayed post, {outcome}")
+            self._note(f"{event.source}/{event.post_id}: replayed post, {outcome}")
 
     def _record_price(self, offer: Offer, classification: OfferClassification) -> None:
         """Register the Discovered Product and its price (a price bug never enters a baseline)."""
@@ -265,10 +277,10 @@ class Engine:
     async def _on_comments(self, event: NewComments) -> None:
         stored = self.offers.get(event.source, event.post_id)
         if stored is None:
-            self.notes.append(f"{event.source}/{event.post_id}: comments on an unknown post")
+            self._note(f"{event.source}/{event.post_id}: comments on an unknown post")
             return
         if not stored.admitted:
-            self.notes.append(f"{event.source}/{event.post_id}: comments on a skipped post")
+            self._note(f"{event.source}/{event.post_id}: comments on a skipped post")
             return
         self.offers.add_comments(event.source, event.post_id, event.comments)
         comments = (*stored.comments, *event.comments)
@@ -285,7 +297,7 @@ class Engine:
         stored = self.offers.get(source, post_id)
         served = set() if stored is None else set(stored.destination_ids)
         if offer.url is None:
-            self.notes.append(f"{source}/{post_id}: no link to publish")
+            self._note(f"{source}/{post_id}: no link to publish")
             return
         for kind, found in decision.alerts:
             for destination in self._router.route(
@@ -341,7 +353,7 @@ class Engine:
         for publication in stored.publications:
             destination = destinations.get(publication.destination_id)
             if destination is None:
-                self.notes.append(
+                self._note(
                     f"{where}: publication {publication.publication_id} not edited, "
                     f"destination {publication.destination_id} is gone"
                 )
@@ -391,7 +403,7 @@ class Engine:
             )
             if opportunity is not None:
                 return alert.kind, opportunity
-            self.notes.append(
+            self._note(
                 f"{where}: curated item {alert.curated_item_id} no longer matches, "
                 f"{publication.publication_id} edited without its margin"
             )
