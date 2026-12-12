@@ -42,6 +42,7 @@ class TestSourceEvents:
             ({"posted_at": datetime(2026, 12, 12)}, "posted_at"),
             ({"offer": {"title": "SSD"}}, "RawOffer"),
             ({"source": "other"}, "does not match"),
+            ({"seller": {"rating": 4.9}}, "SellerInfo"),
         ],
     )
     def test_invalid_post(self, kwargs: dict[str, object], message: str) -> None:

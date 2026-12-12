@@ -1,0 +1,224 @@
+"""The Engine: one Source event in, alerts out (ADR 0008, ADR 0030, ADR 0033).
+
+``Engine.handle(event)`` runs the pipeline for one Source event:
+
+- **New post:** normalize the raw Offer; store it once per post (a replay stops here); drop a
+  duplicate Offer inside the dedup window; classify it (the reference price is the expected resale
+  price of a matching Curated Item); assign its Niche; evaluate its seller; find Resale
+  Opportunities (a ``caution`` seller suppresses them, ADR 0005); decide whether it is a Great Deal
+  (target price or price bug); route every alert; build each link with ``publishable_link`` (never
+  affiliated for a personal Destination); format; publish; record each publication.
+- **New comments:** add them to the post's comments; when they make the Offer a Great Deal (the
+  community signal), route again and publish only to the Destinations it adds.
+
+``add_details(source, post_id, details, ended=False)`` is Phase 2: it renders the whole message of
+every publication of the post again and edits it (ADR 0036). ``notes`` keeps a line for each
+decision that published nothing (replays, duplicates, suppressed resale alerts).
+
+What a post needs after it was handled (its seller data, its comments, the alert behind each
+publication) is kept in memory here; the resilient runner (#57) persists it.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+
+from uirasu.config.loader import UirasuConfig
+from uirasu.domain.classification import OfferClassification, classify_offer
+from uirasu.domain.great_deal import SourceComment
+from uirasu.domain.money import MARKET_BR, Market
+from uirasu.domain.offer import Deduplicator, Offer, OfferNormalizer, offer_is_product
+from uirasu.domain.resale import ResaleOpportunity, find_resale_opportunities
+from uirasu.domain.routing import AlertKind, Destination
+from uirasu.domain.seller import SellerInfo, SellerReliability, evaluate_seller
+from uirasu.formatting.formatter import Formatter
+from uirasu.ports.affiliator import Affiliator, publishable_link
+from uirasu.ports.offer_repository import OfferRepository, Publication
+from uirasu.ports.publisher import Publisher
+from uirasu.ports.source import NewComments, SourceEvent, SourcePost
+
+__all__ = ["Engine"]
+
+
+@dataclass(frozen=True, slots=True)
+class _Decision:
+    classification: OfferClassification
+    niche: str
+    seller: SellerReliability
+    alerts: tuple[tuple[AlertKind, ResaleOpportunity | None], ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _Rendered:
+    destination: Destination
+    kind: AlertKind
+    resale: ResaleOpportunity | None
+
+
+@dataclass
+class Engine:
+    """Composes the domain and the ports for one market."""
+
+    config: UirasuConfig
+    publishers: Mapping[str, Publisher]
+    offers: OfferRepository
+    market: Market = MARKET_BR
+    affiliator: Affiliator | None = None
+    formatter: Formatter = field(default_factory=Formatter)
+    dedup_window: timedelta = timedelta(hours=6)
+    clock: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
+    notes: list[str] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        self._router = self.config.router()
+        self._rules = self.config.price_bug_rules()
+        self._niches = self.config.niche_classifier()
+        self._curated = self.config.curated_items_for_radar()
+        self._policy = self.config.great_deal_policy()
+        self._normalizer = OfferNormalizer(self.market)
+        self._dedup = Deduplicator(window=self.dedup_window)
+        self._sellers: dict[tuple[str, str], SellerInfo | None] = {}
+        self._comments: dict[tuple[str, str], list[SourceComment]] = {}
+        self._rendered: dict[str, _Rendered] = {}
+        for destination in self._router.destinations:
+            if destination.publisher not in self.publishers:
+                raise ValueError(
+                    f"destination {destination.id!r} needs Publisher {destination.publisher!r}, "
+                    f"which is not loaded."
+                )
+
+    async def handle(self, event: SourceEvent) -> None:
+        """Run the pipeline for one Source event."""
+        if isinstance(event, SourcePost):
+            await self._on_post(event)
+        elif isinstance(event, NewComments):
+            await self._on_comments(event)
+        else:
+            raise TypeError(f"expected a Source event, got {type(event).__name__}.")
+
+    def _decide(self, offer: Offer, seller_info: SellerInfo | None) -> _Decision:
+        reference = next(
+            (
+                item.expected_resale_price
+                for item in self._curated
+                if offer_is_product(offer, item.market, item.product_keys)
+            ),
+            None,
+        )
+        classification = classify_offer(offer, self._rules, reference=reference)
+        seller = evaluate_seller(seller_info, self.config.sellers.thresholds_for(offer.store))
+        alerts: list[tuple[AlertKind, ResaleOpportunity | None]] = []
+        for opportunity in find_resale_opportunities(offer, self._curated, seller):
+            if opportunity.automatic_alert:
+                alerts.append((AlertKind.RESALE_OPPORTUNITY, opportunity))
+        alerts.append((AlertKind(classification.kind.value), None))
+        return _Decision(
+            classification=classification,
+            niche=self._niches.classify(offer.title).niche,
+            seller=seller,
+            alerts=tuple(alerts),
+        )
+
+    async def _on_post(self, event: SourcePost) -> None:
+        key = (event.source, event.post_id)
+        offer = self._normalizer.normalize(event.offer)
+        if not self.offers.save(event.source, event.post_id, event.posted_at, offer):
+            self.notes.append(f"{event.source}/{event.post_id}: replayed post, skipped")
+            return
+        if not self._dedup.admit(offer):
+            self.notes.append(f"{event.source}/{event.post_id}: duplicate offer, skipped")
+            return
+        self._sellers[key] = event.seller
+        self._comments[key] = []
+        decision = self._decide(offer, event.seller)
+        suppressed = [
+            o.item.name
+            for o in find_resale_opportunities(offer, self._curated, decision.seller)
+            if not o.automatic_alert
+        ]
+        for name in suppressed:
+            self.notes.append(
+                f"{event.source}/{event.post_id}: resale opportunity for {name} not alerted "
+                "(caution seller)"
+            )
+        verdict = self._policy.evaluate(offer, decision.classification, posted_at=event.posted_at)
+        await self._publish(event.source, event.post_id, offer, decision, verdict.is_great_deal)
+
+    async def _on_comments(self, event: NewComments) -> None:
+        key = (event.source, event.post_id)
+        stored = self.offers.get(event.source, event.post_id)
+        if stored is None or key not in self._comments:
+            self.notes.append(f"{event.source}/{event.post_id}: comments on an unknown post")
+            return
+        self._comments[key].extend(event.comments)
+        decision = self._decide(stored.offer, self._sellers[key])
+        verdict = self._policy.evaluate(
+            stored.offer, decision.classification, self._comments[key], posted_at=stored.posted_at
+        )
+        if verdict.is_great_deal:
+            await self._publish(event.source, event.post_id, stored.offer, decision, True)
+
+    async def _publish(
+        self, source: str, post_id: str, offer: Offer, decision: _Decision, great_deal: bool
+    ) -> None:
+        stored = self.offers.get(source, post_id)
+        served = set() if stored is None else set(stored.destination_ids)
+        if offer.url is None:
+            self.notes.append(f"{source}/{post_id}: no link to publish")
+            return
+        for kind, resale in decision.alerts:
+            for destination in self._router.route(
+                market=offer.market,
+                niche=decision.niche,
+                kind=kind,
+                source=source,
+                great_deal=great_deal,
+            ):
+                if destination.id in served:
+                    continue
+                link = await publishable_link(destination, offer.url, self.affiliator)
+                message = self.formatter.alert(
+                    offer,
+                    kind=kind,
+                    link=link,
+                    seller=decision.seller,
+                    niche=decision.niche,
+                    resale=resale,
+                )
+                publisher = self.publishers[destination.publisher]
+                publication_id = await publisher.publish(destination, message)
+                self.offers.add_publication(
+                    source, post_id, Publication(destination.id, publication_id, self.clock())
+                )
+                self._rendered[publication_id] = _Rendered(destination, kind, resale)
+                served.add(destination.id)
+
+    async def add_details(
+        self, source: str, post_id: str, details: Sequence[str] = (), *, ended: bool = False
+    ) -> int:
+        """Phase 2: edit every publication of a post with the whole new message; how many."""
+        stored = self.offers.get(source, post_id)
+        if stored is None:
+            raise LookupError(f"post {post_id!r} of {source!r} was never handled.")
+        decision = self._decide(stored.offer, self._sellers.get((source, post_id)))
+        edited = 0
+        for publication in stored.publications:
+            rendered = self._rendered[publication.publication_id]
+            link = await publishable_link(rendered.destination, stored.offer.url, self.affiliator)  # type: ignore[arg-type]
+            message = self.formatter.alert(
+                stored.offer,
+                kind=rendered.kind,
+                link=link,
+                seller=decision.seller,
+                niche=decision.niche,
+                resale=rendered.resale,
+                details=details,
+                ended=ended,
+            )
+            await self.publishers[rendered.destination.publisher].edit(
+                publication.publication_id, message
+            )
+            edited += 1
+        return edited

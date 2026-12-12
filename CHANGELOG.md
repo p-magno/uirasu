@@ -31,7 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`.github/workflows/mutation.yml`) with floors of 70% on `src/uirasu/domain`
   and 50% elsewhere (`scripts/mutation_gate.py`); every undetected mutant is
   listed with its diff in the job summary and a 90-day report artifact (#13).
-- **Architecture Decision Records (`docs/adr/0001` – `docs/adr/0036`):**
+- **Architecture Decision Records (`docs/adr/0001` – `docs/adr/0037`):**
   - Core boundaries & domain decisions (`0001–0010`): public/private boundary
     and `entry_points`, All Rights Reserved license, permitted sources and
     egress gateway, resale-first hybrid radar, `Promotion` vs. `Possible Price
@@ -39,7 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     guard, cascading `Product Key`, configurable `Niches` and Two-Phase
     Publication, English Ubiquitous Language and Uirasu brand, and the
     `v0.1.0–v0.4.0` incremental roadmap.
-  - Technical & milestone decisions (`0011–0036`): `hatchling` + `uv`
+  - Technical & milestone decisions (`0011–0037`): `hatchling` + `uv`
     packaging, monthly GitHub DORA metrics script, dataclass core + Pydantic at
     the edges, numbered SQLite migrations via `PRAGMA user_version`, `aiohttp` +
     `protego` egress gateway, benchmark-selected optional local embeddings,
@@ -55,7 +55,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     bugs, and the community purchase signal), named message parts from the
     Formatter, a per-locale alert text catalog, Sources as a continuous event
     stream, a synchronous Offer Repository, an asynchronous Affiliator, and
-    Phase 2 edits that send the whole message.
+    Phase 2 edits that send the whole message, and one entry-point group per
+    port for plugins.
 - **Quality pipeline:** GitHub Actions CI (Ruff, `pytest`, coverage, `pip-audit`),
   weekly Dependabot, and SonarQube Cloud with a mandatory quality gate (#9, #10).
 - **Pure domain core (`src/uirasu/domain/`, standard library only):**
@@ -179,6 +180,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reminder and Net Margin of a Resale Opportunity, and Phase 2 enrichment or an
   ended offer as the whole new message (ADR 0036). The domain no longer holds
   user-facing text (#26).
+- **Offline demo and plugins (`python -m uirasu.demo`, `src/uirasu/plugins.py`,
+  `src/uirasu/app/engine.py`):** the Engine runs one Source event through the
+  whole pipeline (normalize, store, dedup, classify, niche, seller, resale radar,
+  Great Deal, route, `publishable_link`, format, publish, record) and edits
+  every publication of a post in Phase 2. `ExampleSource` and `TerminalPublisher`
+  are registered as `entry_points` plugins (one group per port, ADR 0037), and
+  `SourcePost` carries the seller data a Source knows (#27).
 - **TOML configuration (`src/uirasu/config/`, `config/examples/`):** one file per
   subject (`niches`, `sellers`, `curated`, `routing`, `sources`, `classification`) read with `tomllib`
   and validated with Pydantic v2 at the edge; unknown keys, float amounts, unknown

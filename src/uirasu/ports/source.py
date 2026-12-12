@@ -3,7 +3,8 @@
 A **Source** (a Telegram channel, an RSS feed, a store API) exposes ``events()``, an asynchronous
 iterator of events as they happen:
 
-- ``SourcePost``: a new post carrying a raw Offer (``RawOffer``, normalized later by the engine);
+- ``SourcePost``: a new post carrying a raw Offer (``RawOffer``, normalized later by the engine)
+  and, when the Source knows it, the seller data for Seller Reliability (ADR 0005);
 - ``NewComments``: comments written under an earlier post, with that post's time, for the community
   signal of the general channel (ADR 0030).
 
@@ -23,6 +24,7 @@ from typing import Protocol, runtime_checkable
 
 from uirasu.domain.great_deal import SourceComment
 from uirasu.domain.offer import RawOffer
+from uirasu.domain.seller import SellerInfo
 from uirasu.ports.price_history import aware_utc
 
 __all__ = ["NewComments", "Source", "SourceEvent", "SourcePost", "check_ids"]
@@ -55,10 +57,15 @@ class SourcePost:
     post_id: str
     posted_at: datetime
     offer: RawOffer
+    seller: SellerInfo | None = None
 
     def __post_init__(self) -> None:
         check_ids(self.source, self.post_id)
         object.__setattr__(self, "posted_at", aware_utc(self.posted_at, "posted_at"))
+        if self.seller is not None and not isinstance(self.seller, SellerInfo):
+            raise ValueError(
+                f"seller must be SellerInfo or None, got {type(self.seller).__name__}."
+            )
         if not isinstance(self.offer, RawOffer):
             raise ValueError(f"offer must be a RawOffer, got {type(self.offer).__name__}.")
         if self.offer.source != self.source:

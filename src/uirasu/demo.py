@@ -1,0 +1,56 @@
+"""Offline demo: ``python -m uirasu.demo`` (ADR 0010).
+
+Runs the sample configuration (``config/examples``) through the Engine with the ``example`` Source
+and the ``terminal`` Publisher, both loaded as plugins, with no credentials and no network. It
+shows a curated Resale Opportunity, a Possible Price Bug, a Resale Opportunity suppressed for a
+``caution`` seller, an ``unreported`` seller reminder, a Great Deal confirmed by comments, a target
+price, links that are never affiliated for the personal Destination, and a Phase 2 edit.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import contextlib
+import sys
+from collections.abc import Sequence
+from pathlib import Path
+from typing import TextIO
+
+from uirasu.adapters.memory_offer_repository import InMemoryOfferRepository
+from uirasu.app.engine import Engine
+from uirasu.config.loader import load_config
+from uirasu.plugins import load_publisher, load_source
+
+__all__ = ["main", "run_demo"]
+
+DEFAULT_CONFIG = Path(__file__).resolve().parents[2] / "config" / "examples"
+_SUMMARY = "Resumo: water cooler de 240 mm com fans ARGB; bom para processadores de até 200 W."
+
+
+async def run_demo(config_dir: Path, out: TextIO) -> Engine:
+    """Run the demo and return the Engine (its notes say what was not published)."""
+    config = load_config(config_dir)
+    with contextlib.redirect_stdout(out):  # the terminal plugin writes to the current stdout
+        publisher = load_publisher("terminal")
+    engine = Engine(config, {"terminal": publisher}, InMemoryOfferRepository())
+    source = load_source("example", "example")
+    async for event in source.events():
+        await engine.handle(event)
+    await engine.add_details("example", "4", (_SUMMARY,))
+    for note in engine.notes:
+        out.write(f"note: {note}\n")
+    return engine
+
+
+def main(argv: Sequence[str] | None = None, out: TextIO | None = None) -> int:
+    """Command-line entry point."""
+    parser = argparse.ArgumentParser(prog="python -m uirasu.demo", description=__doc__)
+    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG, help="configuration folder")
+    args = parser.parse_args(argv)
+    asyncio.run(run_demo(args.config, out if out is not None else sys.stdout))
+    return 0
+
+
+if __name__ == "__main__":  # pragma: no cover
+    raise SystemExit(main())

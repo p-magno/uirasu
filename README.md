@@ -105,16 +105,18 @@ Uirasu enforces an engineering quality pipeline from the first code pull request
 
 ---
 
-## Exploring the Repository Today
+## Try the Offline Demo
 
-While the Python package skeleton and offline demo are being implemented in upcoming `v0.1.0` issues:
+The demo runs the sample configuration (`config/examples/`) through the whole pipeline with the `example` Source and the `terminal` Publisher, both loaded as `entry_points` plugins, with no credentials and no network:
 
 ```bash
 git clone https://github.com/p-magno/uirasu.git
 cd uirasu
+uv sync
+uv run python -m uirasu.demo
 ```
 
-Start with [`GLOSSARY.md`](./GLOSSARY.md), review the decisions in [`docs/adr/`](./docs/adr/), and follow the implementation roadmap in [`specs/001-v0-1-domain-core-and-quality-pipeline/tasks.md`](./specs/001-v0-1-domain-core-and-quality-pipeline/tasks.md). Once `v0.1.0` lands, this section will document running the zero-credential offline demo (`ExampleSource` + `TerminalPublisher` with sample TOML configs).
+It prints a curated Resale Opportunity sent to the personal radar with the clean link, a Possible Price Bug, a Resale Opportunity suppressed for a `caution` seller, the reminder for an `unreported` seller, a Great Deal confirmed by purchase comments and one at its target price reaching the general channel, and a Phase 2 edit. Start with [`GLOSSARY.md`](./GLOSSARY.md) and the decisions in [`docs/adr/`](./docs/adr/).
 
 ---
 
