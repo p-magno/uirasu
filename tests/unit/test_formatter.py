@@ -15,7 +15,7 @@ from uirasu.domain.resale import CuratedItem, find_resale_opportunities
 from uirasu.domain.routing import AlertKind
 from uirasu.domain.seller import ReliabilityLevel, SellerReliability
 from uirasu.formatting.catalog import CATALOGS, TEXT_KEYS, MissingTextError, catalog_for, phrase
-from uirasu.formatting.formatter import Formatter
+from uirasu.formatting.formatter import Formatter, percent_text
 from uirasu.ports.publisher import AlertMessage
 
 T0 = datetime(2026, 12, 12, 12, 0, tzinfo=UTC)
@@ -118,7 +118,7 @@ class TestPhase1:
         )
         assert message.warnings == (
             "Só revenda depois que o produto chegar fisicamente.",
-            "Vendedor sob atenção: confira antes de comprar para revender.",
+            "Revenda sem alerta automático: confira o vendedor antes de comprar.",
         )
 
     def test_uncategorized_offers_have_no_niche_tag(self) -> None:
@@ -187,6 +187,7 @@ class TestValidation:
             ({"kind": "promotion"}, TypeError),
             ({"seller": "verified"}, TypeError),
             ({"details": "Resumo"}, TypeError),
+            ({"niche": 5}, TypeError),
             ({"link": ""}, ValueError),
         ],
     )
@@ -224,9 +225,23 @@ class TestCatalog:
         with pytest.raises(MissingTextError, match="nope"):
             phrase(catalog, "nope")
 
-    def test_a_catalog_missing_a_phrase_fails_where_it_is_used(self) -> None:
-        partial = {
-            "pt-BR": MappingProxyType({k: v for k, v in CATALOGS["pt-BR"].items() if k != "coupon"})
-        }
-        with pytest.raises(MissingTextError, match="coupon"):
-            Formatter(partial).alert(offer(), kind=AlertKind.PROMOTION, link=LINK)
+    def test_an_incomplete_catalog_fails_when_the_formatter_is_built(self) -> None:
+        catalog = {k: v for k, v in CATALOGS["pt-BR"].items() if k != "ended"}
+        with pytest.raises(MissingTextError, match="ended"):
+            Formatter({"pt-BR": MappingProxyType(catalog)})
+        with pytest.raises(MissingTextError, match="surprise"):
+            Formatter({"pt-BR": MappingProxyType({**CATALOGS["pt-BR"], "surprise": "!"})})
+
+    @pytest.mark.parametrize(
+        ("value", "shown"),
+        [
+            ("21.66", "21,7"),
+            ("21.65", "21,7"),  # half up
+            ("-0.04", "0,0"),  # never "-0,0"
+            ("-12.34", "-12,3"),
+            ("0", "0,0"),
+            ("1234567.89", "1.234.567,9"),
+        ],
+    )
+    def test_percent_text(self, value: str, shown: str) -> None:
+        assert percent_text(catalog_for("pt-BR"), Decimal(value)) == shown

@@ -27,10 +27,10 @@ from uirasu.domain.offer import Offer
 from uirasu.domain.resale import ResaleOpportunity
 from uirasu.domain.routing import AlertKind
 from uirasu.domain.seller import ReliabilityLevel, SellerReliability
-from uirasu.formatting.catalog import CATALOGS, MissingTextError, phrase
+from uirasu.formatting.catalog import CATALOGS, catalog_for, check_catalogs, phrase
 from uirasu.ports.publisher import AlertMessage
 
-__all__ = ["Formatter"]
+__all__ = ["Formatter", "percent_text"]
 
 _SELLER_KEYS = {
     ReliabilityLevel.VERIFIED: "seller_verified",
@@ -44,13 +44,8 @@ class Formatter:
     """Renders alerts from the text catalogs (``CATALOGS`` unless others are given)."""
 
     def __init__(self, catalogs: Mapping[str, Mapping[str, str]] = CATALOGS) -> None:
+        check_catalogs(catalogs)  # an incomplete catalog fails here, not at its first use
         self._catalogs = catalogs
-
-    def _catalog(self, locale: str) -> Mapping[str, str]:
-        catalog = self._catalogs.get(locale)
-        if catalog is None:
-            raise MissingTextError(f"no alert text catalog for locale {locale!r}.")
-        return catalog
 
     def alert(
         self,
@@ -77,7 +72,9 @@ class Formatter:
             raise TypeError(f"seller must be SellerReliability, got {type(seller).__name__}.")
         if isinstance(details, str):
             raise TypeError("details must be a collection of texts, not one string.")
-        catalog = self._catalog(offer.market.locale)
+        if niche is not None and not isinstance(niche, str):
+            raise TypeError(f"niche must be a Niche id or None, got {type(niche).__name__}.")
+        catalog = catalog_for(offer.market.locale, self._catalogs)
         level = ReliabilityLevel.UNREPORTED if seller is None else seller.level
         warnings: list[str] = []
         lines: list[str] = []
@@ -106,14 +103,23 @@ class Formatter:
     @staticmethod
     def _resale_lines(catalog: Mapping[str, str], resale: ResaleOpportunity) -> list[str]:
         market = resale.offer.market
-        percent = resale.margin.percent.quantize(_ONE_DECIMAL, rounding=ROUND_HALF_UP)
-        shown = f"{percent:f}".replace(".", phrase(catalog, "decimal_separator"))
         return [
             phrase(catalog, "resale_item", item=resale.item.name),
             phrase(
                 catalog,
                 "resale_margin",
                 amount=format_price(resale.margin.amount, market),
-                percent=shown,
+                percent=percent_text(catalog, resale.margin.percent),
             ),
         ]
+
+
+def percent_text(catalog: Mapping[str, str], value: Decimal) -> str:
+    """``value`` with one decimal place in the catalog's separators (``21,7``, ``1.234,5``)."""
+    rounded = value.quantize(_ONE_DECIMAL, rounding=ROUND_HALF_UP)
+    if rounded == 0:
+        rounded = abs(rounded)  # never "-0,0"
+    sign = "-" if rounded < 0 else ""
+    whole, fraction = f"{abs(rounded):f}".split(".")
+    grouped = f"{int(whole):,}".replace(",", phrase(catalog, "thousands_separator"))
+    return f"{sign}{grouped}{phrase(catalog, 'decimal_separator')}{fraction}"

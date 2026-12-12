@@ -11,11 +11,19 @@ from collections.abc import Mapping
 
 from uirasu.formatting.texts_pt_br import PT_BR
 
-__all__ = ["CATALOGS", "TEXT_KEYS", "MissingTextError", "catalog_for", "phrase"]
+__all__ = [
+    "CATALOGS",
+    "TEXT_KEYS",
+    "MissingTextError",
+    "catalog_for",
+    "check_catalogs",
+    "phrase",
+]
 
 TEXT_KEYS = frozenset(
     {
         "decimal_separator",
+        "thousands_separator",
         "coupon",
         "seller_verified",
         "seller_caution",
@@ -36,9 +44,22 @@ class MissingTextError(LookupError):
     """A locale has no catalog, or a catalog lacks a phrase."""
 
 
-def catalog_for(locale: str) -> Mapping[str, str]:
+def check_catalogs(catalogs: Mapping[str, Mapping[str, str]]) -> None:
+    """Every catalog must define exactly ``TEXT_KEYS`` (ADR 0032)."""
+    for locale, catalog in catalogs.items():
+        missing = TEXT_KEYS - set(catalog)
+        extra = set(catalog) - TEXT_KEYS
+        if missing or extra:
+            raise MissingTextError(
+                f"catalog {locale!r}: missing {sorted(missing)}, unknown {sorted(extra)}."
+            )
+
+
+def catalog_for(
+    locale: str, catalogs: Mapping[str, Mapping[str, str]] = CATALOGS
+) -> Mapping[str, str]:
     """The catalog of ``locale``; ``MissingTextError`` when there is none."""
-    catalog = CATALOGS.get(locale)
+    catalog = catalogs.get(locale)
     if catalog is None:
         raise MissingTextError(f"no alert text catalog for locale {locale!r}.")
     return catalog

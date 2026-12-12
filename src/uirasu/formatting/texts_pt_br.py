@@ -11,6 +11,7 @@ from types import MappingProxyType
 PT_BR = MappingProxyType(
     {
         "decimal_separator": ",",
+        "thousands_separator": ".",
         "coupon": "Cupom: {coupon}",
         "seller_verified": "Vendedor verificado",
         "seller_caution": "Atenção: vendedor com reputação abaixo do mínimo",
@@ -19,7 +20,7 @@ PT_BR = MappingProxyType(
         "physical_receipt": "Só revenda depois que o produto chegar fisicamente.",
         "resale_item": "Revenda: {item}",
         "resale_margin": "Margem líquida estimada: {amount} ({percent}% sobre a compra)",
-        "resale_manual": "Vendedor sob atenção: confira antes de comprar para revender.",
+        "resale_manual": "Revenda sem alerta automático: confira o vendedor antes de comprar.",
         "ended": "Encerrada: esgotou ou o preço subiu.",
     }
 )
