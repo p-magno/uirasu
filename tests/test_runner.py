@@ -1,0 +1,318 @@
+"""The resilient runner, retries, and redacted JSON logs (issue #57)."""
+
+from __future__ import annotations
+
+import asyncio
+import io
+import json
+import logging
+from collections.abc import AsyncIterator, Iterator
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+
+from uirasu.__main__ import main as module_main
+from uirasu.adapters.memory_offer_repository import InMemoryOfferRepository
+from uirasu.adapters.terminal_publisher import TerminalPublisher
+from uirasu.app.engine import Engine
+from uirasu.app.log import REDACTED, JsonFormatter, configure, redact
+from uirasu.app.retry import RetryPolicy
+from uirasu.app.runner import RunReport, build_engine, main, run_forever, run_once
+from uirasu.config.loader import load_config
+from uirasu.demo import DEFAULT_CONFIG
+from uirasu.domain.offer import RawOffer
+from uirasu.domain.routing import Destination
+from uirasu.ports.http_client import RobotsDisallowedError, TransportError
+from uirasu.ports.publisher import AlertMessage
+from uirasu.ports.source import SourceEvent, SourcePost
+
+T0 = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
+CONFIG = load_config(DEFAULT_CONFIG)
+
+
+async def no_sleep(_: float) -> None:
+    return None
+
+
+def post(post_id: str, title: str, price: str = "199,90") -> SourcePost:
+    raw = RawOffer(
+        title=title,
+        price=price,
+        source="example",
+        observed_at=T0,
+        url=f"https://www.kabum.com.br/produto/9100{post_id}/item",
+        store="kabum",
+    )
+    return SourcePost("example", post_id, T0, raw)
+
+
+class ScriptedSource:
+    id = "example"
+
+    def __init__(self, *events: SourceEvent, fail: BaseException | None = None) -> None:
+        self.script = events
+        self.fail = fail
+        self.passes = 0
+
+    async def events(self) -> AsyncIterator[SourceEvent]:
+        self.passes += 1
+        for event in self.script:
+            yield event
+        if self.fail is not None:
+            raise self.fail
+
+
+class Flaky(TerminalPublisher):
+    """Times out ``failures`` times, then publishes."""
+
+    def __init__(self, failures: int) -> None:
+        super().__init__(io.StringIO())
+        self.failures = failures
+        self.attempts = 0
+
+    async def publish(self, destination: Destination, message: AlertMessage) -> str:
+        self.attempts += 1
+        if self.attempts <= self.failures:
+            raise TransportError("timed out", url="https://discord.example/webhook")
+        return await super().publish(destination, message)
+
+
+def engine(publisher: TerminalPublisher | None = None) -> Engine:
+    return Engine(
+        CONFIG,
+        {"terminal": publisher or TerminalPublisher(io.StringIO())},
+        InMemoryOfferRepository(),
+        retry=RetryPolicy(sleep=no_sleep),
+    )
+
+
+@pytest.fixture
+def logs() -> Iterator[io.StringIO]:
+    stream = io.StringIO()
+    configure(logging.INFO, stream)
+    yield stream
+    logging.getLogger().handlers.clear()
+
+
+def entries(stream: io.StringIO) -> list[dict[str, object]]:
+    return [json.loads(line) for line in stream.getvalue().splitlines()]
+
+
+def test_retries_transient_error_then_succeeds(logs: io.StringIO) -> None:
+    publisher = Flaky(failures=2)
+    report = asyncio.run(
+        run_once(ScriptedSource(post("1", "Water Cooler 240mm ARGB")), engine(publisher))
+    )
+    assert report == RunReport(handled=1, malformed=0)
+    assert publisher.attempts == 3  # two timeouts, then published: the offer is not dropped
+    assert "terminal-1" in publisher._shown
+    retries = [e for e in entries(logs) if e["message"] == "transient failure, retrying"]
+    assert [e["attempt"] for e in retries] == [1, 2]
+
+
+def test_a_third_timeout_is_raised_not_swallowed(logs: io.StringIO) -> None:
+    with pytest.raises(TransportError):
+        asyncio.run(
+            run_once(ScriptedSource(post("1", "Water Cooler 240mm ARGB")), engine(Flaky(3)))
+        )
+    failed = [e for e in entries(logs) if e["message"] == "event failed"]
+    assert failed[0]["post_id"] == "1"
+    assert "TransportError" in str(failed[0]["error"])
+
+
+def test_logs_and_continues_on_malformed_offer(logs: io.StringIO) -> None:
+    source = ScriptedSource(
+        post("1", "Water Cooler 240mm ARGB"),
+        post("2", "Fonte Gamer 650W", price="cento e dez reais"),
+        post("3", "SSD NVMe 2TB Gen4"),
+    )
+    report = asyncio.run(run_once(source, engine()))
+    assert report == RunReport(handled=2, malformed=1)
+    (error,) = [e for e in entries(logs) if e["level"] == "error"]
+    assert (error["message"], error["source"], error["post_id"]) == (
+        "malformed offer skipped",
+        "example",
+        "2",
+    )
+
+
+def test_gateway_refusals_are_not_retried() -> None:
+    calls = 0
+
+    async def refused() -> None:
+        nonlocal calls
+        calls += 1
+        raise RobotsDisallowedError("disallowed", url="https://x.example/")
+
+    with pytest.raises(RobotsDisallowedError):
+        asyncio.run(RetryPolicy(sleep=no_sleep).call(refused, what="fetch"))
+    assert calls == 1
+
+
+def test_retry_waits_with_the_last_delay_when_attempts_exceed_delays() -> None:
+    waits: list[float] = []
+
+    async def record(delay: float) -> None:
+        waits.append(delay)
+
+    async def always() -> None:
+        raise TimeoutError
+
+    with pytest.raises(TimeoutError):
+        asyncio.run(RetryPolicy(attempts=4, delays=(1.0, 3.0), sleep=record).call(always, what="x"))
+    assert waits == [1.0, 3.0, 3.0]
+    with pytest.raises(TimeoutError):
+        asyncio.run(RetryPolicy(attempts=2, delays=(), sleep=record).call(always, what="x"))
+    assert waits[-1] == 0.0
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    [
+        ({"attempts": 0}, "attempts"),
+        ({"attempts": True}, "attempts"),
+        ({"delays": (-1,)}, "delays"),
+    ],
+)
+def test_invalid_retry_policy(kwargs: dict[str, object], message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        RetryPolicy(**kwargs)  # type: ignore[arg-type]
+
+
+def test_run_forever_restarts_after_an_end_and_a_transient_failure(logs: io.StringIO) -> None:
+    waits: list[float] = []
+
+    async def record(delay: float) -> None:
+        waits.append(delay)
+
+    source = ScriptedSource(post("1", "Water Cooler 240mm ARGB"), fail=ConnectionError("dropped"))
+    asyncio.run(run_forever(source, engine(), restart_delay=5, sleep=record, passes=2))
+    assert source.passes == 2
+    assert waits == [5]
+    assert any(e["message"] == "source failed transiently, restarting" for e in entries(logs))
+
+
+def test_run_forever_stops_on_other_errors() -> None:
+    source = ScriptedSource(fail=RuntimeError("bug"))
+    with pytest.raises(RuntimeError):
+        asyncio.run(run_forever(source, engine(), sleep=no_sleep, passes=3))
+    assert source.passes == 1
+
+
+class TestRedaction:
+    @pytest.mark.parametrize(
+        ("text", "kept", "gone"),
+        [
+            ("Authorization: Bearer abc.def-123", "Authorization:", "abc.def-123"),
+            ("bot 1234567890:AAH5xY9fake-token-value_0123456789ab ok", "bot", "AAH5xY9fake"),
+            ("key sk-1234567890abcdefXYZ", "key", "sk-1234567890"),
+            ("ghp_abcdefghijklmnopqrstuvwxyz1234 leaked", "leaked", "ghp_abcdef"),
+            ("https://api.example/x?id=1&access_token=SECRET&page=2", "page=2", "SECRET"),
+            ("https://x.example/?api_key=K&sig=1", "sig=1", "=K"),
+        ],
+    )
+    def test_secrets_in_text(self, text: str, kept: str, gone: str) -> None:
+        cleaned = redact(text)
+        assert kept in cleaned
+        assert gone not in cleaned
+        assert REDACTED in cleaned
+
+    def test_secret_fields_and_nested_values(self, logs: io.StringIO) -> None:
+        logging.getLogger("t").info(
+            "sent to %s",
+            "https://hook.example/?token=abc",
+            extra={
+                "bot_token": "anything",
+                "headers": {"Authorization": "Bearer x", "Accept": "text/html"},
+                "urls": ["https://x.example/?password=p"],
+                "count": 3,
+                "ok": True,
+                "missing": None,
+                "path": Path("data/x"),
+            },
+        )
+        (entry,) = entries(logs)
+        assert entry["message"] == f"sent to https://hook.example/?token={REDACTED}"
+        assert entry["bot_token"] == REDACTED
+        assert entry["headers"] == {"Authorization": REDACTED, "Accept": "text/html"}
+        assert entry["urls"] == [f"https://x.example/?password={REDACTED}"]
+        assert (entry["count"], entry["ok"], entry["missing"], entry["path"]) == (
+            3,
+            True,
+            None,
+            "data/x",
+        )
+
+    def test_tracebacks_are_redacted(self) -> None:
+        try:
+            raise ValueError("call failed with Bearer topsecret123")
+        except ValueError:
+            record = logging.LogRecord("t", logging.ERROR, "", 0, "boom", None, None)
+            import sys
+
+            record.exc_info = sys.exc_info()
+        entry = json.loads(JsonFormatter().format(record))
+        assert "topsecret123" not in entry["error"]
+
+
+class TestCommandLine:
+    def test_run_once_on_the_sample(self, capsys: pytest.CaptureFixture[str]) -> None:
+        assert main(["--config", str(DEFAULT_CONFIG), "--once", "--affiliator", "example"]) == 0
+        assert "?tag=demo-20" in capsys.readouterr().out
+        logging.getLogger().handlers.clear()
+
+    def test_without_a_source_plugin(self, tmp_path: Path) -> None:
+        import shutil
+
+        shutil.copytree(DEFAULT_CONFIG, tmp_path / "c")
+        text = (tmp_path / "c" / "sources.toml").read_text(encoding="utf-8")
+        (tmp_path / "c" / "sources.toml").write_text(
+            text.replace('plugin = "example"', ""), encoding="utf-8"
+        )
+        with pytest.raises(SystemExit):
+            main(["--config", str(tmp_path / "c"), "--once"])
+        logging.getLogger().handlers.clear()
+
+    def test_build_engine_loads_every_named_plugin(self) -> None:
+        engine, sources = build_engine(DEFAULT_CONFIG, None)
+        assert [s.id for s in sources] == ["example"]
+        assert engine.affiliator is None
+
+    def test_module_entry_point(self, capsys: pytest.CaptureFixture[str]) -> None:
+        assert module_main([]) == 2
+        assert "usage" in capsys.readouterr().err
+        assert module_main(["run", "--config", str(DEFAULT_CONFIG), "--once"]) == 0
+        logging.getLogger().handlers.clear()
+
+    def test_run_forever_from_the_command_line(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        seen: list[float] = []
+
+        async def fake_forever(source: object, engine: object, *, restart_delay: float) -> None:
+            seen.append(restart_delay)
+
+        monkeypatch.setattr("uirasu.app.runner.run_forever", fake_forever)
+        assert main(["--config", str(DEFAULT_CONFIG), "--restart-delay", "7"]) == 0
+        assert seen == [7.0]
+        logging.getLogger().handlers.clear()
+
+
+def test_a_source_without_aclose_is_read_to_the_end() -> None:
+    class Plain:
+        id = "example"
+
+        def __init__(self) -> None:
+            self.items: list[SourceEvent] = [post("1", "Water Cooler 240mm ARGB")]
+
+        def events(self) -> Plain:
+            return self
+
+        def __aiter__(self) -> Plain:
+            return self
+
+        async def __anext__(self) -> SourceEvent:
+            if not self.items:
+                raise StopAsyncIteration
+            return self.items.pop()
+
+    assert asyncio.run(run_once(Plain(), engine())) == RunReport(handled=1, malformed=0)  # type: ignore[arg-type]

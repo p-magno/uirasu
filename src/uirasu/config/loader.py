@@ -400,9 +400,10 @@ class _RoutingFile(_Model):
 
 
 class SourcePolicyConfig(_Model):
-    """Per-Source republication policy: ``third_party`` publication is opt-in."""
+    """A Source: the plugin that reads it (ADR 0037) and its republication policy (opt-in)."""
 
     id: Identifier
+    plugin: Identifier | None = None
     third_party_republication: StrictBool = False
 
 

@@ -11,6 +11,7 @@
 - **New comments:** add them to the post's comments; when they make the Offer a Great Deal (the
   community signal), route again and publish only to the Destinations it adds.
 
+Publishing and editing retry transient network failures (``RetryPolicy``, #57).
 ``add_details(source, post_id, details, ended=False)`` is Phase 2: it renders the whole message of
 every publication of the post again and edits it (ADR 0036). ``notes`` keeps a line for each
 decision that published nothing (replays, duplicates, suppressed resale alerts).
@@ -25,6 +26,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
+from uirasu.app.retry import RetryPolicy
 from uirasu.config.loader import UirasuConfig
 from uirasu.domain.classification import OfferClassification, classify_offer
 from uirasu.domain.great_deal import SourceComment
@@ -68,6 +70,7 @@ class Engine:
     affiliator: Affiliator | None = None
     formatter: Formatter = field(default_factory=Formatter)
     dedup_window: timedelta = timedelta(hours=6)
+    retry: RetryPolicy = field(default_factory=RetryPolicy)
     clock: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
     notes: list[str] = field(default_factory=list)
 
@@ -192,7 +195,10 @@ class Engine:
                     resale=resale,
                 )
                 publisher = self.publishers[destination.publisher]
-                publication_id = await publisher.publish(destination, message)
+                publication_id = await self.retry.call(
+                    lambda: publisher.publish(destination, message),  # noqa: B023 - awaited at once
+                    what=f"publish to {destination.id}",
+                )
                 self.offers.add_publication(
                     source, post_id, Publication(destination.id, publication_id, self.clock())
                 )
@@ -225,8 +231,10 @@ class Engine:
                 details=details,
                 ended=ended,
             )
-            await self.publishers[rendered.destination.publisher].edit(
-                publication.publication_id, message
+            publisher = self.publishers[rendered.destination.publisher]
+            await self.retry.call(
+                lambda: publisher.edit(publication.publication_id, message),  # noqa: B023
+                what=f"edit {publication.publication_id}",
             )
             edited += 1
         return edited

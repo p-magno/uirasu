@@ -1,0 +1,17 @@
+# Only pyproject.toml, uv.lock, README.md, src/, and config/examples/ are needed in the image.
+.git
+.github
+.venv
+**/__pycache__
+.pytest_cache
+.ruff_cache
+.hypothesis
+.coverage*
+coverage.xml
+htmlcov
+mutants
+mutation-report.md
+tests
+docs
+specs
+scripts

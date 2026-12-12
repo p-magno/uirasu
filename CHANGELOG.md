@@ -189,6 +189,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   public links affiliated and the personal radar clean) are registered as
   `entry_points` plugins (one group per port, ADR 0037), and
   `SourcePost` carries the seller data a Source knows (#27).
+- **Resilient runner and container (`python -m uirasu run`, `Dockerfile`,
+  `compose.yaml`):** reads every Source whose `sources.toml` entry names a plugin;
+  a malformed post is logged as a structured error and skipped; transient
+  network failures when publishing or editing are retried (3 attempts in all)
+  and gateway refusals never are; other errors are logged with their traceback
+  and raised; live Sources restart after transient failures. Logs are JSON with
+  secrets redacted (secret-looking fields, bearer and bot tokens, API keys, and
+  secret query parameters). A multi-stage, non-root image runs the offline
+  sample with no network, checked in CI (#57).
 - **TOML configuration (`src/uirasu/config/`, `config/examples/`):** one file per
   subject (`niches`, `sellers`, `curated`, `routing`, `sources`, `classification`) read with `tomllib`
   and validated with Pydantic v2 at the edge; unknown keys, float amounts, unknown

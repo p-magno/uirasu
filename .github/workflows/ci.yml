@@ -118,3 +118,23 @@ jobs:
       - name: Run SonarQube Cloud scan
         if: env.SONAR_TOKEN != ''
         uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
+
+  container:
+    name: Container image (Docker)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build the image
+        run: docker build --tag uirasu:ci .
+
+      - name: Run the offline sample with no network and check its output
+        run: |
+          docker run --rm --network none uirasu:ci > sample.txt 2> sample.log
+          grep -q "== publish terminal-1 -> personal-resale \[resale_opportunity\] ==" sample.txt
+          grep -q "tag=demo-20" sample.txt
+          grep -q '"message": "source pass finished"' sample.log
+
+      - name: Check that the image runs as a non-root user
+        run: test "$(docker run --rm --entrypoint id uirasu:ci -u)" != "0"

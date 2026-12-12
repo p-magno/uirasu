@@ -1,0 +1,148 @@
+"""The resilient runner: Sources in, Engine, logs out (#57).
+
+``run_once(source, engine)`` reads a Source's stream until it ends. A **malformed** payload (raw
+Offer data the normalizer refuses) is logged as a structured error and skipped, so one bad post
+never stops the others. Transient network failures while publishing are retried by the Engine's
+``RetryPolicy``. Any other exception is **not** swallowed: it is logged with its traceback and
+raised, because it means a bug or a broken adapter.
+
+``run_forever(source, engine)`` keeps a live Source running: when its stream ends or fails with a
+transient error, it waits ``restart_delay`` seconds and starts it again; other errors stop it.
+
+``main`` (``python -m uirasu run``) loads the configuration, every Source with a ``plugin`` in
+``sources.toml``, the Publishers its Destinations name, and an optional Affiliator, then runs each
+Source once (``--once``, as the container's offline sample does) or forever.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import logging
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+from uirasu.adapters.memory_offer_repository import InMemoryOfferRepository
+from uirasu.app.engine import Engine
+from uirasu.app.log import configure
+from uirasu.app.retry import TRANSIENT
+from uirasu.config.loader import load_config
+from uirasu.domain.offer import OfferError
+from uirasu.plugins import load_affiliator, load_publisher, load_source
+from uirasu.ports.source import Source
+
+__all__ = ["RunReport", "main", "run_forever", "run_once"]
+
+_log = logging.getLogger("uirasu.runner")
+
+
+@dataclass
+class RunReport:
+    """What one pass over a Source did."""
+
+    handled: int = 0
+    malformed: int = 0
+
+
+async def run_once(source: Source, engine: Engine) -> RunReport:
+    """Handle every event of ``source`` until its stream ends; skip malformed payloads."""
+    report = RunReport()
+    stream = source.events()
+    try:
+        async for event in stream:
+            try:
+                await engine.handle(event)
+            except OfferError as error:
+                report.malformed += 1
+                _log.error(
+                    "malformed offer skipped",
+                    extra={
+                        "source": event.source,
+                        "post_id": event.post_id,
+                        "reason": str(error),
+                    },
+                )
+                continue
+            except Exception:
+                _log.exception(
+                    "event failed", extra={"source": event.source, "post_id": event.post_id}
+                )
+                raise
+            report.handled += 1
+    finally:
+        close = getattr(stream, "aclose", None)
+        if close is not None:
+            await close()
+    _log.info(
+        "source pass finished",
+        extra={"source": source.id, "handled": report.handled, "malformed": report.malformed},
+    )
+    return report
+
+
+async def run_forever(
+    source: Source,
+    engine: Engine,
+    *,
+    restart_delay: float = 30.0,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    passes: int | None = None,
+) -> None:
+    """Keep ``source`` running, restarting it after its stream ends or fails transiently.
+
+    ``passes`` bounds the number of passes (tests); ``None`` runs until cancelled.
+    """
+    done = 0
+    while passes is None or done < passes:
+        try:
+            await run_once(source, engine)
+        except TRANSIENT as error:
+            _log.warning(
+                "source failed transiently, restarting",
+                extra={"source": source.id, "error_type": type(error).__name__},
+            )
+        done += 1
+        if passes is None or done < passes:
+            await sleep(restart_delay)
+
+
+def build_engine(config_dir: Path, affiliator: str | None) -> tuple[Engine, list[Source]]:
+    """The Engine and the Sources described by ``config_dir`` and the installed plugins."""
+    config = load_config(config_dir)
+    publishers = {
+        name: load_publisher(name) for name in sorted({d.publisher for d in config.destinations})
+    }
+    engine = Engine(
+        config,
+        publishers,
+        InMemoryOfferRepository(),
+        affiliator=None if affiliator is None else load_affiliator(affiliator),
+    )
+    sources = [load_source(s.plugin, s.id) for s in config.sources if s.plugin is not None]
+    return engine, sources
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """``python -m uirasu run``."""
+    parser = argparse.ArgumentParser(prog="python -m uirasu run")
+    parser.add_argument("--config", type=Path, required=True, help="configuration folder")
+    parser.add_argument("--affiliator", help="Affiliator plugin for third-party Destinations")
+    parser.add_argument("--once", action="store_true", help="read each Source until it ends")
+    parser.add_argument("--restart-delay", type=float, default=30.0)
+    args = parser.parse_args(argv)
+    configure()
+    engine, sources = build_engine(args.config, args.affiliator)
+    if not sources:
+        parser.error("no Source in sources.toml names a plugin")
+
+    async def run_all() -> None:
+        if args.once:
+            await asyncio.gather(*(run_once(s, engine) for s in sources))
+        else:
+            await asyncio.gather(
+                *(run_forever(s, engine, restart_delay=args.restart_delay) for s in sources)
+            )
+
+    asyncio.run(run_all())
+    return 0
