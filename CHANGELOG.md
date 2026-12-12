@@ -77,6 +77,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   automatic resale alerts), and `unreported` (no seller data, never discarded),
   with per-retailer thresholds from `sellers.toml` (#21, ADR 0005,
   [ADR 0026](docs/adr/0026-seller-reliability-precedence-and-partial-metrics.md)).
+- **Routing (`src/uirasu/domain/routing.py`):** `personal` and `third_party`
+  Destinations, Routing Rules on `(Market, Niche or *, kind)` built only from
+  `routing.toml`, the per-Source republication policy (sources that did not opt
+  in never reach `third_party` Destinations), and the self-referral guard
+  (`personal` Destinations always get the Canonical URL and an Affiliator for them
+  raises `SelfReferralError`) (#24, ADR 0006, ADR 0010).
 - **Curated resale radar (`src/uirasu/domain/resale.py`):** Curated Items matched
   through any of their Product Keys in the same Market, exact `Decimal` Net Margin
   (resale price minus purchase, shipping, and marketplace fees) in Money and as a
