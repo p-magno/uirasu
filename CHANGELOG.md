@@ -31,7 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`.github/workflows/mutation.yml`) with floors of 70% on `src/uirasu/domain`
   and 50% elsewhere (`scripts/mutation_gate.py`); every undetected mutant is
   listed with its diff in the job summary and a 90-day report artifact (#13).
-- **Architecture Decision Records (`docs/adr/0001` – `docs/adr/0037`):**
+- **Architecture Decision Records (`docs/adr/0001` – `docs/adr/0038`):**
   - Core boundaries & domain decisions (`0001–0010`): public/private boundary
     and `entry_points`, All Rights Reserved license, permitted sources and
     egress gateway, resale-first hybrid radar, `Promotion` vs. `Possible Price
@@ -39,7 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     guard, cascading `Product Key`, configurable `Niches` and Two-Phase
     Publication, English Ubiquitous Language and Uirasu brand, and the
     `v0.1.0–v0.4.0` incremental roadmap.
-  - Technical & milestone decisions (`0011–0037`): `hatchling` + `uv`
+  - Technical & milestone decisions (`0011–0038`): `hatchling` + `uv`
     packaging, monthly GitHub DORA metrics script, dataclass core + Pydantic at
     the edges, numbered SQLite migrations via `PRAGMA user_version`, `aiohttp` +
     `protego` egress gateway, benchmark-selected optional local embeddings,
@@ -245,5 +245,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `specs/002-v0-2-price-history-anomaly-egress-gateway/` (`v0.2.0`)
   - `specs/003-v0-3-official-apis-ai-ml-and-affiliates/` (`v0.3.0`)
   - `specs/004-v0-4-international-expansion-and-routing/` (`v0.4.0`)
+
+### Fixed
+
+- **Post state survives restarts (`v0.2.0`):** the Engine kept each post's seller
+  data, comments, and published alerts only in memory, so with `--database` a
+  restart dropped later comments as "comments on a skipped post" (the community
+  signal never reached the general channel) and a Phase 2 edit raised `KeyError`.
+  The Offer Repository now stores the seller with the post, its comments, and the
+  alert of each publication (SQLite migration `0002`); a version-1 database
+  upgrades without losing rows (#118, ADR 0038).
 
 [Unreleased]: https://github.com/p-magno/uirasu/commits/main

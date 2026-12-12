@@ -26,6 +26,7 @@ from uirasu.adapters.sqlite_repository import (
     SqliteDeduplicator,
     SqliteOfferRepository,
     SqlitePriceHistoryRepository,
+    _offer_json,
 )
 from uirasu.domain.money import MARKET_BR, MARKET_US, Money
 from uirasu.domain.offer import Deduplicator, Offer, OfferNormalizer, RawOffer
@@ -75,8 +76,8 @@ def offer(title: str = "SSD Kingston NV2 1TB", price: str = "299,90", minutes: i
 class TestMigrations:
     def test_a_fresh_database_reaches_the_last_version_once(self) -> None:
         connection = connect(":memory:")
-        assert migrate(connection) == len(bundled_migrations()) == 1
-        assert migrate(connection) == 1  # nothing left to apply
+        assert migrate(connection) == len(bundled_migrations()) == 2
+        assert migrate(connection) == 2  # nothing left to apply
         tables = {
             r[0] for r in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")
         }
@@ -98,6 +99,32 @@ class TestMigrations:
         assert migrate(connection, [first, second]) == 2
         assert connection.execute("SELECT x FROM a").fetchall() == [(1,)]
         assert connection.execute("SELECT y FROM b").fetchall() == [(7,)]
+
+    def test_a_version_1_database_with_posts_upgrades_to_post_state(self) -> None:
+        # #118: migration 0002 adds the seller, the comments, and the alerts without losing rows.
+        connection = connect(":memory:")
+        assert migrate(connection, bundled_migrations()[:1]) == 1
+        connection.execute(
+            "INSERT INTO offer_posts (source, post_id, posted_at, offer, admitted) "
+            "VALUES (?, ?, ?, ?, 1)",
+            ("example", "1", T0.isoformat(timespec="microseconds"), _offer_json(offer())),
+        )
+        connection.execute(
+            "INSERT INTO publications (source, post_id, destination_id, publication_id, "
+            "published_at) VALUES ('example', '1', 'public-hardware', 'msg-1', ?)",
+            (T0.isoformat(timespec="microseconds"),),
+        )
+        assert migrate(connection) == 2
+        stored = SqliteOfferRepository(connection).get("example", "1")
+        assert stored is not None
+        assert (stored.offer, stored.admitted, stored.seller, stored.comments) == (
+            offer(),
+            True,
+            None,
+            (),
+        )
+        assert stored.publications == (Publication("public-hardware", "msg-1", T0),)
+        assert stored.publications[0].alert is None
 
     def test_a_failing_migration_leaves_schema_and_version_unchanged(self) -> None:
         good = Migration(1, "0001_a.sql", "CREATE TABLE a (x INTEGER);")
@@ -263,7 +290,7 @@ def test_everything_survives_closing_and_reopening_the_file(tmp_path: Path) -> N
     connection.close()
 
     again = connect(path)
-    assert migrate(again) == 1
+    assert migrate(again) == len(bundled_migrations())
     assert SqlitePriceHistoryRepository(again).get_product(product) is not None
     assert len(SqlitePriceHistoryRepository(again).clean_observations(product, "BRL")) == 1
     stored = SqliteOfferRepository(again).get("example", "1")

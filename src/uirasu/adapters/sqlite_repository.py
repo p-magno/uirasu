@@ -6,8 +6,9 @@ All three share one connection, migrated with ``sqlite_migrations.migrate``:
   Discovered Products keep their first and last sighting and the newest title and market;
   recording is idempotent per (Product Key, Source, time, price); ``clean_observations`` excludes
   every Possible Price Bug (``exclude_from_baseline``) and returns one currency only, in SQL.
-- ``SqliteOfferRepository`` honours the ``OfferRepository`` contract (ADR 0034): each post is stored
-  once with its Offer, and one publication per Destination.
+- ``SqliteOfferRepository`` honours the ``OfferRepository`` contract (ADR 0034, ADR 0038): each post
+  is stored once with its Offer and seller data, its comments in arrival order, and one
+  publication per Destination with the alert it carried.
 - ``SqliteDeduplicator`` keeps the domain ``Deduplicator`` rule across restarts: an Offer is a
   duplicate when the same Product at the same price was admitted less than ``window`` before it.
 
@@ -19,16 +20,27 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Context, Decimal, localcontext
 from typing import Any
 
+from uirasu.domain.great_deal import SourceComment
 from uirasu.domain.money import Market, Money
 from uirasu.domain.offer import Offer
 from uirasu.domain.product_key import ProductKey, ProductKeyKind
+from uirasu.domain.routing import AlertKind
+from uirasu.domain.seller import SellerInfo
 from uirasu.domain.url import CanonicalUrl
-from uirasu.ports.offer_repository import Publication, StoredOffer, UnknownPostError
+from uirasu.ports.offer_repository import (
+    Publication,
+    PublishedAlert,
+    StoredOffer,
+    UnknownPostError,
+    check_comments,
+    check_seller,
+)
 from uirasu.ports.price_history import (
     DiscoveredProduct,
     PriceObservation,
@@ -101,6 +113,58 @@ def _offer(text: str) -> Offer:
         coupon=data["coupon"],
         payment_terms=data["payment_terms"],
     )
+
+
+def _seller_json(seller: SellerInfo | None) -> str | None:
+    if seller is None:
+        return None
+    return json.dumps(
+        {
+            "name": seller.name,
+            "rating": None if seller.rating is None else str(seller.rating),
+            "sales": seller.sales,
+            "official_store": seller.official_store,
+        },
+        ensure_ascii=False,
+        sort_keys=True,
+    )
+
+
+def _seller(text: str | None) -> SellerInfo | None:
+    if text is None:
+        return None
+    data: dict[str, Any] = json.loads(text)
+    rating = data["rating"]
+    return SellerInfo(
+        name=data["name"],
+        rating=None if rating is None else Decimal(rating),
+        sales=data["sales"],
+        official_store=data["official_store"],
+    )
+
+
+def _alert_row(alert: PublishedAlert) -> tuple[str, str | None, str | None, str | None, int | None]:
+    median = alert.anomaly_median
+    return (
+        alert.kind.value,
+        alert.curated_item_id,
+        None if median is None else str(median.amount),
+        None if median is None else median.currency,
+        alert.anomaly_samples,
+    )
+
+
+def _alert(
+    kind: str | None,
+    curated_item_id: str | None,
+    amount: str | None,
+    currency: str | None,
+    samples: int | None,
+) -> PublishedAlert | None:
+    if kind is None:
+        return None  # a publication recorded before migration 0002
+    median = None if amount is None or currency is None else Money(Decimal(amount), currency)
+    return PublishedAlert(AlertKind(kind), curated_item_id, median, samples)
 
 
 def _transaction(connection: sqlite3.Connection) -> _Transaction:
@@ -238,39 +302,79 @@ class SqliteOfferRepository:
 
     connection: sqlite3.Connection
 
-    def save(self, source: str, post_id: str, posted_at: datetime, offer: Offer) -> bool:
+    def save(
+        self,
+        source: str,
+        post_id: str,
+        posted_at: datetime,
+        offer: Offer,
+        seller: SellerInfo | None = None,
+    ) -> bool:
         check_ids(source, post_id)
         moment = aware_utc(posted_at, "posted_at")
         if not isinstance(offer, Offer):
             raise ValueError(f"offer must be an Offer, got {type(offer).__name__}.")
         if offer.source != source:
             raise ValueError(f"offer.source {offer.source!r} does not match {source!r}.")
+        check_seller(seller)
         cursor = self.connection.execute(
-            "INSERT OR IGNORE INTO offer_posts (source, post_id, posted_at, offer) "
-            "VALUES (?, ?, ?, ?)",
-            (source, post_id, _time(moment), _offer_json(offer)),
+            "INSERT OR IGNORE INTO offer_posts (source, post_id, posted_at, offer, seller) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (source, post_id, _time(moment), _offer_json(offer), _seller_json(seller)),
         )
         return cursor.rowcount == 1
 
     def get(self, source: str, post_id: str) -> StoredOffer | None:
         check_ids(source, post_id)
         row = self.connection.execute(
-            "SELECT posted_at, offer, admitted FROM offer_posts WHERE source = ? AND post_id = ?",
+            "SELECT posted_at, offer, admitted, seller FROM offer_posts "
+            "WHERE source = ? AND post_id = ?",
             (source, post_id),
         ).fetchone()
         if row is None:
             return None
         publications = tuple(
-            Publication(destination, publication, _moment(at))
-            for destination, publication, at in self.connection.execute(
-                "SELECT destination_id, publication_id, published_at FROM publications "
-                "WHERE source = ? AND post_id = ? ORDER BY id",
+            Publication(destination, publication, _moment(at), _alert(*alert))
+            for destination, publication, at, *alert in self.connection.execute(
+                "SELECT p.destination_id, p.publication_id, p.published_at, a.kind, "
+                "a.curated_item_id, a.anomaly_amount, a.anomaly_currency, a.anomaly_samples "
+                "FROM publications AS p LEFT JOIN publication_alerts AS a ON a.publication = p.id "
+                "WHERE p.source = ? AND p.post_id = ? ORDER BY p.id",
+                (source, post_id),
+            )
+        )
+        comments = tuple(
+            SourceComment(_moment(at), text)
+            for at, text in self.connection.execute(
+                "SELECT posted_at, text FROM post_comments WHERE source = ? AND post_id = ? "
+                "ORDER BY id",
                 (source, post_id),
             )
         )
         return StoredOffer(
-            source, post_id, _moment(row[0]), _offer(row[1]), publications, bool(row[2])
+            source,
+            post_id,
+            _moment(row[0]),
+            _offer(row[1]),
+            publications,
+            bool(row[2]),
+            _seller(row[3]),
+            comments,
         )
+
+    def add_comments(self, source: str, post_id: str, comments: Iterable[SourceComment]) -> None:
+        check_ids(source, post_id)
+        new = check_comments(comments)
+        with _transaction(self.connection) as db:
+            known = db.execute(
+                "SELECT 1 FROM offer_posts WHERE source = ? AND post_id = ?", (source, post_id)
+            ).fetchone()
+            if known is None:
+                raise UnknownPostError(f"post {post_id!r} of {source!r} was never saved.")
+            db.executemany(
+                "INSERT INTO post_comments (source, post_id, posted_at, text) VALUES (?, ?, ?, ?)",
+                [(source, post_id, _time(c.posted_at), c.text) for c in new],
+            )
 
     def mark_admitted(self, source: str, post_id: str) -> None:
         check_ids(source, post_id)
@@ -303,7 +407,14 @@ class SqliteOfferRepository:
                     _time(publication.published_at),
                 ),
             )
-        return cursor.rowcount == 1
+            added = cursor.rowcount == 1
+            if added and publication.alert is not None:
+                db.execute(
+                    "INSERT INTO publication_alerts (publication, kind, curated_item_id, "
+                    "anomaly_amount, anomaly_currency, anomaly_samples) VALUES (?, ?, ?, ?, ?, ?)",
+                    (cursor.lastrowid, *_alert_row(publication.alert)),
+                )
+        return added
 
 
 @dataclass

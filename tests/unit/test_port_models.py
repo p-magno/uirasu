@@ -3,15 +3,17 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from decimal import Decimal
 from types import MappingProxyType
 
 import pytest
 
 from uirasu.adapters.memory_offer_repository import InMemoryOfferRepository
 from uirasu.domain.great_deal import SourceComment
+from uirasu.domain.money import Money
 from uirasu.domain.offer import RawOffer
 from uirasu.domain.routing import AlertKind
-from uirasu.ports.offer_repository import Publication
+from uirasu.ports.offer_repository import Publication, PublishedAlert
 from uirasu.ports.publisher import AlertMessage, PublicationNotFoundError
 from uirasu.ports.source import NewComments, SourcePost
 
@@ -122,3 +124,70 @@ class TestOfferRepositoryValidation:
             repository.get("example", "")
         with pytest.raises(ValueError, match="Publication"):
             repository.add_publication("example", "42", "msg-1")  # type: ignore[arg-type]
+
+
+MEDIAN = Money(Decimal("299.90"), "BRL")
+RESALE = AlertKind.RESALE_OPPORTUNITY
+
+
+@pytest.mark.unit
+class TestPublishedAlert:
+    @pytest.mark.parametrize(
+        ("kwargs", "message"),
+        [
+            ({"kind": "promotion"}, "kind"),
+            ({"kind": AlertKind.PROMOTION, "curated_item_id": "ssd"}, "only a Resale Opportunity"),
+            (
+                {
+                    "kind": AlertKind.POSSIBLE_PRICE_BUG,
+                    "anomaly_median": MEDIAN,
+                    "anomaly_samples": 5,
+                },
+                "only a Resale Opportunity",
+            ),
+            ({"kind": RESALE}, "exactly one"),
+            (
+                {
+                    "kind": RESALE,
+                    "curated_item_id": "ssd",
+                    "anomaly_median": MEDIAN,
+                    "anomaly_samples": 5,
+                },
+                "exactly one",
+            ),
+            ({"kind": RESALE, "curated_item_id": "SSD Kingston"}, "curated_item_id"),
+            ({"kind": RESALE, "curated_item_id": 7}, "curated_item_id"),
+            ({"kind": RESALE, "anomaly_samples": 5}, "anomaly_median"),
+            (
+                {"kind": RESALE, "anomaly_median": Decimal("299.90"), "anomaly_samples": 5},
+                "anomaly_median",
+            ),
+            (
+                {"kind": RESALE, "anomaly_median": Money(Decimal(0), "BRL"), "anomaly_samples": 5},
+                "anomaly_median",
+            ),
+            ({"kind": RESALE, "anomaly_median": MEDIAN}, "anomaly_samples"),
+            ({"kind": RESALE, "anomaly_median": MEDIAN, "anomaly_samples": 0}, "anomaly_samples"),
+            (
+                {"kind": RESALE, "anomaly_median": MEDIAN, "anomaly_samples": True},
+                "anomaly_samples",
+            ),
+            ({"kind": RESALE, "anomaly_median": MEDIAN, "anomaly_samples": 5.0}, "anomaly_samples"),
+        ],
+    )
+    def test_invalid_alerts_are_refused(self, kwargs: dict[str, object], message: str) -> None:
+        with pytest.raises(ValueError, match=message):
+            PublishedAlert(**kwargs)  # type: ignore[arg-type]
+
+    def test_valid_alerts(self) -> None:
+        assert PublishedAlert(AlertKind.PROMOTION).curated_item_id is None
+        assert (
+            PublishedAlert(RESALE, curated_item_id="ssd-nv2-1tb").curated_item_id == "ssd-nv2-1tb"
+        )
+        anomaly = PublishedAlert(RESALE, anomaly_median=MEDIAN, anomaly_samples=1)
+        assert (anomaly.anomaly_median, anomaly.anomaly_samples) == (MEDIAN, 1)
+
+    def test_a_publication_alert_must_be_a_published_alert(self) -> None:
+        with pytest.raises(ValueError, match="alert"):
+            Publication("general", "msg-1", T0, "promotion")  # type: ignore[arg-type]
+        assert Publication("general", "msg-1", T0).alert is None

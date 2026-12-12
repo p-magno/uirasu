@@ -21,8 +21,10 @@ it got; handling the same post again publishes only what is missing.
 every publication of the post again and edits it (ADR 0036). ``notes`` keeps a line for each
 decision that published nothing (replays, duplicates, suppressed resale alerts).
 
-What a post needs after it was handled (its seller data, its comments, the alert behind each
-publication) is kept in memory here; the resilient runner (#57) persists it.
+What a post needs after it was handled (its seller data, its comments, the alert each publication
+carried) is stored in the ``OfferRepository`` (ADR 0038), never only in memory, so with SQLite it
+survives a restart: comments that arrive afterwards still count for the community signal, and a
+Phase 2 edit still renders each publication's alert.
 """
 
 from __future__ import annotations
@@ -34,17 +36,17 @@ from typing import Protocol
 
 from uirasu.app.retry import RetryPolicy
 from uirasu.config.loader import UirasuConfig
-from uirasu.domain.anomaly import AnomalyRules, PriceAnomaly, detect_anomaly
+from uirasu.domain.anomaly import AnomalyRules, PriceAnomaly, detect_anomaly, drop_percent
 from uirasu.domain.classification import OfferClassification, classify_offer
 from uirasu.domain.great_deal import SourceComment
 from uirasu.domain.money import MARKET_BR, Market
 from uirasu.domain.offer import Deduplicator, Offer, OfferError, OfferNormalizer, offer_is_product
 from uirasu.domain.resale import ResaleOpportunity, find_resale_opportunities
-from uirasu.domain.routing import AlertKind, Destination
+from uirasu.domain.routing import AlertKind
 from uirasu.domain.seller import SellerInfo, SellerReliability, evaluate_seller
 from uirasu.formatting.formatter import Formatter
 from uirasu.ports.affiliator import Affiliator, publishable_link
-from uirasu.ports.offer_repository import OfferRepository, Publication
+from uirasu.ports.offer_repository import OfferRepository, Publication, PublishedAlert
 from uirasu.ports.price_history import PriceHistoryRepository, PriceObservation
 from uirasu.ports.publisher import Publisher
 from uirasu.ports.source import NewComments, SourceEvent, SourcePost
@@ -73,15 +75,20 @@ class _Decision:
     classification: OfferClassification
     niche: str
     seller: SellerReliability
-    alerts: tuple[tuple[AlertKind, ResaleOpportunity | PriceAnomaly | None], ...]
+    alerts: tuple[tuple[AlertKind, Found], ...]
     suppressed_anomaly: PriceAnomaly | None = None
 
 
-@dataclass(frozen=True, slots=True)
-class _Rendered:
-    destination: Destination
-    kind: AlertKind
-    found: ResaleOpportunity | PriceAnomaly | None
+Found = ResaleOpportunity | PriceAnomaly | None
+
+
+def _published_alert(kind: AlertKind, found: Found) -> PublishedAlert:
+    """What a publication carries, so a Phase 2 edit can render it again (ADR 0038)."""
+    if isinstance(found, ResaleOpportunity):
+        return PublishedAlert(kind, curated_item_id=found.item.id)
+    if isinstance(found, PriceAnomaly):
+        return PublishedAlert(kind, anomaly_median=found.median, anomaly_samples=found.samples)
+    return PublishedAlert(kind)
 
 
 @dataclass
@@ -114,10 +121,6 @@ class Engine:
         self._dedup: OfferDeduplicator = (
             Deduplicator(window=self.dedup_window) if self.dedup is None else self.dedup
         )
-        self._sellers: dict[tuple[str, str], SellerInfo | None] = {}
-        self._comments: dict[tuple[str, str], list[SourceComment]] = {}
-        # By (Publisher, publication id): two Publishers may hand out the same ids.
-        self._rendered: dict[tuple[str, str], _Rendered] = {}
         self._posts_seen = 0
         for destination in self._router.destinations:
             if destination.publisher not in self.publishers:
@@ -146,7 +149,7 @@ class Engine:
         )
         classification = classify_offer(offer, self._rules, reference=reference)
         seller = evaluate_seller(seller_info, self.config.sellers.thresholds_for(offer.store))
-        alerts: list[tuple[AlertKind, ResaleOpportunity | PriceAnomaly | None]] = []
+        alerts: list[tuple[AlertKind, Found]] = []
         for opportunity in find_resale_opportunities(offer, self._curated, seller):
             if opportunity.automatic_alert:
                 alerts.append((AlertKind.RESALE_OPPORTUNITY, opportunity))
@@ -184,26 +187,39 @@ class Engine:
         self._posts_seen += 1
         if self._posts_seen % _PRUNE_EVERY == 0:
             self._dedup.prune(self.clock())  # expired admissions never pile up
-        replay = not self.offers.save(event.source, event.post_id, event.posted_at, offer)
+        replay = not self.offers.save(
+            event.source, event.post_id, event.posted_at, offer, event.seller
+        )
         stored = self.offers.get(event.source, event.post_id)
         if replay and stored is not None and stored.admitted:
             # A replay of an admitted post (this run, or before a restart with SQLite): finish
             # what a failure left out, never more.
-            await self._admitted(event, offer, finishing=len(stored.publications))
+            await self._admitted(
+                event,
+                offer,
+                stored.seller,
+                stored.comments,
+                finishing=len(stored.publications),
+            )
             return
         if not self._dedup.admit(offer):
             reason = "replayed post" if replay else "duplicate offer"
             self.notes.append(f"{event.source}/{event.post_id}: {reason}, skipped")
             return
         self.offers.mark_admitted(event.source, event.post_id)
-        await self._admitted(event, offer, finishing=None)
+        await self._admitted(event, offer, event.seller, (), finishing=None)
 
-    async def _admitted(self, event: SourcePost, offer: Offer, *, finishing: int | None) -> None:
+    async def _admitted(
+        self,
+        event: SourcePost,
+        offer: Offer,
+        seller_info: SellerInfo | None,
+        comments: Sequence[SourceComment],
+        *,
+        finishing: int | None,
+    ) -> None:
         """Record, decide, and publish an admitted post; ``finishing`` = publications it had."""
-        key = (event.source, event.post_id)
-        self._sellers[key] = event.seller
-        self._comments.setdefault(key, [])
-        decision = self._decide(offer, event.seller)
+        decision = self._decide(offer, seller_info)
         self._record_price(offer, decision.classification)  # idempotent on a replay
         if finishing is None:
             for name in (
@@ -220,7 +236,7 @@ class Engine:
                     f"{event.source}/{event.post_id}: price anomaly not alerted (caution seller)"
                 )
         verdict = self._policy.evaluate(
-            offer, decision.classification, self._comments[key], posted_at=event.posted_at
+            offer, decision.classification, comments, posted_at=event.posted_at
         )
         await self._publish(event.source, event.post_id, offer, decision, verdict.is_great_deal)
         if finishing is not None:
@@ -247,18 +263,18 @@ class Engine:
         )
 
     async def _on_comments(self, event: NewComments) -> None:
-        key = (event.source, event.post_id)
         stored = self.offers.get(event.source, event.post_id)
         if stored is None:
             self.notes.append(f"{event.source}/{event.post_id}: comments on an unknown post")
             return
-        if key not in self._comments:
+        if not stored.admitted:
             self.notes.append(f"{event.source}/{event.post_id}: comments on a skipped post")
             return
-        self._comments[key].extend(event.comments)
-        decision = self._decide(stored.offer, self._sellers[key])
+        self.offers.add_comments(event.source, event.post_id, event.comments)
+        comments = (*stored.comments, *event.comments)
+        decision = self._decide(stored.offer, stored.seller)
         verdict = self._policy.evaluate(
-            stored.offer, decision.classification, self._comments[key], posted_at=stored.posted_at
+            stored.offer, decision.classification, comments, posted_at=stored.posted_at
         )
         if verdict.is_great_deal:
             await self._publish(event.source, event.post_id, stored.offer, decision, True)
@@ -298,43 +314,87 @@ class Engine:
                     what=f"publish to {destination.id}",
                 )
                 self.offers.add_publication(
-                    source, post_id, Publication(destination.id, publication_id, self.clock())
-                )
-                self._rendered[(destination.publisher, publication_id)] = _Rendered(
-                    destination, kind, found
+                    source,
+                    post_id,
+                    Publication(
+                        destination.id, publication_id, self.clock(), _published_alert(kind, found)
+                    ),
                 )
                 served.add(destination.id)
 
     async def add_details(
         self, source: str, post_id: str, details: Sequence[str] = (), *, ended: bool = False
     ) -> int:
-        """Phase 2: edit every publication of a post with the whole new message; how many."""
+        """Phase 2: edit every publication of a post with the whole new message; how many.
+
+        Each publication is rendered again from its stored alert (ADR 0038). A publication whose
+        Destination left the configuration is noted and not edited; one recorded without its
+        alert, or whose curated item no longer gives a Resale Opportunity, is edited as the
+        Offer's classification.
+        """
         stored = self.offers.get(source, post_id)
         if stored is None:
             raise LookupError(f"post {post_id!r} of {source!r} was never handled.")
-        decision = self._decide(stored.offer, self._sellers.get((source, post_id)))
+        where = f"{source}/{post_id}"
+        decision = self._decide(stored.offer, stored.seller)
         edited = 0
         destinations = {d.id: d for d in self._router.destinations}
         for publication in stored.publications:
-            publisher_name = destinations[publication.destination_id].publisher
-            rendered = self._rendered[(publisher_name, publication.publication_id)]
-            link = await publishable_link(rendered.destination, stored.offer.url, self.affiliator)  # type: ignore[arg-type]
+            destination = destinations.get(publication.destination_id)
+            if destination is None:
+                self.notes.append(
+                    f"{where}: publication {publication.publication_id} not edited, "
+                    f"destination {publication.destination_id} is gone"
+                )
+                continue
+            kind, found = self._alert_of(where, publication, stored.offer, decision)
+            link = await publishable_link(destination, stored.offer.url, self.affiliator)  # type: ignore[arg-type]
             message = self.formatter.alert(
                 stored.offer,
-                kind=rendered.kind,
+                kind=kind,
                 link=link,
                 seller=decision.seller,
                 niche=decision.niche,
-                resale=rendered.found if isinstance(rendered.found, ResaleOpportunity) else None,
-                anomaly=rendered.found if isinstance(rendered.found, PriceAnomaly) else None,
+                resale=found if isinstance(found, ResaleOpportunity) else None,
+                anomaly=found if isinstance(found, PriceAnomaly) else None,
                 price_bug=decision.classification.is_possible_price_bug,
                 details=details,
                 ended=ended,
             )
-            publisher = self.publishers[rendered.destination.publisher]
+            publisher = self.publishers[destination.publisher]
             await self.retry.call(
                 lambda: publisher.edit(publication.publication_id, message),  # noqa: B023
                 what=f"edit {publication.publication_id}",
             )
             edited += 1
         return edited
+
+    def _alert_of(
+        self, where: str, publication: Publication, offer: Offer, decision: _Decision
+    ) -> tuple[AlertKind, Found]:
+        """The alert a publication carried, rebuilt from what was stored (ADR 0038)."""
+        alert = publication.alert
+        fallback: tuple[AlertKind, Found] = (AlertKind(decision.classification.kind.value), None)
+        if alert is None:
+            return fallback  # recorded before migration 0002
+        median, samples = alert.anomaly_median, alert.anomaly_samples
+        if median is not None and samples is not None:
+            drop = drop_percent(median.amount, offer.price.amount)
+            return alert.kind, PriceAnomaly(offer, median, drop, samples, decision.seller)
+        if alert.curated_item_id is not None:
+            opportunity = next(
+                (
+                    o
+                    for o in find_resale_opportunities(offer, self._curated, decision.seller)
+                    if o.item.id == alert.curated_item_id
+                ),
+                None,
+            )
+            if opportunity is not None:
+                return alert.kind, opportunity
+            self.notes.append(
+                f"{where}: curated item {alert.curated_item_id} no longer matches, "
+                f"{publication.publication_id} edited without its margin"
+            )
+            return fallback
+        return alert.kind, None

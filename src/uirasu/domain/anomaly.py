@@ -30,7 +30,7 @@ from uirasu.domain.offer import Offer
 from uirasu.domain.product_key import ProductKey
 from uirasu.domain.seller import SellerReliability
 
-__all__ = ["AnomalyRules", "Observation", "PriceAnomaly", "detect_anomaly"]
+__all__ = ["AnomalyRules", "Observation", "PriceAnomaly", "detect_anomaly", "drop_percent"]
 
 _HUNDRED = Decimal(100)
 
@@ -96,6 +96,13 @@ def _median(amounts: list[Decimal]) -> Decimal:
         return (ordered[middle - 1] + ordered[middle]) / 2
 
 
+def drop_percent(median: Decimal, price: Decimal) -> Decimal:
+    """How far ``price`` is below ``median``, in percent of the median (exact for any realistic
+    amount); a Phase 2 edit rebuilds the shown drop from a stored median with it."""
+    with localcontext(Context(prec=100)):
+        return (median - price) * _HUNDRED / median
+
+
 def detect_anomaly(
     offer: Offer,
     observations: Iterable[Observation],
@@ -126,12 +133,10 @@ def detect_anomaly(
     drop = (Fraction(median) - Fraction(offer.price.amount)) / Fraction(median) * 100
     if drop < Fraction(rules.min_drop_percent):
         return None
-    with localcontext(Context(prec=100)):
-        shown = (median - offer.price.amount) * _HUNDRED / median
     return PriceAnomaly(
         offer=offer,
         median=Money(median, currency),
-        drop_percent=shown,
+        drop_percent=drop_percent(median, offer.price.amount),
         samples=len(baseline),
         seller=seller,
     )

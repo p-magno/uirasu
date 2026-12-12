@@ -12,19 +12,22 @@ import asyncio
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta, timezone
+from decimal import Decimal
 
 import pytest
 
 from uirasu.adapters.memory_offer_repository import InMemoryOfferRepository
 from uirasu.domain.great_deal import SourceComment
-from uirasu.domain.money import MARKET_BR
+from uirasu.domain.money import MARKET_BR, Money
 from uirasu.domain.offer import Offer, OfferNormalizer, RawOffer
 from uirasu.domain.routing import AffiliateLink, AlertKind, Destination, DestinationKind
+from uirasu.domain.seller import SellerInfo
 from uirasu.domain.url import CanonicalUrl
 from uirasu.ports.affiliator import Affiliator, publishable_link
 from uirasu.ports.offer_repository import (
     OfferRepository,
     Publication,
+    PublishedAlert,
     StoredOffer,
     UnknownPostError,
 )
@@ -176,6 +179,62 @@ def check_offer_repository_contract(make: Callable[[], OfferRepository]) -> None
     assert again is not None
     assert again.posted_at == T0  # 09:00 in Brasilia is 12:00 UTC, stored in UTC
     assert again.posted_at.utcoffset() == timedelta(0)
+    check_post_state_contract(repository)
+
+
+def check_post_state_contract(repository: OfferRepository) -> None:
+    """The seller, the comments, and each publication's alert survive a restart (ADR 0038)."""
+    seller = SellerInfo(name="Loja Exemplo", rating=Decimal("4.7"), sales=1200, official_store=True)
+    assert repository.save("example", "50", T0, offer(), seller=seller) is True
+    with_seller = repository.get("example", "50")
+    assert with_seller is not None
+    assert (with_seller.seller, with_seller.comments) == (seller, ())
+    without = repository.get("example", "42")
+    assert without is not None
+    assert without.seller is None
+    with pytest.raises(ValueError, match="seller"):
+        repository.save("example", "51", T0, offer(), seller="Loja Exemplo")  # type: ignore[arg-type]
+    assert repository.get("example", "51") is None
+
+    first = SourceComment(T0 + timedelta(minutes=1), "comprei")
+    brasilia = SourceComment(
+        datetime(2026, 12, 12, 9, 5, tzinfo=timezone(timedelta(hours=-3))), "peguei"
+    )
+    again = SourceComment(T0 + timedelta(minutes=9), "comprei")  # same words, another comment
+    repository.add_comments("example", "50", (first,))
+    repository.add_comments("example", "50", [brasilia, again])
+    repository.add_comments("example", "50", ())  # nothing new: nothing changes
+    commented = repository.get("example", "50")
+    assert commented is not None
+    assert commented.comments == (first, brasilia, again)
+    assert commented.comments[1].posted_at == T0 + timedelta(minutes=5)  # same moment, any zone
+    with pytest.raises(UnknownPostError):
+        repository.add_comments("example", "missing", (first,))
+    with pytest.raises(ValueError, match="comments"):
+        repository.add_comments("example", "50", "comprei")  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="comments"):
+        repository.add_comments("example", "50", ["comprei"])  # type: ignore[list-item]
+
+    alerts = (
+        PublishedAlert(AlertKind.PROMOTION),
+        PublishedAlert(AlertKind.RESALE_OPPORTUNITY, curated_item_id="ssd-nv2-1tb"),
+        PublishedAlert(
+            AlertKind.RESALE_OPPORTUNITY,
+            anomaly_median=Money(Decimal("299.90"), "BRL"),
+            anomaly_samples=5,
+        ),
+        None,  # recorded without its alert (before ADR 0038)
+    )
+    published = tuple(
+        Publication(f"destination-{i}", f"msg-{i}", T0, alert) for i, alert in enumerate(alerts)
+    )
+    for publication in published:
+        assert repository.add_publication("example", "50", publication) is True
+    duplicate = Publication("destination-0", "msg-x", T0, PublishedAlert(AlertKind.PROMOTION))
+    assert repository.add_publication("example", "50", duplicate) is False
+    stored = repository.get("example", "50")
+    assert stored is not None
+    assert stored.publications == published
 
 
 # ---------------------------------------------------------------------------- doubles

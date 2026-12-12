@@ -2,11 +2,20 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import replace
 from datetime import datetime
 
+from uirasu.domain.great_deal import SourceComment
 from uirasu.domain.offer import Offer
-from uirasu.ports.offer_repository import Publication, StoredOffer, UnknownPostError
+from uirasu.domain.seller import SellerInfo
+from uirasu.ports.offer_repository import (
+    Publication,
+    StoredOffer,
+    UnknownPostError,
+    check_comments,
+    check_seller,
+)
 from uirasu.ports.price_history import aware_utc
 from uirasu.ports.source import check_ids
 
@@ -19,17 +28,25 @@ class InMemoryOfferRepository:
     def __init__(self) -> None:
         self._posts: dict[tuple[str, str], StoredOffer] = {}
 
-    def save(self, source: str, post_id: str, posted_at: datetime, offer: Offer) -> bool:
+    def save(
+        self,
+        source: str,
+        post_id: str,
+        posted_at: datetime,
+        offer: Offer,
+        seller: SellerInfo | None = None,
+    ) -> bool:
         check_ids(source, post_id)
         moment = aware_utc(posted_at, "posted_at")
         if not isinstance(offer, Offer):
             raise ValueError(f"offer must be an Offer, got {type(offer).__name__}.")
         if offer.source != source:
             raise ValueError(f"offer.source {offer.source!r} does not match {source!r}.")
+        check_seller(seller)
         key = (source, post_id)
         if key in self._posts:
             return False
-        self._posts[key] = StoredOffer(source, post_id, moment, offer)
+        self._posts[key] = StoredOffer(source, post_id, moment, offer, seller=seller)
         return True
 
     def get(self, source: str, post_id: str) -> StoredOffer | None:
@@ -56,3 +73,11 @@ class InMemoryOfferRepository:
             stored, publications=(*stored.publications, publication)
         )
         return True
+
+    def add_comments(self, source: str, post_id: str, comments: Iterable[SourceComment]) -> None:
+        check_ids(source, post_id)
+        new = check_comments(comments)
+        stored = self._posts.get((source, post_id))
+        if stored is None:
+            raise UnknownPostError(f"post {post_id!r} of {source!r} was never saved.")
+        self._posts[(source, post_id)] = replace(stored, comments=(*stored.comments, *new))
