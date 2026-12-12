@@ -52,6 +52,18 @@ BYPASS_URLS = [
     "http://127.0.0.1./",
     "http://0x7f.0.0.1./",
     "http://2130706433./",
+    # Third review: percent-encoding and characters that NFKC turns into delimiters.
+    "http://127.0.0.%31/",
+    "http://%31%32%37.0.0.1/",
+    "http://127%2e0%2e0%2e1/",
+    "http://localh%6fst/",
+    "http://127.0.0.1\uff3clatest/meta-data/",  # full-width backslash
+    "http://127.0.0.\uff0531/",  # full-width percent sign
+    "http://example\u00a8com/",  # NFKC adds a space
+    "http://0127.0.0.1/",  # octal or decimal: parsers disagree
+    "http://0172.016.0.1/",
+    "http://127.0.0.1../",
+    "http://intranet/",  # single-label names resolve through search domains
 ]
 
 

@@ -16,14 +16,20 @@ checked, so the adapter requests exactly that host:
   fold the way the HTTP client folds them), so a full-width ``127.0.0.1`` is checked as such;
 - backslashes, spaces, control characters, credentials, and invalid ports are refused, because
   parsers disagree on them (``http://127.0.0.1\\@example.com``);
-- legacy IPv4 spellings that resolvers accept (``2130706433``, ``0x7f.1``, ``127.1``, a trailing
-  dot) are read as the address they denote, and ``localhost`` names (RFC 6761) are refused;
+- after normalization the host must be a canonical dotted-decimal IPv4, a valid IPv6 literal, or a
+  well-formed DNS name (letters, digits, and hyphens in labels of up to 63 characters, at least one
+  dot, a last label starting with a letter, at most one trailing dot). Everything else is refused
+  rather than interpreted: percent-encoding, legacy IPv4 spellings (``2130706433``, ``0x7f.1``,
+  ``0127.0.0.1``, ``127.1``), single-label names such as ``intranet``, empty labels, and
+  ``localhost`` names (RFC 6761);
 - IPv6 zone identifiers and deprecated site-local addresses (``fec0::/10``) are refused.
 """
 
 from __future__ import annotations
 
+import contextlib
 import ipaddress
+import re
 import socket
 import unicodedata
 from collections.abc import Iterable, Sequence
@@ -40,6 +46,9 @@ _NAT64 = ipaddress.ip_network("64:ff9b::/96")
 _CGNAT = ipaddress.ip_network("100.64.0.0/10")
 _ALLOWED_SCHEMES = frozenset({"http", "https"})
 _DEFAULT_PORTS = {"http": 80, "https": 443}
+_DOTTED_QUAD = re.compile(r"\d+(?:\.\d+){3}")
+_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+_MAX_NAME = 253
 _MAX_PORT = 65535
 
 
@@ -92,15 +101,43 @@ def is_public_address(address: IPAddress) -> bool:
     return address.is_global
 
 
-def _normalize_host(host: str, url: str) -> str:
-    """The ASCII host an HTTP client would connect to (IDNA, as yarl and aiohttp encode it)."""
-    folded = unicodedata.normalize("NFKC", host)
-    if folded.isascii():
-        return folded.lower()
-    try:
-        return folded.encode("idna").decode("ascii").lower()
-    except UnicodeError:
-        raise SsrfViolationError(f"host {host!r} is not a valid hostname", url=url) from None
+def _canonical_host(raw_host: str, url: str) -> tuple[str, IPAddress | None]:
+    """The ASCII host an HTTP client would connect to, and its address if it is a literal.
+
+    Only canonical IPv4, valid IPv6, and well-formed DNS names pass (see the module docstring).
+    """
+    folded = unicodedata.normalize("NFKC", raw_host)
+    if not folded.isascii():
+        try:
+            folded = folded.encode("idna").decode("ascii")
+        except UnicodeError:
+            raise SsrfViolationError(
+                f"host {raw_host!r} is not a valid hostname", url=url
+            ) from None
+    host = folded.lower()
+    if _is_localhost(host):
+        raise SsrfViolationError(f"host {raw_host!r} is a localhost name", url=url)
+    if ":" in host:
+        try:
+            return host, ipaddress.IPv6Address(host)
+        except ValueError:
+            raise SsrfViolationError(f"host {raw_host!r} is not a valid IPv6", url=url) from None
+    if host.endswith("."):
+        host = host[:-1]
+    if _DOTTED_QUAD.fullmatch(host):
+        try:
+            return host, ipaddress.IPv4Address(host)
+        except ValueError:  # leading zeros (octal ambiguity) or octets above 255
+            raise SsrfViolationError(f"host {raw_host!r} is an ambiguous IPv4", url=url) from None
+    labels = host.split(".")
+    if (
+        len(host) > _MAX_NAME
+        or len(labels) < 2  # a name needs a dot: no single-label hosts such as 'intranet'
+        or not all(_LABEL.fullmatch(label) for label in labels)
+        or not (labels[-1][0].isalpha() or labels[-1].startswith("xn--"))
+    ):
+        raise SsrfViolationError(f"host {raw_host!r} is not a well-formed public name", url=url)
+    return host, None
 
 
 def _is_localhost(host: str) -> bool:
@@ -122,7 +159,10 @@ def check_url(url: str) -> str:
         raise TypeError(f"expected a URL string, got {type(url).__name__}.")
     if "\\" in url or any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in url):
         raise SsrfViolationError("URL has backslashes, spaces, or control characters", url=url)
-    parts = urlsplit(url)
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        raise SsrfViolationError("URL cannot be parsed", url=url) from None
     scheme = parts.scheme.lower()
     if scheme not in _ALLOWED_SCHEMES:
         raise SsrfViolationError(f"scheme {parts.scheme!r} is not allowed", url=url)
@@ -137,12 +177,11 @@ def check_url(url: str) -> str:
         raise SsrfViolationError("URL has an invalid port", url=url) from None
     if port is not None and not 1 <= port <= _MAX_PORT:
         raise SsrfViolationError("URL has an invalid port", url=url)
-    host = _normalize_host(raw_host, url)
-    if _is_localhost(host):
-        raise SsrfViolationError(f"host {raw_host!r} is a localhost name", url=url)
-    address = parse_address(host)
+    host, address = _canonical_host(raw_host, url)
     if address is not None and not is_public_address(address):
         raise SsrfViolationError(f"host {raw_host!r} is the non-public address {address}", url=url)
+    if address is not None:
+        host = str(address)
     netloc = f"[{host}]" if ":" in host else host
     if port is not None and port != _DEFAULT_PORTS[scheme]:
         netloc = f"{netloc}:{port}"
@@ -195,7 +234,11 @@ class RedirectPolicy:
             raise ValueError("chain must hold at least the URL that redirected.")
         if not isinstance(location, str) or not location.strip():
             raise SsrfViolationError("redirect without a Location", url=chain[-1])
-        target = check_url(urljoin(chain[-1], location.strip()))
+        try:
+            joined = urljoin(chain[-1], location.strip())
+        except ValueError:
+            raise SsrfViolationError("redirect Location cannot be parsed", url=chain[-1]) from None
+        target = check_url(joined)
         seen = tuple(chain)
         if _loop_key(target) in {_loop_key(url) for url in seen}:
             raise RedirectLimitError(
@@ -209,12 +252,14 @@ class RedirectPolicy:
 
 
 def _loop_key(url: str) -> tuple[str, str, int | None, str, str]:
-    """What makes two URLs the same request: case-insensitive host, default port, no fragment."""
-    parts = urlsplit(url)
-    scheme = parts.scheme.lower()
+    """What makes two URLs the same request: the checked host, default port, no fragment."""
+    # An earlier hop the caller did not check is compared as written.
+    with contextlib.suppress(SsrfViolationError):
+        url = check_url(url)
     try:
-        port = parts.port or _DEFAULT_PORTS.get(scheme)
+        parts = urlsplit(url)
+        port = parts.port or _DEFAULT_PORTS.get(parts.scheme.lower())
     except ValueError:
-        port = None
+        return (url, "", None, "", "")
     host = (parts.hostname or "").rstrip(".").lower()
-    return (scheme, host, port, parts.path or "/", parts.query)
+    return (parts.scheme.lower(), host, port, parts.path or "/", parts.query)

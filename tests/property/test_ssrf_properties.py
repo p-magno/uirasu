@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ipaddress
+from urllib.parse import urlsplit
 
 import pytest
 from hypothesis import given
@@ -56,6 +57,10 @@ def test_every_address_in_a_blocked_range_is_refused(
     assert not is_public_address(address)
 
 
+_PUBLIC_SERVER = int(ipaddress.IPv4Address("8.8.8.8"))
+_PUBLIC_CLIENT = ~int(ipaddress.IPv4Address("1.1.1.1")) & 0xFFFFFFFF
+
+
 @pytest.mark.property
 @given(_BLOCKED_V4)
 def test_ipv6_forms_that_embed_a_blocked_ipv4_are_refused(address: ipaddress.IPv4Address) -> None:
@@ -64,6 +69,8 @@ def test_ipv6_forms_that_embed_a_blocked_ipv4_are_refused(address: ipaddress.IPv
         ipaddress.IPv6Address((0xFFFF << 32) | n),  # IPv4-mapped
         ipaddress.IPv6Address((0x64FF9B << 96) | n),  # NAT64
         ipaddress.IPv6Address((0x2002 << 112) | (n << 80)),  # 6to4
+        ipaddress.IPv6Address((0x20010000 << 96) | (n << 64) | _PUBLIC_CLIENT),  # Teredo server
+        ipaddress.IPv6Address((0x20010000 << 96) | (_PUBLIC_SERVER << 64) | (~n & 0xFFFFFFFF)),
     ):
         assert not is_public_address(embedded)
 
@@ -73,7 +80,20 @@ def test_ipv6_forms_that_embed_a_blocked_ipv4_are_refused(address: ipaddress.IPv
 def test_blocked_ipv4_never_passes_in_any_written_form(address: ipaddress.IPv4Address) -> None:
     n = int(address)
     octal = ".".join(f"0{int(part):o}" for part in str(address).split("."))
-    for host in (str(address), str(n), hex(n), octal, f"{address}.", f"[::ffff:{address}]"):
+    text = str(address)
+    percent = "".join(f"%{ord(ch):02x}" for ch in text)
+    wide = "".join(chr(0xFF10 + int(ch)) if ch.isdigit() else "\u3002" for ch in text)
+    for host in (
+        text,
+        str(n),
+        hex(n),
+        octal,
+        f"{text}.",
+        f"[::ffff:{text}]",
+        percent,
+        wide,
+        text.replace(".", "%2e"),
+    ):
         with pytest.raises(SsrfViolationError):
             check_url(f"http://{host}/x")
 
@@ -81,3 +101,24 @@ def test_blocked_ipv4_never_passes_in_any_written_form(address: ipaddress.IPv4Ad
 @pytest.mark.property
 def test_iana_globally_reachable_exceptions_are_allowed() -> None:
     assert all(is_public_address(a) for a in _GLOBAL_EXCEPTIONS)
+
+
+@pytest.mark.property
+@given(
+    st.text(
+        alphabet=st.sampled_from(
+            [*"abc019.-%:[]@\\/", "\u3002", "\uff11", "\u00e3", "\u200b", "\u00a8", "\uff3c"]
+        ),
+        max_size=24,
+    )
+)
+def test_whatever_passes_is_canonical_and_stable(host: str) -> None:
+    """Any URL check_url accepts comes back canonical: checking it again changes nothing."""
+    try:
+        checked = check_url(f"http://{host}/x")
+    except SsrfViolationError:
+        return
+    assert check_url(checked) == checked
+    netloc = urlsplit(checked).netloc
+    assert netloc.isascii()
+    assert not any(ch in netloc for ch in "\\%@ ")

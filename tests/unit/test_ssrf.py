@@ -8,6 +8,7 @@ import pytest
 
 from uirasu.gateway.ssrf import (
     RedirectPolicy,
+    _canonical_host,
     check_resolved,
     check_url,
     is_public_address,
@@ -190,3 +191,81 @@ def test_a_chain_url_with_a_broken_port_does_not_break_loop_detection() -> None:
     assert policy.next_hop(["https://a.example:99999/1"], "https://b.example/2") == (
         "https://b.example/2"
     )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("url", "reason"),
+    [
+        ("http://intranet/", "well-formed public name"),  # single label
+        ("http://a..example.com/", "well-formed public name"),  # empty label
+        ("http://example.com../", "well-formed public name"),  # two trailing dots
+        ("http://-bad.example.com/", "well-formed public name"),
+        ("http://" + "a" * 64 + ".com/", "well-formed public name"),  # label over 63
+        ("http://" + "a." * 127 + "com/", "well-formed public name"),  # name over 253
+        ("http://1.2.3/", "well-formed public name"),  # numeric last label
+        ("http://ex%61mple.com/", "well-formed public name"),  # percent-encoding
+        ("http://0127.0.0.1/", "ambiguous IPv4"),  # octal or decimal?
+        ("http://256.1.1.1/", "ambiguous IPv4"),
+        ("http://010.0.0.1/", "ambiguous IPv4"),
+        ("http://[::1/", "cannot be parsed"),
+        ("http://localhost/", "localhost name"),
+        ("http://a.local\u200bhost/", "localhost name"),  # ZWSP removed by IDNA
+    ],
+)
+def test_only_canonical_hosts_pass(url: str, reason: str) -> None:
+    with pytest.raises(SsrfViolationError, match=reason):
+        check_url(url)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("url", "normalized"),
+    [
+        ("https://shop.example.com./p", "https://shop.example.com/p"),
+        ("https://example.xn--p1ai/", "https://example.xn--p1ai/"),
+        ("http://[2001:4860:4860:0:0:0:0:8888]/", "http://[2001:4860:4860::8888]/"),
+        ("http://93.184.216.34:8080/", "http://93.184.216.34:8080/"),
+    ],
+)
+def test_canonical_hosts_pass_rebuilt(url: str, normalized: str) -> None:
+    assert check_url(url) == normalized
+    assert check_url(normalized) == normalized
+
+
+@pytest.mark.unit
+def test_invalid_ipv6_host_is_refused() -> None:
+    """Older Python versions do not validate brackets in urlsplit; the guard does."""
+    with pytest.raises(SsrfViolationError, match="not a valid IPv6"):
+        _canonical_host("::1x", "http://[::1x]/")
+
+
+@pytest.mark.unit
+def test_parse_address_reads_a_trailing_dot() -> None:
+    assert str(parse_address("127.0.0.1.")) == "127.0.0.1"
+
+
+@pytest.mark.unit
+def test_unparseable_location_is_refused() -> None:
+    with pytest.raises(SsrfViolationError, match="Location cannot be parsed"):
+        RedirectPolicy().next_hop(["https://a.example/a"], "http://[::1/")
+
+
+@pytest.mark.unit
+def test_unparseable_chain_url_does_not_break_loop_detection() -> None:
+    chain = ["http://[::1/", "https://a.example/1"]
+    assert RedirectPolicy().next_hop(chain, "https://b.example/2") == ("https://b.example/2")
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("chain", "location"),
+    [
+        (["https://loj\u00e3o.com.br/a"], "/a"),
+        (["https://[2001:4860:4860:0:0:0:0:8888]/a"], "https://[2001:4860:4860::8888]/a"),
+    ],
+)
+def test_loops_compare_the_checked_host(chain: list[str], location: str) -> None:
+    with pytest.raises(RedirectLimitError) as caught:
+        RedirectPolicy().next_hop(chain, location)
+    assert caught.value.loop is True
