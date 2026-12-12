@@ -150,6 +150,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   User-Agent cannot be replaced. `EgressUrlResolver` turns shortened links into
   `CanonicalUrl`s. Offline integration tests run the HttpClient and UrlResolver
   contracts against `aiohttp`'s local test server (#37).
+- **Per-domain gateway metrics (`src/uirasu/gateway/metrics.py`, `v0.2.0`):**
+  `GatewayMetrics.snapshot()` now also reports, per source domain, the running
+  count of requests, outcomes, and HTTP status codes, so a source that starts
+  answering `403` or `429` is visible and can be dropped instead of worked around
+  (ADR 0003). At most `max_domains` domains are named; later ones share the
+  `(other)` bucket, so memory stays bounded (#108).
 - **Price history port (`src/uirasu/ports/price_history.py`, `v0.2.0`):** the
   `PriceHistoryRepository` protocol (Discovered Product upsert, price observations
   that keep their currency and baseline-exclusion flag, recorded idempotently, and

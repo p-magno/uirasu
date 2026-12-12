@@ -1,17 +1,24 @@
-"""Unit tests for the gateway's structured metrics (issue #37)."""
+"""Unit tests for the gateway's structured metrics (issues #37 and #108)."""
 
 from __future__ import annotations
 
 import pytest
 
-from uirasu.gateway.metrics import GatewayMetrics, RequestRecord
+from uirasu.gateway.metrics import OVERFLOW_DOMAIN, GatewayMetrics, RequestRecord
 
 
-def record(latency: float, outcome: str = "ok", *, cached: bool = False) -> RequestRecord:
+def record(
+    latency: float,
+    outcome: str = "ok",
+    *,
+    cached: bool = False,
+    domain: str = "shop.example",
+    status: int | None = 200,
+) -> RequestRecord:
     return RequestRecord(
-        domain="shop.example",
+        domain=domain,
         method="GET",
-        status=200,
+        status=status,
         latency_ms=latency,
         from_cache=cached,
         redirects=0,
@@ -27,6 +34,7 @@ class TestGatewayMetrics:
             "cache_hits": 0,
             "sink_errors": 0,
             "outcomes": {},
+            "domains": {},
         }
 
     def test_totals_outcomes_and_percentiles(self) -> None:
@@ -58,6 +66,51 @@ class TestGatewayMetrics:
     def test_invalid_size(self, size: object) -> None:
         with pytest.raises(ValueError, match="max_records"):
             GatewayMetrics(max_records=size)  # type: ignore[arg-type]
+
+    def test_counts_requests_outcomes_and_statuses_per_domain(self) -> None:
+        metrics = GatewayMetrics()
+        metrics.record(record(1.0, domain="api.shop.example"))
+        metrics.record(record(1.0, "http_error", domain="api.shop.example", status=403))
+        metrics.record(record(1.0, "http_error", domain="api.shop.example", status=403))
+        metrics.record(record(1.0, "TransportError", domain="feed.example", status=None))
+        assert metrics.snapshot()["domains"] == {
+            "api.shop.example": {
+                "requests": 3,
+                "outcomes": {"http_error": 2, "ok": 1},
+                "statuses": {200: 1, 403: 2},
+            },
+            "feed.example": {
+                "requests": 1,
+                "outcomes": {"TransportError": 1},
+                "statuses": {},
+            },
+        }
+
+    def test_per_domain_counters_are_not_bounded_by_max_records(self) -> None:
+        metrics = GatewayMetrics(max_records=1)
+        for _ in range(3):
+            metrics.record(record(1.0, domain="a.example"))
+        assert metrics.snapshot()["domains"]["a.example"]["requests"] == 3
+
+    def test_domains_past_the_limit_share_the_overflow_bucket(self) -> None:
+        metrics = GatewayMetrics(max_domains=2)
+        for domain in ("a.example", "b.example", "c.example", "d.example", "a.example"):
+            metrics.record(record(1.0, domain=domain))
+        domains = metrics.snapshot()["domains"]
+        assert list(domains) == [OVERFLOW_DOMAIN, "a.example", "b.example"]
+        assert domains["a.example"]["requests"] == 2
+        assert domains[OVERFLOW_DOMAIN]["requests"] == 2
+
+    def test_snapshot_counters_are_copies(self) -> None:
+        metrics = GatewayMetrics()
+        metrics.record(record(1.0))
+        metrics.snapshot()["domains"]["shop.example"]["outcomes"]["ok"] = 99
+        assert metrics.snapshot()["domains"]["shop.example"]["outcomes"] == {"ok": 1}
+
+    @pytest.mark.parametrize("size", [0, -1, True, 2.5])
+    def test_invalid_domain_limit(self, size: object) -> None:
+        with pytest.raises(ValueError, match="max_domains"):
+            GatewayMetrics(max_domains=size)  # type: ignore[arg-type]
 
 
 @pytest.mark.unit
