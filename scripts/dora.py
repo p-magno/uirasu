@@ -14,12 +14,13 @@ How each metric is computed (also written at the end of the report):
 - **Lead time for changes:** each merged pull request belongs to the first release whose tagged
   commit came after its merge (``main`` is linear: every merge is squashed). Its lead time is
   from its first commit to that release's publication, "from commit to production".
-- **Change failure rate:** a release failed when, between its publication and the next release
-  (or now, for the latest), a ``bug`` issue was opened or a revert commit landed on ``main``.
-  The rate is failed releases over all releases.
+- **Change failure rate:** a release failed when, while it was the latest published release (from
+  its publication to the next publication, or now), a ``bug`` issue was opened or a revert commit
+  landed on ``main``. The rate is failed releases over all releases.
 - **Time to restore:** for each failure signal of a failed release, the time until it was undone:
-  a bug issue from opened to closed, a revert from the release's publication to the revert. Open
-  bugs are failures not yet restored and are listed apart.
+  a bug issue from opened to closed, a revert from the release's publication to the revert (each
+  signal counts once). Open bugs are failures not yet restored and are listed apart. Pull requests
+  opened by bots (Dependabot) count as changes like any other.
 
 Usage (the workflow passes the repository and its read-only token through the environment):
 ``GITHUB_REPOSITORY=owner/name GITHUB_TOKEN=… python scripts/dora.py``.
@@ -39,6 +40,7 @@ from datetime import UTC, datetime, timedelta
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 API_ROOT = "https://api.github.com"
 REPORT_MD = Path("dora-report.md")
@@ -115,18 +117,25 @@ def compute(
 ) -> Report:
     """The four DORA metrics; see the module docstring for each definition."""
     ordered = sorted(releases, key=lambda r: r.commit_at)
+    # Failure windows follow publication order, so two releases never share a bug or a revert,
+    # even when they were published out of order.
+    published = sorted(ordered, key=lambda r: r.published_at)
+    window_end = {
+        r.tag: published[i + 1].published_at if i + 1 < len(published) else now
+        for i, r in enumerate(published)
+    }
     merged = sorted(pulls, key=lambda p: p.number)
     bug_list, revert_list = list(bugs), list(reverts)
     stats = []
     previous: datetime | None = None
-    for index, release in enumerate(ordered):
+    for release in ordered:
         included = [
             p
             for p in merged
             if p.merged_at <= release.commit_at and (previous is None or p.merged_at > previous)
         ]
         previous = release.commit_at
-        end = ordered[index + 1].published_at if index + 1 < len(ordered) else now
+        end = window_end[release.tag]
         found = [b for b in bug_list if release.published_at <= b.opened_at < end]
         undone = [r for r in revert_list if release.published_at <= r.at < end]
         restores = [b.closed_at - b.opened_at for b in found if b.closed_at is not None]
@@ -185,9 +194,10 @@ DEFINITIONS = """## How each metric is computed
   counted per calendar month (UTC).
 - **Lead time for changes:** each merged pull request belongs to the first release whose tagged
   commit came after its merge; its lead time runs from its first commit to that release's
-  publication. The median and the 90th percentile (nearest rank) cover every released change.
-- **Change failure rate:** a release failed when, before the next release (or now, for the
-  latest), a `bug` issue was opened or a revert landed on `main`.
+  publication. The median and the 90th percentile (nearest rank) cover every released change,
+  bot pull requests (Dependabot) included.
+- **Change failure rate:** a release failed when, while it was the latest published release, a
+  `bug` issue was opened or a revert landed on `main`.
 - **Time to restore:** for each failure, a bug issue from opened to closed, or a revert from the
   release's publication to the revert. Open bugs are failures not yet restored.
 """
@@ -311,7 +321,7 @@ def read_releases(get: Getter, api: str) -> list[Release]:
     for item in _pages(get, f"{api}/releases?per_page=100"):
         if item["draft"] or item["prerelease"] or not item["published_at"]:
             continue
-        commit, _ = get(f"{api}/commits/{item['tag_name']}")
+        commit, _ = get(f"{api}/commits/{quote(item['tag_name'], safe='')}")
         releases.append(
             Release(
                 tag=item["tag_name"],

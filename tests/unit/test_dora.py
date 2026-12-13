@@ -310,3 +310,43 @@ def test_lead_times_are_never_negative_and_failure_rate_is_a_fraction(
     assert sum(r.changes for r in report.releases) == len(pulls)
     assert report.change_failure_rate is not None
     assert 0 <= report.change_failure_rate <= 1
+
+
+def test_failure_windows_follow_publication_and_their_edges() -> None:
+    # A bug opened after the next tag's commit but before its publication belongs to the release
+    # that was still the latest one published; a bug at the publication instant belongs to it.
+    at_publication = dora.Bug(number=1, opened_at=R2.published_at, closed_at=None)
+    before_publication = dora.Bug(number=2, opened_at=at(20, hours=0.5), closed_at=None)
+    report = dora.compute([R1, R2], PULLS, [at_publication, before_publication], (), now=at(30))
+    first, second = report.releases
+    assert (first.failed, first.open_failures) == (True, 1)
+    assert (second.failed, second.open_failures) == (True, 1)
+
+
+def test_releases_published_out_of_order_never_share_a_signal() -> None:
+    hotfix = dora.Release(tag="v0.1.1", commit_at=at(9), published_at=at(25))  # tagged earlier
+    revert = dora.Revert(sha="abc1234", at=at(26))
+    report = dora.compute([R1, R2, hotfix], PULLS, (), [revert], now=at(30))
+    failed = [s.tag for s in report.releases if s.failed]
+    assert failed == ["v0.1.1"]  # the latest published when the revert landed
+
+
+def test_a_tag_name_is_encoded_in_the_url() -> None:
+    api = "https://api.github.com/repos/o/r"
+    asked: list[str] = []
+
+    def get(url: str) -> tuple[Any, str | None]:
+        asked.append(url)
+        if "releases" in url:
+            return [
+                {
+                    "tag_name": "v1 #2",
+                    "draft": False,
+                    "prerelease": False,
+                    "published_at": "2026-12-21T13:00:00Z",
+                }
+            ], None
+        return {"commit": {"committer": {"date": "2026-12-21T12:00:00Z"}}}, None
+
+    dora.read_releases(get, api)
+    assert asked[-1] == f"{api}/commits/v1%20%232"
