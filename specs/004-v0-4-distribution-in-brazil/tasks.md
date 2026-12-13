@@ -25,6 +25,9 @@ description: "Vertical-slice TDD tasks for uirasu v0.4.0"
 - [ ] T049 [US2] Monitored Telegram channels eligible for public republication with a facts-only guard → #137
 - [ ] T050 [US2] Source Provenance report → #138
 - [ ] T051 [US2] Perk kind: classifier rules, general channel and related Niche channels → #139
+- [ ] T062 [US2] Telegram Source plugin feeding the collector's posts to the engine (private repository) → #166
+- [ ] T063 [US2] Telegram Publisher for public channels through the Bot API (private repository) *(depends on T062)* → #167
+- [ ] T064 [US2] Run the engine on the owner's PC next to the collector *(depends on T062, T063)* → #168
 
 ## Phase 3: Storefront and Tracked Links (US3)
 
