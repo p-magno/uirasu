@@ -9,9 +9,9 @@ description: "Vertical-slice TDD tasks for uirasu v0.4.0"
 
 ## Phase 0: Architectural Decisions (Owner Approval Required)
 
-- [ ] D008 [DECISION] Worker language and runtime for the Storefront and Tracked Links (TypeScript, JavaScript or Python Workers) → #130
-- [ ] D009 [DECISION] Image library for Offer Cards → #131
-- [ ] D010 [DECISION] Domain for the Storefront and Tracked Links (own domain or `workers.dev`) → #132
+- [x] D008 [DECISION] Worker language and runtime for the Storefront and Tracked Links (TypeScript, JavaScript or Python Workers) → #130 → ADR 0055 (TypeScript)
+- [x] D009 [DECISION] Image library for Offer Cards → #131 → ADR 0056 (Pillow)
+- [x] D010 [DECISION] Domain for the Storefront and Tracked Links (own domain or `workers.dev`) → #132 → ADR 0057 (workers.dev first)
 
 ## Phase 1: Affiliates and Attribution (US1)
 

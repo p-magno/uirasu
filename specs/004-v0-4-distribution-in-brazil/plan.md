@@ -8,8 +8,8 @@ Reach Brazilian audiences beyond the Telegram channels: more affiliate programs 
 
 ## Technical Context
 
-- **Language/Version**: Python 3.11+ for the engine; the Worker's language is decision `D008`.
-- **Primary Dependencies**: `v0.2.0` Egress HTTP Gateway for every outbound call (ADR 0015); FastAPI only in an optional extra for the dashboard (ADR 0047); the image library is decision `D009`.
+- **Language/Version**: Python 3.11+ for the engine; TypeScript for the Worker (ADR 0055).
+- **Primary Dependencies**: `v0.2.0` Egress HTTP Gateway for every outbound call (ADR 0015); FastAPI only in an optional extra for the dashboard (ADR 0047); Pillow in the optional extra `uirasu[cards]` (ADR 0056); the Worker starts on `workers.dev` (ADR 0057).
 - **Storage**: engine SQLite (ADR 0014); Cloudflare D1 for Storefront Offers and clicks (ADR 0045).
 - **Testing**: `pytest`, `Hypothesis` for the Offer Score, contract tests per Affiliator and Publisher, mock servers for Buffer, the Worker push API and report APIs; `mutmut`.
 
@@ -30,5 +30,5 @@ src/uirasu/
 ├── media/              # official images, Offer Cards
 ├── publishers/         # storefront.py (push to Worker), buffer.py, outbox.py
 └── dashboard/          # optional extra uirasu[dashboard]
-worker/                 # Storefront + Tracked Links (language per D008)
+worker/                 # Storefront + Tracked Links (TypeScript, ADR 0055)
 ```

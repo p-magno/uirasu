@@ -31,3 +31,7 @@ The public repository is intended for an international software engineering port
 - The local working directory and future GitHub repository will use `uirasu` (with the private companion repository remaining separate for sources and credentials).
 - An optional `README.pt-BR.md` link may be added later if desired, while English remains the canonical source of truth.
 - Visual identity exploration (logo variations based on the Harpy Eagle crest and `docs/DESIGN-SYSTEM.md`) will follow the multi-variation workflow without blocking core `v0.1.0` engineering.
+
+## Correction (2026-12-12)
+
+The availability check behind this ADR did not cover domains correctly: `uirasu.com` has been registered by a third party since 2025-11-05 (a registrar parking page with no product or brand). `uirasu.com.br`, `.net`, `.app`, `.dev`, `.io` and `.org` were free on 2026-12-12 (ADR 0057).
