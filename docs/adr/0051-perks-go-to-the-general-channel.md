@@ -11,9 +11,7 @@ The monitored channels also post benefits that are not product purchases: free g
 ## Decision
 
 1. A **Perk** is a benefit that is not the purchase of a **Product**: a free game, a free or discounted subscription or trial, or an app promotion (for example an iFood coupon).
-2. The general channel receives every Perk directly, besides the Great Deals of ADR 0030. Niche channels receive Perks of their niche as usual.
-3. A Perk goes out with an **Affiliate Link** when its program has one, otherwise with its **Canonical URL**. It follows the same Source rules as Offers (ADR 0044: facts only, own text).
-4. Perks are told apart from product Offers by the TOML rules of the classifier first (ADR 0008, stage 1), and later by the trained classifier.
+2. The general channel receives every Perk directly, besides the Great Deals of ADR 0030.
 
 **User rationale:** The owner wants free games, free AI subscriptions and app promotions such as iFood in the general channel, because they are opportunities for everyone that the Great Deal rule would never let through. He named them Perks rather than Freebies because some, such as iFood coupons, are discounts and not free.
 
@@ -25,5 +23,8 @@ The monitored channels also post benefits that are not product purchases: free g
 
 ## Consequences
 
+- Existing rules already cover the rest: a Perk link goes through the **Affiliator** only where a program exists, otherwise it keeps its **Canonical URL** (ADR 0006), and Source posts are reused as facts only (ADR 0044).
+- Telling Perks from product Offers starts with the classifier's TOML rules (ADR 0008, stage 1).
+- Whether niche channels also receive Perks is not decided here.
 - The general channel's volume grows by the number of Perks per day; the classifier rules decide what counts as one.
 - A Perk has no price history, so the anomaly detector and the Offer Score's discount criterion do not apply to it.

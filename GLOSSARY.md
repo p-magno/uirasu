@@ -11,7 +11,7 @@ A time-bound commercial opportunity for a **Product** at a stated **Money** pric
 _Avoid_: Post, deal message, listing, promo
 
 **Perk**:
-A benefit that is not the purchase of a **Product**: a free game, a free or discounted subscription or trial, or an app promotion such as a delivery-app coupon.
+A benefit that is not the purchase of a **Product**: a free game, a free or discounted subscription or trial, or an app promotion such as a delivery-app coupon. It is published alongside **Offers** but is not one, because it has no Product price.
 _Avoid_: Freebie, giveaway, opportunity
 
 **Source**:
