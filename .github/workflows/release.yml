@@ -35,15 +35,21 @@ jobs:
     env:
       TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
     steps:
-      - name: Check out the tag
+      - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: refs/tags/${{ env.TAG }}
-          fetch-depth: 0
+          fetch-depth: 0 # every branch and tag, to check that the tag is on main
           persist-credentials: false
 
-      - name: The tag must be on main
-        run: git merge-base --is-ancestor HEAD origin/main
+      # The release script comes from this workflow's commit, so a rehearsal of an older tag
+      # (one that predates the script) still runs; everything else comes from the tag.
+      - name: Keep this workflow's release script
+        run: cp scripts/release_notes.py "$RUNNER_TEMP/release_notes.py"
+
+      - name: Switch to the tag, which must be on main
+        run: |
+          git checkout --detach "refs/tags/$TAG"
+          git merge-base --is-ancestor HEAD origin/main
 
       - name: Set up uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -51,7 +57,7 @@ jobs:
           python-version: "3.11"
 
       - name: Check the tag and write the release notes
-        run: uv run --no-project python scripts/release_notes.py "$TAG"
+        run: uv run --no-project python "$RUNNER_TEMP/release_notes.py" "$TAG"
 
       - name: Build the wheel and the sdist
         run: uv build

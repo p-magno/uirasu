@@ -1,10 +1,11 @@
 """Release notes and the tag check of the release workflow (issue #154).
 
-``python scripts/release_notes.py vX.Y.Z`` checks that the tag names the package version
-(``__version__`` in ``src/uirasu/__init__.py``) and writes ``release-notes.md`` in the current
-directory (a fixed path on purpose) with that version's section of ``CHANGELOG.md`` and a link to
-the full changelog at the tag. It exits with 1, writing nothing, when the tag and the version
-differ or the CHANGELOG has no section (or an empty one) for the version; with 2 on bad usage.
+``python scripts/release_notes.py vX.Y.Z``, run from the repository root, checks that the tag
+names the package version (``__version__`` in ``src/uirasu/__init__.py``) and writes
+``release-notes.md`` there (a fixed path on purpose) with that version's section of
+``CHANGELOG.md`` and a link to the full changelog at the tag. It exits with 1, writing nothing,
+when the tag and the version differ or the CHANGELOG has no section (or an empty one) for the
+version; with 2 on bad usage.
 
 Releasing, step by step (also on the documentation site):
 
@@ -22,7 +23,6 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
 NOTES_FILE = Path("release-notes.md")
 REPOSITORY_URL = "https://github.com/p-magno/uirasu"
 
@@ -72,7 +72,9 @@ def section(changelog: str, version: str) -> str:
     return text
 
 
-def main(argv: Sequence[str] | None = None, *, root: Path = ROOT) -> int:
+def main(argv: Sequence[str] | None = None, *, root: Path | None = None) -> int:
+    """Check the tag and write the notes; ``root`` is the repository (the current directory)."""
+    root = Path.cwd() if root is None else root
     arguments = list(sys.argv[1:] if argv is None else argv)
     if len(arguments) != 1:
         sys.stderr.write("usage: python scripts/release_notes.py vX.Y.Z\n")
