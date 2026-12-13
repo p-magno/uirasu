@@ -24,6 +24,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   each definition written in the report; the report goes to the run summary
   and a 90-day artifact, and the documentation site will publish it when it is
   built (#14, ADR 0012 publishing path k3).
+- **Automated releases (`.github/workflows/release.yml`,
+  `scripts/release_notes.py`):** pushing a `vX.Y.Z` tag on `main` checks that
+  the tag names the package version, writes the notes from that version's
+  CHANGELOG section, builds the wheel and the sdist, installs the wheel in a
+  clean environment and runs the offline demo, and publishes the GitHub Release
+  with both files and their checksums; a manual run rehearses every step
+  without publishing. The steps are on the site's Releasing page (#154).
 - **Documentation site (`mkdocs.yml`, `docs/`, `.github/workflows/docs.yml`):**
   MkDocs Material built with `--strict` on every pull request and deployed to
   GitHub Pages from `main`; the ADR navigation and index are built from the
