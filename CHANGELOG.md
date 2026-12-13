@@ -30,6 +30,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   records themselves, root documents are published without copies, and the
   DORA Metrics page is generated at build time and refreshed monthly (#12).
 
+### Changed
+
+- **README badges:** the stale "v0.1.0 in progress" status gave way to the latest
+  release, the documentation build (linking the site), and DORA metrics badges;
+  the README links the public documentation site.
+
 ## [0.1.0] - 2026-12-12
 
 ### Changed
