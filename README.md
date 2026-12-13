@@ -2,9 +2,11 @@
 
 [![CI](https://github.com/p-magno/uirasu/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/p-magno/uirasu/actions/workflows/ci.yml)
 [![Mutation](https://github.com/p-magno/uirasu/actions/workflows/mutation.yml/badge.svg?branch=main)](https://github.com/p-magno/uirasu/actions/workflows/mutation.yml)
+[![DORA metrics](https://github.com/p-magno/uirasu/actions/workflows/dora.yml/badge.svg)](https://p-magno.github.io/uirasu/metrics/dora/)
 [![License: All Rights Reserved](https://img.shields.io/badge/License-All%20Rights%20Reserved-374151)](./LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB)](./docs/adr/0011-packaging-hatchling-and-uv.md)
-[![Status: v0.1.0 in progress](https://img.shields.io/badge/Status-v0.1.0%20in%20progress-D97706)](./specs/001-v0-1-domain-core-and-quality-pipeline/spec.md)
+[![Release](https://img.shields.io/github/v/release/p-magno/uirasu)](https://github.com/p-magno/uirasu/releases/latest)
+[![Docs](https://github.com/p-magno/uirasu/actions/workflows/docs.yml/badge.svg?branch=main)](https://p-magno.github.io/uirasu/)
 
 **Uirasu** (*Uiraçu*, the Tupi-Guarani name of the Brazilian Harpy Eagle, *Harpia harpyja*) is a multi-market deal intelligence, resale radar, and publication engine designed in Python 3.11+.
 
@@ -100,9 +102,9 @@ Uirasu enforces an engineering quality pipeline from the first code pull request
 - **Packaging & tooling:** Python 3.11+, `hatchling`, and `uv` ([ADR 0011](./docs/adr/0011-packaging-hatchling-and-uv.md)).
 - **Automated CI checks:** `Ruff` (lint + format), `pytest`, `coverage.py` XML reports, `pip-audit`, and Dependabot.
 - **Static analysis & advanced verification:** SonarQube Cloud quality gate (scoped to `src/uirasu`), `Hypothesis` property tests, `mutmut` mutation testing (>=70% domain / >=50% non-domain), and curated sabotage tests on high-stakes invariants.
-- **Documentation & delivery metrics:** MkDocs Material site and monthly GitHub DORA metrics ([ADR 0012](./docs/adr/0012-monthly-dora-metrics-from-github.md)).
+- **Documentation & delivery metrics:** the [documentation site](https://p-magno.github.io/uirasu/) (MkDocs Material) and monthly GitHub DORA metrics on its [DORA Metrics page](https://p-magno.github.io/uirasu/metrics/dora/) ([ADR 0012](./docs/adr/0012-monthly-dora-metrics-from-github.md)).
 
-> **Truthful badges policy:** Badges for CI, coverage, SonarQube Cloud, mutation testing, and documentation builds will only be added to this README once their corresponding workflows are merged and verified on `main`.
+> **Truthful badges policy:** a badge is added only when what it shows is real and publicly verifiable. CI, mutation testing, the documentation build, DORA metrics, and the latest release are shown; the SonarQube Cloud quality gate and coverage badges wait until the SonarQube Cloud project is public.
 
 ---
 
