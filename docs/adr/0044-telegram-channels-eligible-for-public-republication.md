@@ -6,7 +6,7 @@
 
 ## Context
 
-ADR 0006 item 4 keeps third-party curated channels off public republication unless each Source opts in. The owner considers the monitored Telegram channels fully permitted sources and adds two more (LinksBR - Promoções and EconoMister - Ofertas) to the private collector.
+ADR 0006 item 4 keeps third-party curated channels off public republication unless each Source opts in. The owner considers the monitored Telegram channels fully permitted sources and adds two more channels to the private collector; their names, like the rest of the channel list, stay in the private repository (ADR 0001).
 
 ## Decision
 
