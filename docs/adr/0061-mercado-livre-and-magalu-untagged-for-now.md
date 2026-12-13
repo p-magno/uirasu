@@ -13,7 +13,7 @@ The spike of #134 (`docs/affiliates/mercadolivre-magalu-spike.md`) found that th
 1. Mercado Livre and Magalu Offers go out without an affiliate tag (with their **Canonical URL**) for now.
 2. Whether to generate Mercado Livre links with the owner's session (ADR 0043, path 2) is decided by the owner when the rest of the project is ready and working; #135 waits until then.
 
-**User rationale:** The owner wants the rest of the project working first and the Mercado Livre decision taken last, when it is the only thing missing; his inclination is the session path, knowing the clauses above. Until then the offers still go out, untagged.
+**User rationale:** The owner wants the rest of the project working first and the Mercado Livre decision taken last, when it is the only thing missing. His current answer is the session path (option C of the spike round); the final decision is taken at that point. Until then the offers still go out, untagged.
 
 ## Consequences
 
