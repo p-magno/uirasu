@@ -1,11 +1,11 @@
 ---
-description: "Vertical-slice TDD tasks for uirasu v0.4.0"
+description: "Vertical-slice TDD tasks for uirasu v0.5.0"
 ---
 
-# Tasks: v0.4.0 — Multi-Region & International Expansion (PT, EU, US) and Multi-Channel Routing
+# Tasks: v0.5.0 — Multi-Region & International Expansion (PT, EU, US) and Multi-Channel Routing
 
-**Input**: `specs/004-v0-4-international-expansion-and-routing/{spec.md,plan.md}`  
-**Milestone**: `v0.4.0`
+**Input**: `specs/005-v0-5-international-expansion-and-routing/{spec.md,plan.md}`  
+**Milestone**: `v0.5.0`
 
 ## Phase 0: Architectural Decisions (Owner Approval Required)
 

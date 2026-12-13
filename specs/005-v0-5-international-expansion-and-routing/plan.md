@@ -1,6 +1,6 @@
-# Implementation Plan: v0.4.0 — Multi-Region & International Expansion (PT, EU, US) and Multi-Channel Routing
+# Implementation Plan: v0.5.0 — Multi-Region & International Expansion (PT, EU, US) and Multi-Channel Routing
 
-**Branch**: `004-v0-4-international-expansion-and-routing` | **Date**: 2026-12-09 | **Spec**: [spec.md](./spec.md)
+**Branch**: `005-v0-5-international-expansion-and-routing` | **Date**: 2026-12-09 | **Spec**: [spec.md](./spec.md)
 
 ## Summary
 

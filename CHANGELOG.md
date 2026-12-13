@@ -12,6 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Roadmap: new `v0.4.0` Distribution in Brazil (spec `004-v0-4-distribution-in-brazil`); the international expansion moves to `v0.5.0` (spec `005-v0-5-international-expansion-and-routing`) (ADR 0042).
+- ADR 0053: Perks related to a Niche also go to that Niche channel.
+
 ### Added
 
 - **Repository governance & transparency:**
