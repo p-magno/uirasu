@@ -92,6 +92,30 @@ _Avoid_: Dispatch rule, channel mapping
 An **Offer** good enough for a great-deals-only **Routing Rule** (such as the one feeding a general channel): its price is at or below a target price the owner lists for the product, it is a **Possible Price Bug**, or its source post receives enough purchase comments within minutes (the community signal).
 _Avoid_: Top deal, hot deal, best offer
 
+**Storefront**:
+The public web page listing the current **Offers** published for third parties, plus a link-in-bio page for social profiles.
+_Avoid_: Site, shop, landing page, vitrine
+
+**Tracked Link**:
+A short link of the owner's that records each click (which **Destination**, which **Offer**, when) before sending the visitor to the **Affiliate Link**.
+_Avoid_: Short URL, redirect, cloaked link
+
+**Attribution Tag**:
+The label inside an **Affiliate Link** that names the **Destination** it was published to, so a program's reports split clicks and commission per Destination.
+_Avoid_: Sub-ID, tracking ID, UTM (those are each program's name for it)
+
+**Offer Score**:
+A 0–100 rating of how worth publishing an **Offer** is, with a breakdown per criterion; it orders the **Storefront** and picks Offers for limited outlets.
+_Avoid_: Rank, rating, deal score
+
+**Offer Card**:
+An image made by the engine for an **Offer**: the program's official product image with the price and the owner's brand.
+_Avoid_: Banner, thumbnail, watermark
+
+**Source Provenance**:
+Where a **Source**'s Offers really come from: whether it posts first or repeats another Source, how many seconds later, and which upstream feeds it.
+_Avoid_: Source quality, reliability
+
 **Publisher**:
 A domain boundary responsible for delivering an **Offer** to a **Destination** and updating a previously delivered message in place.
 _Avoid_: Forwarder, sender, poster
