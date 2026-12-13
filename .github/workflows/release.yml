@@ -1,0 +1,94 @@
+name: Release
+
+# Automated releases (issue #154, owner's choice t2): pushing a vX.Y.Z tag on main publishes the
+# GitHub Release, which is a deployment for the DORA metrics (ADR 0012). Steps: the tag's commit
+# must be on main; the tag must name the package version; the notes are that version's CHANGELOG
+# section; the wheel is installed in a clean environment and the offline demo must publish its
+# alerts (the check that caught the unpackaged demo before v0.1.0); then the release is created
+# with the wheel, the sdist, and their SHA-256 checksums.
+# A manual run (workflow_dispatch) rehearses every step for an existing tag and publishes nothing.
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to rehearse (nothing is published)"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build, check, and publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write # only to create the GitHub Release (the push event)
+    env:
+      TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # every branch and tag, to check that the tag is on main
+          persist-credentials: false
+
+      # The release script comes from this workflow's commit, so a rehearsal of an older tag
+      # (one that predates the script) still runs; everything else comes from the tag.
+      - name: Keep this workflow's release script
+        run: cp scripts/release_notes.py "$RUNNER_TEMP/release_notes.py"
+
+      - name: Switch to the tag, which must be on main
+        run: |
+          git checkout --detach "refs/tags/$TAG"
+          git merge-base --is-ancestor HEAD origin/main
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.11"
+
+      - name: Check the tag and write the release notes
+        run: uv run --no-project python "$RUNNER_TEMP/release_notes.py" "$TAG"
+
+      - name: Build the wheel and the sdist
+        run: uv build
+
+      - name: Smoke-test the wheel in a clean environment
+        run: |
+          uv venv --python 3.11 "$RUNNER_TEMP/smoke"
+          VIRTUAL_ENV="$RUNNER_TEMP/smoke" uv pip install dist/*.whl
+          cd "$RUNNER_TEMP"
+          "$RUNNER_TEMP/smoke/bin/python" -m uirasu.demo > demo.txt
+          grep -q "== publish" demo.txt
+
+      - name: Add the checksums to the notes
+        run: |
+          {
+            echo
+            echo '## Checksums (SHA-256)'
+            echo
+            echo '```'
+            (cd dist && sha256sum *)
+            echo '```'
+          } >> release-notes.md
+
+      - name: Publish the GitHub Release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$TAG" --verify-tag --title "uirasu $TAG" --notes-file release-notes.md dist/*
+
+      - name: Rehearsal summary
+        if: github.event_name != 'push'
+        run: |
+          echo "Rehearsal for $TAG: every check passed; nothing was published." >> "$GITHUB_STEP_SUMMARY"
+          cat release-notes.md >> "$GITHUB_STEP_SUMMARY"

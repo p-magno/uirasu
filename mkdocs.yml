@@ -75,3 +75,4 @@ nav:
       - Changelog: changelog.md
       - AI Usage: ai-usage.md
       - DORA Metrics: metrics/dora.md
+      - Releasing: releasing.md
