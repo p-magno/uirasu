@@ -12,7 +12,7 @@ It ingests **Offers** from permitted **Sources**, normalizes multi-currency pric
 
 > **Current status & origin:** An initial collector/forwarder prototype was built in a separate private repository on **2026-12-07 – 2026-12-08**. This public engine repository started on **2026-12-09** and is being built cleanly, **issue by issue**, from its domain glossary, Architecture Decision Records, and milestone specifications.
 >
-> Today, `main` contains the domain glossary, ADRs `0001–0028`, specifications/plans/tasks for `v0.1.0–v0.4.0`, repository governance, the installable package, CI quality gates (Ruff, `pytest` with coverage, `pip-audit`, SonarQube Cloud, weekly mutation testing), the first pure domain slices (`Money`/`Market`, `CanonicalUrl`, cascading `ProductKey`), and the TOML configuration loader. The rest of the domain core and the offline demo are being implemented under milestone `v0.1.0`.
+> Today, `main` contains the domain glossary, the Architecture Decision Records in [`docs/adr/`](./docs/adr/), specifications/plans/tasks for every milestone, repository governance, CI quality gates (Ruff, `pytest` with 100% line and branch coverage, `pip-audit`, SonarQube Cloud, weekly mutation testing, a sabotage suite), the whole pure domain core, the ports with their contract tests, the offline adapters and demo, the resilient runner with Docker, the Egress HTTP Gateway, the SQLite price history with the hybrid resale radar, and the first real Source (RSS/Atom feeds). `v0.1.0`, released on 2026-12-12, is the first release.
 
 ---
 
@@ -31,7 +31,7 @@ Every concept below maps directly to [`GLOSSARY.md`](./GLOSSARY.md) and an accep
 
 ## Architecture Overview
 
-Uirasu uses a hexagonal (ports-and-adapters) architecture with a pure, zero-I/O standard-library dataclass core (`src/uirasu/domain/`, planned in `v0.1.0`) and validated adapters at the edges ([ADR 0013](./docs/adr/0013-dataclass-core-and-pydantic-at-the-edges.md)):
+Uirasu uses a hexagonal (ports-and-adapters) architecture with a pure, zero-I/O standard-library dataclass core (`src/uirasu/domain/`) and validated adapters at the edges ([ADR 0013](./docs/adr/0013-dataclass-core-and-pydantic-at-the-edges.md)):
 
 ```text
 Permitted Sources (official APIs, RSS/Atom feeds, ExampleSource, or private entry_points plugins)
@@ -65,11 +65,11 @@ Uirasu is organized into five incremental milestones ([ADR 0010](./docs/adr/0010
 
 | Milestone | Focus | Status | Specification |
 | --- | --- | --- | --- |
-| **`v0.1.0`** | Quality pipeline, pure domain core (`Money`, `Market`, `CanonicalUrl`, `ProductKey`, `Niche`, `SellerReliability`, `NetMargin` radar, self-referral guard), ports, `entry_points`, and zero-credential offline demo | In progress | [001 spec](./specs/001-v0-1-domain-core-and-quality-pipeline/spec.md) |
-| **`v0.2.0`** | SQLite price history (`PRAGMA user_version` migrations), continuous `Discovered Product` tracking, historical anomaly detection, and legitimate Egress HTTP Gateway (`aiohttp` + `protego`) | Specified & planned | [002 spec](./specs/002-v0-2-price-history-anomaly-egress-gateway/spec.md) |
-| **`v0.3.0`** | Official retail/affiliate APIs, EAN/GTIN identity, optional local embeddings, supervised ML (`scikit-learn` + `skops`), async LLM enrichment + model router/budget guard, read-only MCP assistant, OpenTelemetry telemetry, and gated `Affiliator` | Specified & planned | [003 spec](./specs/003-v0-3-official-apis-ai-ml-and-affiliates/spec.md) |
+| **`v0.1.0`** | Quality pipeline, pure domain core (`Money`, `Market`, `CanonicalUrl`, `ProductKey`, `Niche`, `SellerReliability`, `NetMargin` radar, self-referral guard), ports, `entry_points`, and zero-credential offline demo | Released as `v0.1.0`; docs site, DORA metrics, and going public pending | [001 spec](./specs/001-v0-1-domain-core-and-quality-pipeline/spec.md) |
+| **`v0.2.0`** | SQLite price history (`PRAGMA user_version` migrations), continuous `Discovered Product` tracking, historical anomaly detection, and legitimate Egress HTTP Gateway (`aiohttp` + `protego`) | Core done (in `v0.1.0`); embeddings and gateway docs pending | [002 spec](./specs/002-v0-2-price-history-anomaly-egress-gateway/spec.md) |
+| **`v0.3.0`** | Official retail/affiliate APIs, EAN/GTIN identity, optional local embeddings, supervised ML (`scikit-learn` + `skops`), async LLM enrichment + model router/budget guard, read-only MCP assistant, OpenTelemetry telemetry, and gated `Affiliator` | In progress (EAN/GTIN identity done) | [003 spec](./specs/003-v0-3-official-apis-ai-ml-and-affiliates/spec.md) |
 | **`v0.4.0`** | Distribution in Brazil: more affiliate programs, Telegram sources with provenance, Perks, Storefront and Tracked Links, per-channel commission, private dashboard, Offer Score, Offer Cards, Buffer | Specified & planned | [004 spec](./specs/004-v0-4-distribution-in-brazil/spec.md) |
-| **`v0.5.0`** | International expansion (`PT`, `EU`, `US`), non-Telegram publishers (Discord webhooks first, gated X API v2), and multi-handle `(Market, Niche)` routing | Specified & planned | [005 spec](./specs/005-v0-5-international-expansion-and-routing/spec.md) |
+| **`v0.5.0`** | International expansion (`PT`, `EU`, `US`), non-Telegram publishers (Discord webhooks first, gated X API v2), and multi-handle `(Market, Niche)` routing | In progress (RSS/Atom feed Source done) | [005 spec](./specs/005-v0-5-international-expansion-and-routing/spec.md) |
 
 ---
 
