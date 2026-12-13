@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
-- The configuration loader refuses any configuration file that resolves outside the `--config` folder (links to other folders, subfolders or system files) or is not a regular file (#158).
+- The configuration loaders refuse any configuration file that resolves outside its folder (the `--config` folder, and the folder of `feeds.toml`): links to other folders, subfolders or system files, or anything that is not a regular file (#158).
 
 ### Added
 

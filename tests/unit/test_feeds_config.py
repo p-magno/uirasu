@@ -86,3 +86,14 @@ def test_invalid_files_stop_with_the_key(tmp_path: Path, text: str, message: str
 def test_a_missing_file_is_named(tmp_path: Path) -> None:
     with pytest.raises(ConfigError, match=r"feeds\.toml: file not found"):
         load_feeds(tmp_path / "feeds.toml")
+
+
+def test_a_feeds_file_that_links_outside_its_folder_is_refused(tmp_path: Path) -> None:
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    outside = write(shared, VALID)
+    own = tmp_path / "own"
+    own.mkdir()
+    (own / outside.name).symlink_to(outside)
+    with pytest.raises(ConfigError, match=r"points outside the configuration folder"):
+        load_feeds(own / outside.name)

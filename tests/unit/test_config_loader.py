@@ -134,6 +134,12 @@ class TestFailFast:
         (config_dir / "sellers.toml").mkdir()
         assert _error(config_dir).startswith("sellers.toml: not a regular file")
 
+    def test_relative_folder_still_loads(
+        self, config_dir: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.chdir(config_dir.parent)
+        assert load_config(Path(config_dir.name)).niches
+
     def test_link_that_stays_inside_the_folder_still_loads(self, config_dir: Path) -> None:
         (config_dir / "niches.toml").rename(config_dir / "niches.real.toml")
         (config_dir / "niches.toml").symlink_to(config_dir / "niches.real.toml")

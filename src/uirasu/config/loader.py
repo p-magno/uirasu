@@ -550,7 +550,9 @@ def _read(directory: Path, file_name: str) -> dict[str, Any]:
 
     The folder comes from the command line (``--config``); a file that is a link pointing anywhere
     else (another folder, a subfolder, a system file) is refused, so the loader never reads, or
-    echoes in an error, a file outside the folder the operator chose (#158).
+    echoes in an error, a file outside the folder the operator chose (#158). Hard links and a file
+    swapped for a link between this check and the read stay out of scope: both need write access
+    to the folder itself.
     """
     folder = directory.resolve()
     path = (folder / file_name).resolve()
