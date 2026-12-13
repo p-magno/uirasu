@@ -39,14 +39,15 @@ Permitted Sources (official APIs, ExampleSource, or private entry_points plugins
 
 ## Incremental Release Roadmap
 
-Uirasu is structured into four incremental milestones ([ADR 0010](adr/0010-incremental-release-cuts-and-international-expansion.md)):
+Uirasu is structured into five incremental milestones ([ADR 0010](adr/0010-incremental-release-cuts-and-international-expansion.md), [ADR 0042](adr/0042-distribution-in-brazil-becomes-v0-4.md)):
 
-| Milestone | Scope | Key Decisions |
+| Milestone | Scope | Status |
 | --- | --- | --- |
-| **`v0.1.0`** | Engineering quality pipeline, pure domain core (`Money`, `Market`, `CanonicalUrl`, `ProductKey`, `Niche`, `SellerReliability`, `NetMargin` radar, self-referral guard), core ports, `entry_points` discovery, and zero-credential offline demo | [ADR 0001](adr/0001-public-private-boundary-and-entry-points.md) – [ADR 0013](adr/0013-dataclass-core-and-pydantic-at-the-edges.md) |
-| **`v0.2.0`** | SQLite price history with numbered `PRAGMA user_version` migrations, continuous `Discovered Product` tracking, historical anomaly detection, and legitimate Egress HTTP Gateway (`aiohttp` + `protego`) | [ADR 0014](adr/0014-sqlite-migrations-with-user-version.md), [ADR 0015](adr/0015-aiohttp-and-protego-for-the-egress-gateway.md) |
-| **`v0.3.0`** | Official retail/affiliate APIs, EAN/GTIN identity, optional local embeddings, supervised ML (`scikit-learn` + `skops`), provider-agnostic async LLM enrichment with pure-Python model router/cache/budget guard, read-only MCP assistant (`stdio`), OpenTelemetry `TelemetryPort`, gated `Affiliator`, and three-level agentic purchasing starting with AliExpress Dropshipping API | [ADR 0016](adr/0016-local-embeddings-as-optional-extra-chosen-by-benchmark.md) – [ADR 0023](adr/0023-opentelemetry-telemetry-port-with-langfuse-and-phoenix-exporters.md) |
-| **`v0.4.0`** | International expansion (`PT`, `EU`, `US`), non-Telegram publishers starting with Discord webhooks (gated evolution to Discord bot and X API v2), and multi-handle `(Market, Niche)` routing | [ADR 0010](adr/0010-incremental-release-cuts-and-international-expansion.md), [ADR 0024](adr/0024-discord-webhooks-first-with-future-bot-and-x-cost-gate.md) |
+| **`v0.1.0`** | Engineering quality pipeline, pure domain core (`Money`, `Market`, `CanonicalUrl`, `ProductKey`, `Niche`, `SellerReliability`, `NetMargin` radar, self-referral guard), core ports, `entry_points` discovery, and zero-credential offline demo | Released as `v0.1.0` |
+| **`v0.2.0`** | SQLite price history with numbered `PRAGMA user_version` migrations, continuous `Discovered Product` tracking, historical anomaly detection, and legitimate Egress HTTP Gateway (`aiohttp` + `protego`) | Core done (in `v0.1.0`); embeddings and gateway docs pending |
+| **`v0.3.0`** | Official retail/affiliate APIs, EAN/GTIN identity, optional local embeddings, supervised ML, async LLM enrichment with model router/cache/budget guard, read-only MCP assistant, OpenTelemetry `TelemetryPort`, and gated `Affiliator` | In progress (EAN/GTIN identity done) |
+| **`v0.4.0`** | Distribution in Brazil: more affiliate programs, Telegram sources with provenance, Perks, Storefront and Tracked Links, per-channel commission, private dashboard, Offer Score, Offer Cards, Buffer | Specified & planned |
+| **`v0.5.0`** | International expansion (`PT`, `EU`, `US`), non-Telegram publishers starting with Discord webhooks, and multi-handle `(Market, Niche)` routing | In progress (RSS/Atom feed Source done) |
 
 ## Engineering Quality Pipeline
 
@@ -55,4 +56,4 @@ Every milestone builds on deterministic automated quality controls:
 - **Packaging & tooling:** Python 3.11+, `hatchling`, and `uv` ([ADR 0011](adr/0011-packaging-hatchling-and-uv.md)).
 - **Linting, tests & coverage:** `Ruff` (lint + format), `pytest`, `Hypothesis` property tests, `coverage.py` XML reports, and SonarQube Cloud quality gate scoped to `src/uirasu`.
 - **Resilience & security:** `pip-audit`, Dependabot, `mutmut` mutation testing (>=70% domain / >=50% non-domain), and hand-crafted sabotage tests on critical financial and compliance invariants.
-- **Documentation & delivery metrics:** Strict MkDocs Material site (`mkdocs build --strict`) and monthly GitHub DORA metrics ([ADR 0012](adr/0012-monthly-dora-metrics-from-github.md)).
+- **Documentation & delivery metrics:** Strict MkDocs Material site (`mkdocs build --strict`) and monthly GitHub DORA metrics, published on the [DORA Metrics](metrics/dora.md) page ([ADR 0012](adr/0012-monthly-dora-metrics-from-github.md)).

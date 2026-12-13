@@ -17,9 +17,9 @@ It ingests **Offers** from permitted **Sources**, normalizes multi-currency pric
 
 | Section | What You Will Find |
 | --- | --- |
-| [Architecture & Roadmap](architecture.md) | Hexagonal ports-and-adapters overview, `v0.1.0–v0.4.0` milestones, and engineering quality pipeline |
+| [Architecture & Roadmap](architecture.md) | Hexagonal ports-and-adapters overview, the milestones and their status, and the engineering quality pipeline |
 | [Glossary](glossary.md) | Canonical English Ubiquitous Language published directly from `GLOSSARY.md` |
-| [Architecture Decisions](adr/index.md) | Accepted Architecture Decision Records (`0001–0024`) with options evaluated and owner rationale |
+| [Architecture Decisions](adr/index.md) | Every Architecture Decision Record, with the options evaluated and the owner's rationale |
 | [Security Policy](security.md) | Private vulnerability reporting channel, scope, and compliance boundaries |
 | [Changelog](changelog.md) | Release and unreleased history following Keep a Changelog and Semantic Versioning |
 | [AI Usage](ai-usage.md) | Transparent record of AI-assisted drafting and owner-led architecture and PR review |
