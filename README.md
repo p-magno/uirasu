@@ -1,6 +1,8 @@
 # Uirasu
 
 [![CI](https://github.com/p-magno/uirasu/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/p-magno/uirasu/actions/workflows/ci.yml)
+[![Quality Gate](https://sonarcloud.io/api/project_badges/measure?project=p-magno_uirasu&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=p-magno_uirasu)
+[![Coverage](https://sonarcloud.io/api/project_badges/measure?project=p-magno_uirasu&metric=coverage)](https://sonarcloud.io/component_measures?id=p-magno_uirasu&metric=coverage)
 [![Mutation](https://github.com/p-magno/uirasu/actions/workflows/mutation.yml/badge.svg?branch=main)](https://github.com/p-magno/uirasu/actions/workflows/mutation.yml)
 [![DORA metrics](https://github.com/p-magno/uirasu/actions/workflows/dora.yml/badge.svg)](https://p-magno.github.io/uirasu/metrics/dora/)
 [![License: All Rights Reserved](https://img.shields.io/badge/License-All%20Rights%20Reserved-374151)](./LICENSE)
@@ -104,7 +106,7 @@ Uirasu enforces an engineering quality pipeline from the first code pull request
 - **Static analysis & advanced verification:** SonarQube Cloud quality gate (scoped to `src/uirasu`), `Hypothesis` property tests, `mutmut` mutation testing (>=70% domain / >=50% non-domain), and curated sabotage tests on high-stakes invariants.
 - **Documentation & delivery metrics:** the [documentation site](https://p-magno.github.io/uirasu/) (MkDocs Material) and monthly GitHub DORA metrics on its [DORA Metrics page](https://p-magno.github.io/uirasu/metrics/dora/) ([ADR 0012](./docs/adr/0012-monthly-dora-metrics-from-github.md)).
 
-> **Truthful badges policy:** a badge is added only when what it shows is real and publicly verifiable. CI, mutation testing, the documentation build, DORA metrics, and the latest release are shown; the SonarQube Cloud quality gate and coverage badges wait until the SonarQube Cloud project is public.
+> **Truthful badges policy:** a badge is added only when what it shows is real and publicly verifiable: CI, the SonarQube Cloud quality gate and coverage, mutation testing, the documentation build, DORA metrics, and the latest release.
 
 ---
 
