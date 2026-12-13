@@ -120,6 +120,25 @@ class TestFailFast:
     def test_missing_directory(self, tmp_path: Path) -> None:
         assert "niches.toml: file not found" in _error(tmp_path / "nowhere")
 
+    def test_file_that_points_outside_the_folder_is_refused(
+        self, config_dir: Path, tmp_path: Path
+    ) -> None:
+        outside = tmp_path / "outside.toml"
+        outside.write_text((config_dir / "niches.toml").read_text(encoding="utf-8"), "utf-8")
+        (config_dir / "niches.toml").unlink()
+        (config_dir / "niches.toml").symlink_to(outside)
+        assert _error(config_dir).startswith("niches.toml: points outside the configuration folder")
+
+    def test_folder_in_place_of_a_file_is_refused(self, config_dir: Path) -> None:
+        (config_dir / "sellers.toml").unlink()
+        (config_dir / "sellers.toml").mkdir()
+        assert _error(config_dir).startswith("sellers.toml: not a regular file")
+
+    def test_link_that_stays_inside_the_folder_still_loads(self, config_dir: Path) -> None:
+        (config_dir / "niches.toml").rename(config_dir / "niches.real.toml")
+        (config_dir / "niches.toml").symlink_to(config_dir / "niches.real.toml")
+        assert load_config(config_dir).niches
+
     def test_malformed_toml_names_the_file_and_line(self, config_dir: Path) -> None:
         _write(config_dir, "niches.toml", '[[niches]]\nid = "hardware\n')
         message = _error(config_dir)

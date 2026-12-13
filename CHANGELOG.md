@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- The configuration loader refuses any configuration file that resolves outside the `--config` folder (links to other folders, subfolders or system files) or is not a regular file (#158).
+
 ### Added
 
 - **DORA metrics (`scripts/dora.py`, `.github/workflows/dora.yml`):** once a month
