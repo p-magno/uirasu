@@ -61,14 +61,15 @@ External domain rules (niches, seller thresholds, sample curated items, routing)
 
 ## Release Roadmap
 
-Uirasu is organized into four incremental milestones ([ADR 0010](./docs/adr/0010-incremental-release-cuts-and-international-expansion.md)):
+Uirasu is organized into five incremental milestones ([ADR 0010](./docs/adr/0010-incremental-release-cuts-and-international-expansion.md)):
 
 | Milestone | Focus | Status | Specification |
 | --- | --- | --- | --- |
 | **`v0.1.0`** | Quality pipeline, pure domain core (`Money`, `Market`, `CanonicalUrl`, `ProductKey`, `Niche`, `SellerReliability`, `NetMargin` radar, self-referral guard), ports, `entry_points`, and zero-credential offline demo | In progress | [001 spec](./specs/001-v0-1-domain-core-and-quality-pipeline/spec.md) |
 | **`v0.2.0`** | SQLite price history (`PRAGMA user_version` migrations), continuous `Discovered Product` tracking, historical anomaly detection, and legitimate Egress HTTP Gateway (`aiohttp` + `protego`) | Specified & planned | [002 spec](./specs/002-v0-2-price-history-anomaly-egress-gateway/spec.md) |
 | **`v0.3.0`** | Official retail/affiliate APIs, EAN/GTIN identity, optional local embeddings, supervised ML (`scikit-learn` + `skops`), async LLM enrichment + model router/budget guard, read-only MCP assistant, OpenTelemetry telemetry, and gated `Affiliator` | Specified & planned | [003 spec](./specs/003-v0-3-official-apis-ai-ml-and-affiliates/spec.md) |
-| **`v0.4.0`** | International expansion (`PT`, `EU`, `US`), non-Telegram publishers (Discord webhooks first, gated X API v2), and multi-handle `(Market, Niche)` routing | Specified & planned | [004 spec](./specs/004-v0-4-international-expansion-and-routing/spec.md) |
+| **`v0.4.0`** | Distribution in Brazil: more affiliate programs, Telegram sources with provenance, Perks, Storefront and Tracked Links, per-channel commission, private dashboard, Offer Score, Offer Cards, Buffer | Specified & planned | [004 spec](./specs/004-v0-4-distribution-in-brazil/spec.md) |
+| **`v0.5.0`** | International expansion (`PT`, `EU`, `US`), non-Telegram publishers (Discord webhooks first, gated X API v2), and multi-handle `(Market, Niche)` routing | Specified & planned | [005 spec](./specs/005-v0-5-international-expansion-and-routing/spec.md) |
 
 ---
 
@@ -78,7 +79,7 @@ Uirasu is organized into four incremental milestones ([ADR 0010](./docs/adr/0010
 | --- | --- |
 | [`GLOSSARY.md`](./GLOSSARY.md) | Canonical Ubiquitous Language shared across docs, specs, and code |
 | [`docs/adr/`](./docs/adr/) | 28 accepted Architecture Decision Records (`0001`–`0028`) with options and owner rationale |
-| [`specs/`](./specs/) | Feature specifications, implementation plans, and vertical-slice TDD tasks for `v0.1.0–v0.4.0` |
+| [`specs/`](./specs/) | Feature specifications, implementation plans, and vertical-slice TDD tasks for `v0.1.0–v0.5.0` |
 | [`SECURITY.md`](./SECURITY.md) | Private vulnerability reporting policy and security boundaries |
 | [`AI-USAGE.md`](./AI-USAGE.md) | Transparent record of AI-assisted work and owner review |
 | [`CHANGELOG.md`](./CHANGELOG.md) | Release and unreleased history (Keep a Changelog + SemVer) |

@@ -1,9 +1,9 @@
-# Feature Specification: v0.4.0 — Multi-Region & International Expansion (PT, EU, US) and Multi-Channel Routing
+# Feature Specification: v0.5.0 — Multi-Region & International Expansion (PT, EU, US) and Multi-Channel Routing
 
-**Feature Branch**: `004-v0-4-international-expansion-and-routing`  
+**Feature Branch**: `005-v0-5-international-expansion-and-routing`  
 **Created**: 2026-12-09  
 **Status**: Clarified (grounded in `GLOSSARY.md` and ADRs 0003, 0006, 0009, 0010)  
-**Milestone**: `v0.4.0`
+**Milestone**: `v0.5.0` (was `v0.4.0` until ADR 0042 moved it after the distribution release)
 
 ## User Scenarios & Testing
 
@@ -52,7 +52,7 @@ As a US/EU deal publisher, I want `Publisher` adapters for non-Telegram dominant
 ### Clarifications Resolved & Open Architectural Decisions
 - **Resolved via ADRs**: Target markets & benchmark retailers (ADR 0010), permitted sources only (ADR 0003), TOML-only routing config (ADR 0001, ADR 0010), `Publisher` Two-Phase contract (ADR 0008).
 - **Open Architectural Decisions (require owner `decision:` issues)**:
-  1. `decision: Non-Telegram Publisher platforms and delivery SDKs for US/EU markets (v0.4.0)` — blocks non-Telegram `Publisher` adapter implementation.
+  1. `decision: Non-Telegram Publisher platforms and delivery SDKs for US/EU markets (v0.5.0)` — blocks non-Telegram `Publisher` adapter implementation.
 
 ## Success Criteria
 - **SC-001**: Multi-market end-to-end integration test routes BR, PT, EU, and US synthetic offers cleanly with zero currency leakage and zero core domain changes.
