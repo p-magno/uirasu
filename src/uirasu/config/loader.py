@@ -546,9 +546,22 @@ def _describe(error: ValidationError, file_name: str) -> str:
 
 
 def _read(directory: Path, file_name: str) -> dict[str, Any]:
-    path = directory / file_name
-    if not path.is_file():
+    """Read one configuration file, which must be a regular file directly inside ``directory``.
+
+    The folder comes from the command line (``--config``); a file that is a link pointing anywhere
+    else (another folder, a subfolder, a system file) is refused, so the loader never reads, or
+    echoes in an error, a file outside the folder the operator chose (#158). Hard links and a file
+    swapped for a link between this check and the read stay out of scope: both need write access
+    to the folder itself.
+    """
+    folder = directory.resolve()
+    path = (folder / file_name).resolve()
+    if path.parent != folder:
+        raise ConfigError(f"{file_name}: points outside the configuration folder {folder}")
+    if not path.exists():
         raise ConfigError(f"{file_name}: file not found in {directory}")
+    if not path.is_file():
+        raise ConfigError(f"{file_name}: not a regular file in {directory}")
     try:
         with path.open("rb") as handle:
             return tomllib.load(handle)
