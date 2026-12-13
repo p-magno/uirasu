@@ -10,6 +10,10 @@ Uirasu is a multi-market deal intelligence, resale radar, and publication engine
 A time-bound commercial opportunity for a **Product** at a stated **Money** price (with optional coupon or payment conditions) observed from a **Source** at a specific time.
 _Avoid_: Post, deal message, listing, promo
 
+**Perk**:
+A benefit that is not the purchase of a **Product**: a free game, a free or discounted subscription or trial, or an app promotion such as a delivery-app coupon.
+_Avoid_: Freebie, giveaway, opportunity
+
 **Source**:
 An external origin that supplies **Offers** into the system, such as an official retail API, an official store channel, a public feed, or a monitored deal channel.
 _Avoid_: Feed, scraper, channel, input
