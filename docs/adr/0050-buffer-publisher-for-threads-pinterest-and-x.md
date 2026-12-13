@@ -3,6 +3,10 @@
 - **Date:** 2026-12-12
 - **Status:** Accepted
 
+## Context
+
+Instagram and Facebook already receive tangara's videos through Zernio. The owner wants deals on other networks through Buffer, whose free plan allows three channels and ten scheduled posts per channel.
+
 ## Decision
 
 1. A `BufferPublisher` behind the `Publisher` port posts to three channels through Buffer's GraphQL API on one free account: **Threads**, **Pinterest** and **X**.

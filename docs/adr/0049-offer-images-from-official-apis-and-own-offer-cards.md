@@ -3,6 +3,10 @@
 - **Date:** 2026-12-12
 - **Status:** Accepted
 
+## Context
+
+Storefront cards, Pinterest and Threads need an image. Official APIs and feeds deliver licensed product images for some programs; Mercado Livre and Magalu have none, and the stores block robots on their pages.
+
 ## Decision
 
 1. Product images come from each program's official API or feed (Shopee, AliExpress, Awin, Amazon once eligible). For stores without one (Mercado Livre, Magalu) the post carries the link and the app's own link preview shows the store's image; nothing is downloaded from storefronts or copied from source posts.

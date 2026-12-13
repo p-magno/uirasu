@@ -13,7 +13,7 @@ ADR 0010 cut four releases: `v0.1.0` core, `v0.2.0` price history and gateway, `
 1. A new **`v0.4.0` — Distribution in Brazil** follows `v0.3.0` (affiliates). It holds: more affiliate programs (ADR 0043), the storefront and tracked links (ADR 0045), per-channel commission attribution (ADR 0046), the private dashboard (ADR 0047), the Offer Score (ADR 0048), offer images and cards (ADR 0049), the Buffer publisher (ADR 0050) and the WhatsApp delivery once decided.
 2. The international expansion of ADR 0010 becomes **`v0.5.0`** without other changes.
 
-**User rationale:** The owner wants affiliate income in Brazil, and the tangara live test, as early as possible; international expansion can wait one release. Keeping international first would leave the Brazilian audience waiting, putting everything inside `v0.3.0` would overload a release that already has ten open issues, and waiting for resale capital (ADR 0004) would delay the first affiliate income.
+**User rationale:** The owner wants affiliate income in Brazil, and the tangara live test, as early as possible; international expansion can wait one release. Keeping international first would leave the Brazilian audience waiting, putting everything inside `v0.3.0` would overload a release that already had ten open issues on 2026-12-12, and waiting for resale capital (ADR 0004) would delay the first affiliate income.
 
 ## Considered Options
 

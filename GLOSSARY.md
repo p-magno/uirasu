@@ -78,6 +78,10 @@ _Avoid_: Tracking link, monetized URL, promo link
 A domain boundary responsible for transforming a **Canonical URL** into an **Affiliate Link** according to an affiliate program's rules.
 _Avoid_: Link converter, tagger, link rewriter
 
+**Attribution Tag**:
+The label inside an **Affiliate Link** that names the **Destination** it was published to, so a program's reports split clicks and commission per Destination.
+_Avoid_: Sub-ID, tracking ID, UTM (those are each program's name for it)
+
 ### Routing & Publication
 
 **Destination**:
@@ -99,10 +103,6 @@ _Avoid_: Site, shop, landing page, vitrine
 **Tracked Link**:
 A short link of the owner's that records each click (which **Destination**, which **Offer**, when) before sending the visitor to the **Affiliate Link**.
 _Avoid_: Short URL, redirect, cloaked link
-
-**Attribution Tag**:
-The label inside an **Affiliate Link** that names the **Destination** it was published to, so a program's reports split clicks and commission per Destination.
-_Avoid_: Sub-ID, tracking ID, UTM (those are each program's name for it)
 
 **Offer Score**:
 A 0–100 rating of how worth publishing an **Offer** is, with a breakdown per criterion; it orders the **Storefront** and picks Offers for limited outlets.

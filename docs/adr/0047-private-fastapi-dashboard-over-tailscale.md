@@ -3,6 +3,10 @@
 - **Date:** 2026-12-12
 - **Status:** Accepted
 
+## Context
+
+Clicks live in the Worker's D1 (ADR 0045) and commissions in the engine's SQLite on the PC (ADR 0046). The numbers are private, and the owner wants to see them from the Mac and the phone.
+
 ## Decision
 
 The dashboard is a small FastAPI application on the owner's PC with server-rendered HTML following the project design system, reachable only through the owner's Tailscale network (Mac and phone). It reads the local SQLite store and pulls click counts from the Worker's D1 (ADR 0045).

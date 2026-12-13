@@ -3,6 +3,10 @@
 - **Date:** 2026-12-12
 - **Status:** Accepted
 
+## Context
+
+Each affiliate program reports clicks and commission only in its own dashboard, and only per tag the affiliate chose. The owner wants to compare channels (Telegram, WhatsApp, Storefront, Buffer networks, tangara videos).
+
 ## Decision
 
 1. Every **Affiliate Link** carries an **Attribution Tag** naming its **Destination** (Shopee sub-IDs, Amazon tracking IDs, AliExpress tracking IDs, Awin `clickref`, Mercado Livre labels).
