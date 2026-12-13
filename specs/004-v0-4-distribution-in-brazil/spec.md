@@ -2,7 +2,7 @@
 
 **Feature Branch**: `004-v0-4-distribution-in-brazil`  
 **Created**: 2026-12-12  
-**Status**: Clarified (grounded in `GLOSSARY.md` and ADRs 0042–0053)  
+**Status**: Clarified (grounded in `GLOSSARY.md` and ADRs 0042–0054)  
 **Milestone**: `v0.4.0`
 
 ## User Scenarios & Testing
@@ -33,7 +33,7 @@ As the owner, I want a 0–100 **Offer Score** with a per-criterion breakdown an
 **Independent Test**: Property tests keep the score within 0–100 and monotonic in each criterion; card rendering from a fixture image produces an image of the expected size with the price drawn.
 
 ### User Story 6 — Buffer and the Offer Outbox (Priority: P2)
-As the owner, I want the best-scored Offers posted to Threads, Pinterest and X through Buffer, and a versioned JSON Lines Offer Outbox for the sister video project (ADR 0050).
+As the owner, I want the best-scored Offers posted to Threads, Pinterest and X through Buffer, and a versioned JSON Lines Offer Outbox for the sister video project (ADRs 0050, 0054).
 
 **Independent Test**: Buffer GraphQL calls go through a mock server; Outbox lines validate against the published JSON Schema.
 

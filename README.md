@@ -61,7 +61,7 @@ External domain rules (niches, seller thresholds, sample curated items, routing)
 
 ## Release Roadmap
 
-Uirasu is organized into four incremental milestones ([ADR 0010](./docs/adr/0010-incremental-release-cuts-and-international-expansion.md)):
+Uirasu is organized into five incremental milestones ([ADR 0010](./docs/adr/0010-incremental-release-cuts-and-international-expansion.md)):
 
 | Milestone | Focus | Status | Specification |
 | --- | --- | --- | --- |

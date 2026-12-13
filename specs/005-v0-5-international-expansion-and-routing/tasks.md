@@ -21,3 +21,7 @@ description: "Vertical-slice TDD tasks for uirasu v0.5.0"
 
 - [ ] T043 [US2] Add localized `Formatter` templates (`pt-BR`, `pt-PT`, `en-US`, `es-ES`, `de-DE`) and multi-handle `(Market, Niche, Kind)` TOML routing sample (`config/examples/multi_market_routing.toml`) with end-to-end multi-market routing tests *(depends on T040, T041)*
 - [ ] T044 [US3] Implement non-Telegram `Publisher` adapter(s) for US/EU markets conforming to `publish` + `edit` (with graceful no-op where unsupported) (`src/uirasu/publishers/`) with contract tests *(blocked by D007)*
+
+## Phase 3: Learned Offer Score (moved from v0.4.0 by ADR 0048)
+
+- [ ] T062 Learned Offer Score compared with the weighted score (ADR 0048 item 3) → #150

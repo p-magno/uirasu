@@ -40,7 +40,7 @@ Every pull request and release MUST comply with the project quality pipeline:
 2. **SonarQube Cloud:** Mandatory quality gate check on `main`; `sonar.sources` scoped strictly to product source code (`src/uirasu`).
 3. **Advanced verification:** Weekly/manual `mutmut` workflow (70% domain / 50% rest), hand-crafted sabotage test suite on critical domain rules, and `Hypothesis` property tests on pure functions.
 4. **Security & transparency:** `SECURITY.md` with private reporting channel, Dependabot enabled, `AI-USAGE.md` documenting AI assistance and human review, and truthful README badges only.
-5. **Versioning & Git workflow:** SemVer (`v0.1.0`–`v0.4.0`), `CHANGELOG.md`, Conventional Commits in English, small PRs closing issues (`Closes #N`), and **squash merge** with a Conventional Commit title ending in `(#PR)` and an extended body listing `* <commit>` bullets plus footers (never GitHub's default merge commit message).
+5. **Versioning & Git workflow:** SemVer (`v0.1.0`–`v0.5.0`), `CHANGELOG.md`, Conventional Commits in English, small PRs closing issues (`Closes #N`), and **squash merge** with a Conventional Commit title ending in `(#PR)` and an extended body listing `* <commit>` bullets plus footers (never GitHub's default merge commit message).
 6. **Documentation & metrics:** MkDocs Material site published via GitHub Pages from the repository's Markdown docs; monthly DORA metrics tracking; `docs/DESIGN-SYSTEM.md` for visual identity when UI/branding assets are introduced.
 7. **No fabricated dates:** Commits, ADRs, issues, and changelogs always use real dates.
 

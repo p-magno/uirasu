@@ -2,6 +2,7 @@
 
 - **Date:** 2026-12-09
 - **Status:** Accepted
+- **Amended by:** ADR 0042
 
 ## Context
 

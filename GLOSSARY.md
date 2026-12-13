@@ -128,6 +128,10 @@ _Avoid_: Forwarder, sender, poster
 A delivery pattern in which a **Publisher** immediately dispatches an **Offer** with deterministic essentials (link, price, coupon, **Niche**, **Seller Reliability**, and risk or resale alert) and asynchronously edits the published message once slower enrichment completes.
 _Avoid_: Delayed post, async edit
 
+**Offer Outbox**:
+The versioned JSON Lines file through which uirasu hands routed **Offers** to the owner's video project; the video project only reads it.
+_Avoid_: Queue, feed, export
+
 ### Purchasing
 
 **Purchaser**:
