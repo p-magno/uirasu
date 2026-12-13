@@ -267,6 +267,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The demo works from an installed package:** the sample configuration ships
+  inside the wheel (`uirasu/examples`), and `python -m uirasu.demo` uses it when
+  the repository's `config/examples` is not there, so the zero-credential demo
+  runs after `pip install` too.
 - **Post state survives restarts (`v0.2.0`):** the Engine kept each post's seller
   data, comments, and published alerts only in memory, so with `--database` a
   restart dropped later comments as "comments on a skipped post" (the community

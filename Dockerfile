@@ -13,6 +13,8 @@ ENV UV_COMPILE_BYTECODE=1 \
 WORKDIR /app
 COPY pyproject.toml uv.lock README.md ./
 COPY src ./src
+# The wheel carries the sample configuration as uirasu/examples (pyproject force-include).
+COPY config/examples ./config/examples
 # --no-build: third-party packages come only as prebuilt wheels, so no setup script runs here; only
 # uirasu itself is built, by its own hatchling configuration.
 RUN uv sync --locked --no-dev --no-editable --no-build

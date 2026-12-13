@@ -23,9 +23,20 @@ from uirasu.app.engine import Engine
 from uirasu.config.loader import load_config
 from uirasu.plugins import load_affiliator, load_publisher, load_source
 
-__all__ = ["main", "run_demo"]
+__all__ = ["DEFAULT_CONFIG", "examples_folder", "main", "run_demo"]
 
-DEFAULT_CONFIG = Path(__file__).resolve().parents[2] / "config" / "examples"
+
+def examples_folder(repository: Path, packaged: Path) -> Path:
+    """The sample configuration: the repository's ``config/examples`` in a clone, otherwise the
+    copy shipped inside the installed package (``uirasu/examples``)."""
+    return repository if repository.is_dir() else packaged
+
+
+DEFAULT_CONFIG = examples_folder(
+    Path(__file__).resolve().parents[2] / "config" / "examples",
+    Path(__file__).resolve().parent / "examples",
+)
+
 _SUMMARY = "Resumo: water cooler de 240 mm com fans ARGB; bom para processadores de até 200 W."
 
 
