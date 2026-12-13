@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from uirasu.demo import DEFAULT_CONFIG, main, run_demo
+from uirasu.demo import DEFAULT_CONFIG, examples_folder, main, run_demo
 
 pytestmark = pytest.mark.integration
 
@@ -79,3 +79,11 @@ def test_a_missing_configuration_folder_is_a_usage_error(tmp_path: Path) -> None
     with pytest.raises(SystemExit) as caught:
         main(["--config", str(tmp_path / "missing")], out=io.StringIO())
     assert caught.value.code == 2
+
+
+def test_an_installed_package_uses_its_packaged_examples(tmp_path: Path) -> None:
+    # In a clone the repository's config/examples wins; after `pip install` it does not exist,
+    # and the copy shipped inside the package (uirasu/examples) is used.
+    packaged = tmp_path / "uirasu" / "examples"
+    assert examples_folder(tmp_path / "missing", packaged) == packaged
+    assert examples_folder(tmp_path, packaged) == tmp_path
