@@ -20,6 +20,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   each definition written in the report; the report goes to the run summary
   and a 90-day artifact, and the documentation site will publish it when it is
   built (#14, ADR 0012 publishing path k3).
+- **Documentation site (`mkdocs.yml`, `docs/`, `.github/workflows/docs.yml`):**
+  MkDocs Material built with `--strict` on every pull request and deployed to
+  GitHub Pages from `main`; the ADR navigation and index are built from the
+  records themselves, root documents are published without copies, and the
+  DORA Metrics page is generated at build time and refreshed monthly (#12).
 
 ## [0.1.0] - 2026-12-12
 

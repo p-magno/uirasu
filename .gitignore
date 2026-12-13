@@ -43,3 +43,5 @@ Thumbs.db
 *.swp
 *.swo
 mutation-report.md
+dora-report.md
+dora-report.json

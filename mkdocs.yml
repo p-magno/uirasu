@@ -1,0 +1,77 @@
+site_name: Uirasu
+site_description: Pure, modular deal-monitoring, curated resale-margin radar, and routing engine.
+site_url: https://p-magno.github.io/uirasu/
+repo_name: p-magno/uirasu
+repo_url: https://github.com/p-magno/uirasu
+copyright: Copyright &copy; 2026 Pedro Magno &mdash; All Rights Reserved (source-available)
+
+strict: true
+docs_dir: docs
+exclude_docs: |
+  _hooks.py
+  __pycache__/
+
+hooks:
+  - docs/_hooks.py
+
+watch:
+  - GLOSSARY.md
+  - SECURITY.md
+  - CHANGELOG.md
+  - AI-USAGE.md
+
+theme:
+  name: material
+  language: en
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: slate
+      accent: amber
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: slate
+      accent: amber
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.indexes
+    - navigation.top
+    - navigation.footer
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+
+plugins:
+  - search
+
+markdown_extensions:
+  - admonition
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.snippets
+
+nav:
+  - Home: index.md
+  - Architecture & Roadmap: architecture.md
+  - Glossary: glossary.md
+  - Architecture Decisions:
+      # docs/_hooks.py appends every docs/adr/NNNN-*.md here, titled by its own heading.
+      - adr/index.md
+  - Project:
+      - Security Policy: security.md
+      - Changelog: changelog.md
+      - AI Usage: ai-usage.md
+      - DORA Metrics: metrics/dora.md
