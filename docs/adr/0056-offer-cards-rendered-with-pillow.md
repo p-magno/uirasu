@@ -10,7 +10,7 @@ ADR 0049 has the engine render **Offer Cards**: the program's official product i
 
 ## Decision
 
-Offer Cards are rendered with Pillow inside the engine, in the optional extra `uirasu[cards]`, never in the core.
+Offer Cards are rendered with Pillow inside the engine.
 
 **User rationale:** The owner chose Pillow because it is a mature library that runs on his PC and in CI with nothing external and is testable with pytest. A headless browser taking screenshots of HTML would add a browser of about 150 MB and slow each card, SVG templates converted with cairosvg need a system library that is hard to install on the Windows PC, and rendering in the Worker at each visit would depend on the Worker and fetch store images per visit against each program's caching rules.
 
@@ -22,4 +22,5 @@ Offer Cards are rendered with Pillow inside the engine, in the optional extra `u
 
 ## Consequences
 
-- Text layout is positioned by code; card tests compare size and drawn regions, not pixels.
+- Text layout is positioned by code.
+- Whether Pillow is a core dependency or an optional extra is settled in #146.

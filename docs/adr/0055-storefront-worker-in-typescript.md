@@ -10,9 +10,9 @@ ADR 0045 puts the Storefront, the link-in-bio page and the Tracked Links on a Cl
 
 ## Decision
 
-The Worker lives in `worker/` and is written in TypeScript, tested with Vitest on Cloudflare's Workers test pool with a local D1. The quality pipeline adds the default JavaScript/TypeScript tools: ESLint and Prettier, Vitest coverage sent to SonarQube Cloud, StrykerJS (mutation floors 70/50) and `npm audit` with Dependabot.
+The Worker is written in TypeScript. The quality pipeline adds the default JavaScript/TypeScript tools of the owner's quality standard: ESLint and Prettier, Vitest with coverage, StrykerJS (mutation floors 70/50) and `npm audit` with Dependabot.
 
-**User rationale:** The owner chose TypeScript because the Storefront is a web page, redirects must be fast, Cloudflare's official documentation and test tooling are TypeScript-first, and TypeScript was already his intended second language for the web side of the project. JavaScript would drop the types and count less on a CV, and Python Workers, although generally available since September 2026, have a newer runtime with less mature testing in Cloudflare's environment and possibly slower cold starts on a redirect.
+**User rationale:** The owner chose TypeScript because the Storefront is a web page, redirects must be fast, and Cloudflare's official documentation and test tooling are TypeScript-first. JavaScript would drop the types, and Python Workers, while keeping one language, have a newer runtime with less mature testing in Cloudflare's environment and possibly slower cold starts on a redirect.
 
 ## Considered Options
 
@@ -21,5 +21,4 @@ The Worker lives in `worker/` and is written in TypeScript, tested with Vitest o
 
 ## Consequences
 
-- A second toolchain (Node, `package-lock.json`) with its own CI job and Dependabot ecosystem.
-- `sonar.sources` grows to include `worker/src`.
+- A second toolchain (Node and its lockfile) with its own CI job; where the Worker code lives in the repository and how it enters the SonarQube scope are settled in #140.

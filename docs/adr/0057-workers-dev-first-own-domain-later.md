@@ -11,7 +11,7 @@ The Storefront and the Tracked Links need an address (ADR 0045). On 2026-12-12, 
 ## Decision
 
 1. The Worker starts on the free `workers.dev` subdomain.
-2. An own domain is bought later. When it is, the `workers.dev` address keeps redirecting permanently to the new domain, so links already published never break.
+2. An own domain is bought later.
 
 **User rationale:** The owner prefers to start at no cost and buy the domain later. Buying `uirasu.com.br` now (about R$ 40 a year) would add a cost before the Storefront has any traffic.
 
@@ -22,5 +22,5 @@ The Storefront and the Tracked Links need an address (ADR 0045). On 2026-12-12, 
 
 ## Consequences
 
-- Until the domain is bought, someone else could register the free endings.
-- The redirect from the old address is part of the move to the new domain.
+- Domain endings are first come, first served: the free ones stay available only until someone registers them.
+- Links published on `workers.dev` point to that address; how they follow the move to the own domain is decided when the domain is bought.
