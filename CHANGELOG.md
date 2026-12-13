@@ -35,6 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **README badges:** the stale "v0.1.0 in progress" status gave way to the latest
   release, the documentation build (linking the site), and DORA metrics badges;
   the README links the public documentation site.
+- **SonarQube Cloud badges:** the SonarQube Cloud project is public, so the
+  README shows its quality gate and coverage badges.
 
 ## [0.1.0] - 2026-12-12
 
