@@ -12,6 +12,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **DORA metrics (`scripts/dora.py`, `.github/workflows/dora.yml`):** once a month
+  and on demand, the four DORA metrics are computed from this repository's
+  GitHub Releases, merged pull requests, `bug` issues, and revert commits, with
+  each definition written in the report; the report goes to the run summary
+  and a 90-day artifact, and the documentation site will publish it when it is
+  built (#14, ADR 0012 publishing path k3).
+
 ## [0.1.0] - 2026-12-12
 
 ### Changed

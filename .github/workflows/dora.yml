@@ -1,0 +1,51 @@
+name: DORA metrics
+
+# Quality pipeline piece 15 (issue #14, ADR 0012): once a month, and on demand, compute the four
+# DORA metrics from this repository's GitHub history with scripts/dora.py. A deployment is a
+# published GitHub Release. Publishing path k3: nothing is committed; the report goes to the run
+# summary and a 90-day artifact, and once the documentation site exists (#12) its build runs the
+# same script and publishes docs/metrics/dora.md.
+
+on:
+  schedule:
+    - cron: "0 9 1 * *" # the 1st of each month, 09:00 UTC (06:00 in Brasilia)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  report:
+    name: DORA report
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.11"
+
+      - name: Compute the metrics
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: uv run --no-project python scripts/dora.py
+
+      - name: Keep the report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dora-report
+          path: |
+            dora-report.md
+            dora-report.json
+          retention-days: 90

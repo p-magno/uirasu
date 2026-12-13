@@ -18,6 +18,14 @@ The quality pipeline requires the four DORA metrics (deployment frequency, lead 
 
 **User rationale:** The owner wanted the numbers to be visible to portfolio reviewers on the public documentation site and to understand how each metric is defined, rather than trust a ready-made Marketplace action whose definitions are not his and whose code would run with the repository token, or an external SaaS that needs repository access and hides the numbers behind a login. A manual monthly table was rejected because it is easy to forget and not computed from GitHub.
 
+## Publishing path (decided 2026-12-13, #14)
+
+The report is **generated when the documentation site is built** (k3): the site workflow (#12) runs `scripts/dora.py` on every push to `main` and once a month, and publishes the Markdown as `docs/metrics/dora.md`; nothing is committed to the repository. Until the site exists, the monthly workflow (`.github/workflows/dora.yml`, read-only token) writes the report to the run summary and keeps the Markdown and JSON as a 90-day artifact.
+
+**User rationale:** The owner chose to generate the report at build time (k3) so no automation ever writes to the protected `main` and no monthly pull request has to be unblocked by hand: a pull request opened by the Actions token does not trigger the required checks.
+
+Rejected for the publishing path: **committing the report directly to `main`** (k1), which needs the automation to bypass the branch protection, and **a monthly pull request** (k2), whose required checks never run when the Actions token opens it.
+
 ## Considered Options
 
 Options presented in the decision round of 2026-12-09 (the issue's list plus other viable options):
