@@ -7,10 +7,14 @@ on:
   pull_request:
     branches:
       - main
+  schedule:
+    - cron: "0 10 1 * *" # monthly refresh of the DORA page (ADR 0012, publishing path k3)
   workflow_dispatch:
 
 permissions:
   contents: read
+  issues: read # scripts/dora.py reads bug issues
+  pull-requests: read # and merged pull requests
 
 concurrency:
   group: ${{ github.ref == 'refs/heads/main' && 'pages' || format('docs-{0}', github.ref) }}
@@ -32,6 +36,12 @@ jobs:
 
       - name: Install documentation dependencies
         run: uv sync --extra docs --locked --no-dev --no-build
+
+      - name: Compute the DORA metrics page (ADR 0012, k3)
+        continue-on-error: true # if GitHub's API fails, the page keeps its stub
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: uv run --no-project python scripts/dora.py
 
       - name: Build MkDocs site (strict)
         run: uv run --locked --no-build --no-sync mkdocs build --strict
