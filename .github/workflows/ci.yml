@@ -113,8 +113,7 @@ jobs:
         run: |
           echo "::notice::SONAR_TOKEN secret is not configured; skipping SonarQube Cloud scan until repository onboarding is complete."
 
-      # Branch protection on `main` should require the SonarQube Cloud Quality Gate
-      # status check once SONAR_TOKEN is provisioned in repository secrets.
+      # Required on `main`: with sonar.qualitygate.wait=true this step fails when the Quality Gate fails.
       - name: Run SonarQube Cloud scan
         if: env.SONAR_TOKEN != ''
         uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
