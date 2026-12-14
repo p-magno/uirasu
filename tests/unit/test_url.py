@@ -381,6 +381,37 @@ class TestRetailerNativeIdExtraction:
             == "https://www.terabyteshop.com.br/produto/25401/placa-de-video-rtx-4070"
         )
 
+    def test_extracts_pichau_product_slug(self) -> None:
+        canonical = CanonicalUrl.parse(
+            "https://www.pichau.com.br/controle-gamer-tgt-ac130-pc-ps3-tgt-ac130?utm_source=tg"
+        )
+        assert canonical.retailer == "pichau"
+        assert canonical.native_id == "controle-gamer-tgt-ac130-pc-ps3-tgt-ac130"
+        assert (
+            canonical.value == "https://www.pichau.com.br/controle-gamer-tgt-ac130-pc-ps3-tgt-ac130"
+        )
+
+    @pytest.mark.parametrize(
+        "path",
+        [
+            "/hardware/placa-de-video",
+            "/monitores",
+            "/",
+            "/promocao-de-natal",
+            "/promocao-de-black-friday",
+            "/politica-de-trocas-e-devolucoes",
+            "/kit-upgrade-pichau-gamer",
+        ],
+    )
+    def test_pichau_category_pages_have_no_product_id(self, path: str) -> None:
+        canonical = CanonicalUrl.parse(f"https://www.pichau.com.br{path}")
+        assert canonical.retailer == "pichau"
+        assert canonical.native_id is None
+
+    def test_pichau_subdomains_are_never_product_pages(self) -> None:
+        canonical = CanonicalUrl.parse("https://blog.pichau.com.br/como-montar-pc-gamer-2026-guia")
+        assert canonical.native_id is None
+
     def test_p_is_kept_outside_terabyte(self) -> None:
         canonical = CanonicalUrl.parse("https://example.com/list?p=2")
         assert canonical.value == "https://example.com/list?p=2"

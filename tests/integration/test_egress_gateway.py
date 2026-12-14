@@ -234,6 +234,9 @@ ROUTES: dict[tuple[str, str], Callable[[Site, web.Request], Awaitable[Any]]] = {
     ("hop.example", "/next"): _redirect(SCENARIO.landing),
     ("dead.example", "/x"): _dead,
     ("s.shopee.com.br", "/abc"): _landing,
+    ("pruuu.me", "/4jOWpTg"): _redirect(
+        "http://www.pichau.com.br/processador-intel-core-i3-14100-4-core-8-threads-lga1700"
+    ),
 }
 
 
@@ -378,6 +381,17 @@ def test_resolver_refuses_a_store_shortener_that_answers_200() -> None:
     async def test(gateway: EgressHttpGateway, _: Site) -> None:
         with pytest.raises(UnresolvedLinkError):
             await EgressUrlResolver(gateway).resolve("http://s.shopee.com.br/abc")
+
+    run(test)
+
+
+def test_pichau_short_link_resolves_without_its_anti_bot_page() -> None:
+    """Pichau answers robots with 403; its own shortener points straight at the product slug."""
+
+    async def test(gateway: EgressHttpGateway, site: Site) -> None:
+        canonical = await EgressUrlResolver(gateway).resolve("http://pruuu.me/4jOWpTg")
+        assert canonical.retailer == "pichau"
+        assert not any(host == "www.pichau.com.br" for host, _ in site.hits)
 
     run(test)
 

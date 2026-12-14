@@ -166,6 +166,7 @@ AFFILIATE_SHORTENER_HOSTS: frozenset[str] = frozenset(
         "link.amazon",
         "meli.la",
         "tidd.ly",
+        "pruuu.me",
     }
 )
 
@@ -250,6 +251,7 @@ _RETAILER_DOMAINS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("kabum", ("kabum.com.br",)),
     ("magalu", ("magazineluiza.com.br", "magazinevoce.com.br")),
     ("terabyte", ("terabyteshop.com.br",)),
+    ("pichau", ("pichau.com.br",)),
 )
 
 _AMAZON_ASIN_RE = re.compile(
@@ -265,6 +267,12 @@ _ALIEXPRESS_ITEM_RE = re.compile(r"/(?:item|i)/(\d+)(?:\.html)?(?:/|$)", re.IGNO
 _KABUM_PRODUCT_RE = re.compile(r"/produto/(\d+)(?:/|$)", re.IGNORECASE)
 _MAGALU_PRODUCT_RE = re.compile(r"/p/([A-Za-z0-9]+)(?:/|$)", re.IGNORECASE)
 _TERABYTE_PRODUCT_RE = re.compile(r"/produto/(\d+)(?:/|$)", re.IGNORECASE)
+# Pichau product pages are one long slug on the main site, such as
+# "/controle-gamer-tgt-ac130-pc-ps3-tgt-ac130": at least four words and a model code (a word with a
+# digit). Campaign, category and policy pages ("/promocao-de-black-friday") have no digit; a product
+# without one is refused, which is safe (never a wrong link, only a skipped Offer).
+_PICHAU_PRODUCT_RE = re.compile(r"^/([a-z0-9]+(?:-[a-z0-9]+){3,})$", re.IGNORECASE)
+_PICHAU_PRODUCT_HOSTS = frozenset({"pichau.com.br", "www.pichau.com.br"})
 
 
 class InvalidUrlError(ValueError):
@@ -352,6 +360,12 @@ def _extract_native_id(retailer: str | None, path: str) -> tuple[str | None, str
         match = _TERABYTE_PRODUCT_RE.search(path)
         return (match.group(1), path) if match else (None, path)
 
+    if retailer == "pichau":
+        match = _PICHAU_PRODUCT_RE.match(path)
+        if match and any(ch.isdigit() for ch in match.group(1)):
+            return match.group(1).lower(), path
+        return None, path
+
     return None, path  # pragma: no cover
 
 
@@ -391,6 +405,8 @@ def _canonicalize_raw(raw_url: str) -> tuple[str, str | None, str | None]:
     normalized_path = _MULTI_SLASH_RE.sub("/", parsed.path).rstrip("/")
     retailer = _detect_retailer(host)
     native_id, canonical_path = _extract_native_id(retailer, normalized_path)
+    if retailer == "pichau" and host not in _PICHAU_PRODUCT_HOSTS:
+        native_id = None  # blog.pichau.com.br, lp.pichau.com.br: never a product page
 
     kept_params = sorted(
         {
