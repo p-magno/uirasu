@@ -47,7 +47,7 @@ from urllib.parse import urlsplit
 import aiohttp
 from aiohttp.abc import AbstractResolver, ResolveResult
 
-from uirasu.domain.url import CanonicalUrl
+from uirasu.domain.url import AFFILIATE_SHORTENER_HOSTS, CanonicalUrl
 from uirasu.gateway.cache import HttpCache
 from uirasu.gateway.metrics import GatewayMetrics, RequestRecord
 from uirasu.gateway.rate_limit import RateLimiter, retry_after
@@ -365,7 +365,9 @@ def _arrived(response: HttpResponse) -> bool:
 
 
 def _is_store_link(url: str) -> bool:
-    """A link on a store the canonicalizer recognizes (any page of it)."""
+    """A page of a store the canonicalizer recognizes, never one of its affiliate shorteners."""
+    if (urlsplit(url).hostname or "") in AFFILIATE_SHORTENER_HOSTS:
+        return False
     try:
         return CanonicalUrl.parse(url).retailer is not None
     except ValueError:

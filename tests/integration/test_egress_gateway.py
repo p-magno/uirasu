@@ -233,6 +233,7 @@ ROUTES: dict[tuple[str, str], Callable[[Site, web.Request], Awaitable[Any]]] = {
     ("headless.example", "/B0x"): _head_404,
     ("hop.example", "/next"): _redirect(SCENARIO.landing),
     ("dead.example", "/x"): _dead,
+    ("s.shopee.com.br", "/abc"): _landing,
 }
 
 
@@ -367,6 +368,16 @@ def test_resolver_refuses_a_shortener_that_answers_200() -> None:
     async def test(gateway: EgressHttpGateway, _: Site) -> None:
         with pytest.raises(UnresolvedLinkError):
             await EgressUrlResolver(gateway).resolve("http://example.com/feed.xml")
+
+    run(test)
+
+
+def test_resolver_refuses_a_store_shortener_that_answers_200() -> None:
+    """s.shopee.com.br is on the store's domain, but its address is another affiliate's link."""
+
+    async def test(gateway: EgressHttpGateway, _: Site) -> None:
+        with pytest.raises(UnresolvedLinkError):
+            await EgressUrlResolver(gateway).resolve("http://s.shopee.com.br/abc")
 
     run(test)
 

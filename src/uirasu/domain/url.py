@@ -16,6 +16,7 @@ from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 
 __all__ = [
     "AFFILIATE_PARAMS",
+    "AFFILIATE_SHORTENER_HOSTS",
     "RETAILER_AFFILIATE_PARAMS",
     "TRACKING_PARAMS",
     "TRACKING_PARAM_PREFIXES",
@@ -153,6 +154,21 @@ _STRIPPED_EXACT_PARAMS: frozenset[str] = TRACKING_PARAMS | AFFILIATE_PARAMS
 
 # Parameters that carry another affiliate's id only at one retailer (too generic to strip
 # everywhere): Terabyte's partner program identifies the partner by ``p=`` and stamps ``ts=``.
+# Affiliate link shorteners, some on a store's own subdomain: an address on one of these hosts is
+# never a destination, because the address itself carries another affiliate's id (ADR 0065).
+AFFILIATE_SHORTENER_HOSTS: frozenset[str] = frozenset(
+    {
+        "s.shopee.com.br",
+        "shope.ee",
+        "s.click.aliexpress.com",
+        "a.aliexpress.com",
+        "amzn.to",
+        "link.amazon",
+        "meli.la",
+        "tidd.ly",
+    }
+)
+
 RETAILER_AFFILIATE_PARAMS: Mapping[str, frozenset[str]] = MappingProxyType(
     {"terabyte": frozenset({"p", "ts"})}
 )
