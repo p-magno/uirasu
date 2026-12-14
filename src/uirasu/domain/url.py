@@ -148,6 +148,12 @@ AFFILIATE_PARAMS: frozenset[str] = frozenset(
 
 _STRIPPED_EXACT_PARAMS: frozenset[str] = TRACKING_PARAMS | AFFILIATE_PARAMS
 
+# Parameters that carry another affiliate's id only at one retailer (too generic to strip
+# everywhere): Terabyte's partner program identifies the partner by ``p=`` and stamps ``ts=``.
+RETAILER_AFFILIATE_PARAMS: dict[str, frozenset[str]] = {
+    "terabyte": frozenset({"p", "ts"}),
+}
+
 # Domain suffixes mapped to canonical retailer identifiers.
 _RETAILER_DOMAINS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
@@ -372,6 +378,7 @@ def _canonicalize_raw(raw_url: str) -> tuple[str, str | None, str | None]:
             (key, value)
             for key, value in parse_qsl(parsed.query, keep_blank_values=True)
             if not _is_tracking_or_affiliate_param(key)
+            and key.lower() not in RETAILER_AFFILIATE_PARAMS.get(retailer or "", frozenset())
         }
     )
     canonical_query = urlencode(kept_params, quote_via=quote)

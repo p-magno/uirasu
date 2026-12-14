@@ -25,7 +25,8 @@ request, redirects, waits, and robots fetches included, and ``max_timeout_second
 every request. Every request carries the gateway's ``User-Agent``; callers cannot replace it.
 
 ``EgressUrlResolver`` turns a link (often a shortener) into the ``CanonicalUrl`` of its destination
-through the same gateway, trying ``HEAD`` first and ``GET`` when the server refuses ``HEAD``. It
+through the same gateway, trying ``HEAD`` first and ``GET`` when ``HEAD`` arrives nowhere (some
+shorteners answer ``HEAD`` with 404); a link that arrives nowhere raises ``UnresolvedLinkError``. It
 stops at the first link that is already a store's product link (a recognized retailer with a native
 id): that link is read from the ``Location`` header and never requested, so the store's page and
 its robots.txt are not visited (ADR 0065). Every hop it does request goes through all the
@@ -59,6 +60,7 @@ from uirasu.ports.http_client import (
     ResponseTooLargeError,
     SsrfViolationError,
     TransportError,
+    UnresolvedLinkError,
 )
 
 __all__ = ["EgressHttpGateway", "EgressUrlResolver", "SsrfSafeResolver"]
@@ -70,7 +72,6 @@ _CROSS_ORIGIN_KEPT = frozenset({"accept", "accept-language"})
 _BODY_HEADERS = frozenset(
     {"content-type", "content-length", "content-encoding", "transfer-encoding"}
 )
-_HEAD_REFUSED = frozenset({405, 501})
 _CHUNK = 64 * 1024
 
 
@@ -343,9 +344,19 @@ class EgressUrlResolver:
             return CanonicalUrl.parse(url)
         stop = _is_store_product_link
         response = await self._client.fetch(HttpRequest(url=url, method="HEAD"), stop_before=stop)
-        if response.status in _HEAD_REFUSED:
+        if not _arrived(response):  # some shorteners answer HEAD with 404/405, GET with a redirect
             response = await self._client.fetch(HttpRequest(url=url), stop_before=stop)
+        if not _arrived(response):
+            # the given link would be handed back, with another affiliate's tag in it
+            raise UnresolvedLinkError(f"link answered {response.status}", url=url)
         return response.canonical_url
+
+
+def _arrived(response: HttpResponse) -> bool:
+    """A 2xx destination, or a redirect the resolver stopped at because it is a product link."""
+    return response.ok or (
+        response.status in _REDIRECTS and _is_store_product_link(response.final_url)
+    )
 
 
 def _is_store_product_link(url: str) -> bool:
