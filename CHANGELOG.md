@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The short-link resolver stops at the first product link it finds in a redirect and takes it from the `Location` header, without requesting the store page or its `robots.txt` (ADR 0065).
+
 ### Security
 
 - The configuration loaders refuse any configuration file that resolves outside its folder (the `--config` folder, and the folder of `feeds.toml`): links to other folders, subfolders or system files, or anything that is not a regular file (#158).
