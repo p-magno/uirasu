@@ -24,6 +24,11 @@ PT_BR = MappingProxyType(
         "anomaly_median": "Mediana recente: {median} ({samples} preços)",
         "resale_manual": "Revenda sem alerta automático: confira o vendedor antes de comprar.",
         "ended": "Encerrada: esgotou ou o preço subiu.",
+        "card_coupon_badge": "CUPOM",
+        "card_coupon_use": "USE O CÓDIGO",
+        "card_free": "Grátis",
+        "card_price_bug": "Possível bug de preço",
+        "card_previous": "era {price}",
     }
 )
 

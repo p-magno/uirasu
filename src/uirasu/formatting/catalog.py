@@ -37,6 +37,11 @@ TEXT_KEYS = frozenset(
         "anomaly_median",
         "resale_manual",
         "ended",
+        "card_coupon_badge",
+        "card_coupon_use",
+        "card_free",
+        "card_price_bug",
+        "card_previous",
     }
 )
 

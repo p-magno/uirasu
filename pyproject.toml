@@ -30,8 +30,12 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+cards = [
+    "pillow>=11.0",
+]
 dev = [
     "coverage[toml]>=7.6",
+    "pillow>=11.0",
     "hypothesis>=6.100",
     "pip-audit>=2.7",
     "pytest>=8.3",
