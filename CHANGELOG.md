@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- The short-link resolver tries `GET` when `HEAD` arrives nowhere (`link.amazon` answers `HEAD` with 404) and raises `UnresolvedLinkError` when the link leads nowhere, instead of handing back the short link with another affiliate's tag.
+- The short-link resolver tries `GET` when `HEAD` arrives nowhere (`link.amazon` answers `HEAD` with 404) and raises `UnresolvedLinkError` when the link does not reach a store page (an error status, or a 200 off any recognized store), instead of handing back the short link with another affiliate's tag.
 - Terabyte links drop `p=` (the partner id of the program, another channel's commission) and `ts=`.
 
 ### Changed

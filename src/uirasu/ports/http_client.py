@@ -14,8 +14,9 @@ from a network failure:
 - ``ResponseTooLargeError``: the body is larger than ``HttpRequest.max_body_bytes``;
 - ``TransportError``: the network failed (timeout, DNS, TLS, refused connection), so callers never
   catch an adapter's own exceptions;
-- ``UnresolvedLinkError``: a ``UrlResolver`` could not reach a destination (the link answers an
-  error status to ``HEAD`` and ``GET``), so it never hands back the link it was given.
+- ``UnresolvedLinkError``: a ``UrlResolver`` did not reach a store's page (an error status, or a
+  page that is not on a recognized store, such as a shortener answering 200), so it never hands
+  back a link that may carry another affiliate's id.
 
 ``EgressError.url`` is the URL being requested when the refusal happened: a redirect hop when the
 hop is the problem (an SSRF hop, a disallowed or rate-limited hop), otherwise the request URL.
@@ -165,7 +166,7 @@ class TransportError(EgressError):
 
 
 class UnresolvedLinkError(EgressError):
-    """A link led to no destination: an error status to ``HEAD`` and to ``GET``."""
+    """A link did not lead to a store's page (an error status, or a page off any known store)."""
 
 
 @dataclass(frozen=True, slots=True)

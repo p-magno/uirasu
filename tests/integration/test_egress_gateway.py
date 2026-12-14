@@ -340,9 +340,11 @@ def test_resolver_still_visits_a_location_that_is_not_a_product_link() -> None:
 
 
 def test_resolver_tries_get_when_head_is_not_found() -> None:
-    async def test(gateway: EgressHttpGateway, _: Site) -> None:
+    async def test(gateway: EgressHttpGateway, site: Site) -> None:
         canonical = await EgressUrlResolver(gateway).resolve("http://headless.example/B0x")
         assert canonical.native_key == "amazon:B0BBWH1R8H"
+        assert site.hits[("headless.example", "/B0x")] == 2  # HEAD, then GET
+        assert ("www.amazon.com.br", "/dp/B0BBWH1R8H") not in site.hits
 
     run(test)
 
@@ -350,10 +352,29 @@ def test_resolver_tries_get_when_head_is_not_found() -> None:
 def test_resolver_refuses_a_link_that_leads_nowhere() -> None:
     """Never hand back the short link itself: it carries another affiliate's tag."""
 
-    async def test(gateway: EgressHttpGateway, _: Site) -> None:
+    async def test(gateway: EgressHttpGateway, site: Site) -> None:
         with pytest.raises(UnresolvedLinkError) as caught:
             await EgressUrlResolver(gateway).resolve("http://dead.example/x")
         assert caught.value.url == "http://dead.example/x"
+        assert site.hits[("dead.example", "/x")] == 2  # HEAD, then GET, before giving up
+
+    run(test)
+
+
+def test_resolver_refuses_a_shortener_that_answers_200() -> None:
+    """A JavaScript redirect answers 200 on the shortener's own address: not a destination."""
+
+    async def test(gateway: EgressHttpGateway, _: Site) -> None:
+        with pytest.raises(UnresolvedLinkError):
+            await EgressUrlResolver(gateway).resolve("http://example.com/feed.xml")
+
+    run(test)
+
+
+def test_resolver_accepts_a_store_page_that_is_not_a_product() -> None:
+    async def test(gateway: EgressHttpGateway, _: Site) -> None:
+        canonical = await EgressUrlResolver(gateway).resolve("http://short.example/to-home")
+        assert canonical.retailer == "amazon"
 
     run(test)
 

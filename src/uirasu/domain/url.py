@@ -9,11 +9,14 @@ identifiers without network I/O). Uses standard-library dataclasses only
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
+from types import MappingProxyType
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 
 __all__ = [
     "AFFILIATE_PARAMS",
+    "RETAILER_AFFILIATE_PARAMS",
     "TRACKING_PARAMS",
     "TRACKING_PARAM_PREFIXES",
     "CanonicalUrl",
@@ -150,9 +153,9 @@ _STRIPPED_EXACT_PARAMS: frozenset[str] = TRACKING_PARAMS | AFFILIATE_PARAMS
 
 # Parameters that carry another affiliate's id only at one retailer (too generic to strip
 # everywhere): Terabyte's partner program identifies the partner by ``p=`` and stamps ``ts=``.
-RETAILER_AFFILIATE_PARAMS: dict[str, frozenset[str]] = {
-    "terabyte": frozenset({"p", "ts"}),
-}
+RETAILER_AFFILIATE_PARAMS: Mapping[str, frozenset[str]] = MappingProxyType(
+    {"terabyte": frozenset({"p", "ts"})}
+)
 
 # Domain suffixes mapped to canonical retailer identifiers.
 _RETAILER_DOMAINS: tuple[tuple[str, tuple[str, ...]], ...] = (

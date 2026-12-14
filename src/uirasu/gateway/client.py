@@ -26,7 +26,8 @@ every request. Every request carries the gateway's ``User-Agent``; callers canno
 
 ``EgressUrlResolver`` turns a link (often a shortener) into the ``CanonicalUrl`` of its destination
 through the same gateway, trying ``HEAD`` first and ``GET`` when ``HEAD`` arrives nowhere (some
-shorteners answer ``HEAD`` with 404); a link that arrives nowhere raises ``UnresolvedLinkError``. It
+shorteners answer ``HEAD`` with 404); a link that does not arrive at a store page raises
+``UnresolvedLinkError``. It
 stops at the first link that is already a store's product link (a recognized retailer with a native
 id): that link is read from the ``Location`` header and never requested, so the store's page and
 its robots.txt are not visited (ADR 0065). Every hop it does request goes through all the
@@ -353,10 +354,22 @@ class EgressUrlResolver:
 
 
 def _arrived(response: HttpResponse) -> bool:
-    """A 2xx destination, or a redirect the resolver stopped at because it is a product link."""
-    return response.ok or (
-        response.status in _REDIRECTS and _is_store_product_link(response.final_url)
-    )
+    """A redirect the resolver stopped at because it is a product link, or a 2xx page of a store.
+
+    A 2xx anywhere else is not a destination: a shortener can answer 200 and send the browser on
+    with JavaScript, and its own address carries another affiliate's id (ADR 0065).
+    """
+    if response.status in _REDIRECTS:
+        return _is_store_product_link(response.final_url)
+    return response.ok and _is_store_link(response.final_url)
+
+
+def _is_store_link(url: str) -> bool:
+    """A link on a store the canonicalizer recognizes (any page of it)."""
+    try:
+        return CanonicalUrl.parse(url).retailer is not None
+    except ValueError:
+        return False
 
 
 def _is_store_product_link(url: str) -> bool:
