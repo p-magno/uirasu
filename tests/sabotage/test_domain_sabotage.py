@@ -197,7 +197,7 @@ CATALOG = [
     Defect(
         "a Shopee great deal also reaches its niche channel (two channels, same audience)",
         "src/uirasu/domain/routing.py",
-        "if great_deal and great_only and self.is_single_channel(store):",
+        "if self.is_single_channel(store):",
         "if False:",
         ("tests/unit/test_routing.py",),
     ),

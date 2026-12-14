@@ -213,8 +213,9 @@ class Router:
         Every matching rule contributes (a specific niche rule adds to a ``*`` rule); a great-deals
         rule contributes only when ``great_deal`` is true (ADR 0030). When a Great Deal is confirmed
         later (the community signal), routing again with ``great_deal=True`` gives the Destinations
-        it adds. For a Single-Channel Store (ADR 0063), a Great Deal keeps only the third-party
-        Destinations of great-deals-only rules, when there are any.
+        it adds. For a Single-Channel Store (ADR 0063), at most one third-party Destination is kept:
+        the first of a great-deals-only rule, otherwise the first of a rule of this very Niche,
+        otherwise the first one routed.
         """
         if not isinstance(great_deal, bool):
             raise TypeError(f"great_deal must be a bool, got {type(great_deal).__name__}.")
@@ -232,7 +233,8 @@ class Router:
         by_id = {d.id: d for d in self.destinations}
         republish = source in self.third_party_sources
         chosen: list[Destination] = []
-        great_only: list[Destination] = []
+        great_only: list[Destination] = []  # third-party, from great-deals-only rules
+        in_niche: list[Destination] = []  # third-party, from rules of this very niche
         for rule in self.rules:
             if not rule.matches(market, niche, kind, great_deal=great_deal):
                 continue
@@ -242,10 +244,16 @@ class Router:
                     continue
                 if destination not in chosen:
                     chosen.append(destination)
-                if rule.great_deals_only and not destination.is_personal:
+                if destination.is_personal:
+                    continue
+                if rule.great_deals_only:
                     great_only.append(destination)
-        if great_deal and great_only and self.is_single_channel(store):
-            chosen = [d for d in chosen if d.is_personal or d in great_only]
+                elif rule.niche != ANY_NICHE:
+                    in_niche.append(destination)
+        if self.is_single_channel(store):
+            public = [d for d in chosen if not d.is_personal]
+            keep = (great_only or in_niche or public)[:1]
+            chosen = [d for d in chosen if d.is_personal or d in keep]
         return tuple(chosen)
 
 

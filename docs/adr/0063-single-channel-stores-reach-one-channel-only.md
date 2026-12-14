@@ -16,6 +16,7 @@ ADR 0030 sends a Great Deal to its niche channel and to the general channel, who
    - a Great Deal goes only to the great-deals-only Destinations (the general channel), or to its niche channel when no great-deals-only rule matches;
    - any other Offer goes only to its niche channel;
    - an Offer already published to a third-party channel is not added to another one when the community signal makes it a Great Deal later.
+   - when several channels qualify, the first one in rule order is kept.
 3. Personal Destinations are not an audience and are unchanged. Every other store keeps ADR 0030 as it is.
 
 **User rationale:** It meets the Shopee rule without touching the other stores.

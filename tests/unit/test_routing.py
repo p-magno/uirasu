@@ -370,6 +370,35 @@ class TestSingleChannelStores:
         )
         assert [d.id for d in routed] == ["public-hw"]
 
+    def test_an_ordinary_offer_prefers_its_niche_rule_over_a_catch_all_rule(self) -> None:
+        router = Router(
+            destinations=(PUBLIC_ALL, PUBLIC_HW),
+            rules=(
+                RoutingRule(MARKET_BR, ANY_NICHE, PROMO, ("public-all",)),
+                RoutingRule(MARKET_BR, "hardware", PROMO, ("public-hw",)),
+            ),
+            third_party_sources=frozenset({"official-api"}),
+            single_channel_stores=frozenset({"shopee"}),
+        )
+        routed = router.route(
+            market=MARKET_BR, niche="hardware", kind=PROMO, source="official-api", store="shopee"
+        )
+        assert [d.id for d in routed] == ["public-hw"]
+
+    def test_never_more_than_one_third_party_channel(self) -> None:
+        router = Router(
+            destinations=(PERSONAL, PUBLIC_HW, PUBLIC_BR),
+            rules=(
+                RoutingRule(MARKET_BR, "hardware", PROMO, ("resale", "public-hw", "public-br")),
+            ),
+            third_party_sources=frozenset({"official-api"}),
+            single_channel_stores=frozenset({"shopee"}),
+        )
+        routed = router.route(
+            market=MARKET_BR, niche="hardware", kind=PROMO, source="official-api", store="shopee"
+        )
+        assert [d.id for d in routed] == ["resale", "public-hw"]
+
     def test_is_single_channel(self) -> None:
         assert SHOPEE_ROUTER.is_single_channel("shopee")
         assert not SHOPEE_ROUTER.is_single_channel("amazon")
