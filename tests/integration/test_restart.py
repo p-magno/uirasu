@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import io
 import shutil
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -242,3 +243,17 @@ def test_a_curated_item_removed_from_the_configuration_is_edited_as_its_classifi
         "example/1: curated item ssd-nv2-1tb no longer matches, "
         "terminal-1 edited without its margin"
     ]
+
+
+def test_a_replay_after_a_restart_records_no_second_price(tmp_path: Path) -> None:
+    """A feed without dates re-sends the item with a new time; the saved Offer wins (#119)."""
+    database, publisher = tmp_path / "uirasu.db", TerminalPublisher(io.StringIO())
+    first = post("1", "Water Cooler 240mm ARGB", "199,90", COOLER)
+    run(engine(database, publisher).handle(first))
+    later = replace(first, posted_at=T0 + timedelta(hours=1))
+    later = replace(later, offer=replace(later.offer, observed_at=T0 + timedelta(hours=1)))
+    run(engine(database, publisher).handle(later))
+    connection = connect(database)
+    (count,) = connection.execute("SELECT COUNT(*) FROM price_observations").fetchone()
+    connection.close()
+    assert count == 1

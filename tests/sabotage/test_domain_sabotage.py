@@ -388,9 +388,30 @@ CATALOG = [
     Defect(
         "an installment in a feed title is taken for the price",
         "src/uirasu/sources/rss_feed.py",
-        "    if _mentions_installments(title):",
-        "    if False:",
+        "    if _GLUED_INSTALLMENT.search(title[:start]) or _mentions_installments(title):",
+        "    if _GLUED_INSTALLMENT.search(title[:start]):",
         ("tests/unit/test_feed_price.py", "tests/property/test_feed_price_properties.py"),
+    ),
+    Defect(
+        "an installment glued to the currency symbol is taken for the price",
+        "src/uirasu/sources/rss_feed.py",
+        "    if _GLUED_INSTALLMENT.search(title[:start]) or _mentions_installments(title):",
+        "    if _mentions_installments(title):",
+        ("tests/unit/test_feed_price.py",),
+    ),
+    Defect(
+        "a replay after a restart records the price again with the new time",
+        "src/uirasu/app/engine.py",
+        "posted_at=stored.posted_at),\n                stored.offer,\n",
+        "posted_at=stored.posted_at),\n                offer,\n",
+        ("tests/integration/test_restart.py",),
+    ),
+    Defect(
+        "a zero price in a feed title is published",
+        "src/uirasu/sources/rss_feed.py",
+        '    if not positive:\n        return TitlePrice(None, "zero price")',
+        '    if False:\n        return TitlePrice(None, "zero price")',
+        ("tests/unit/test_feed_price.py",),
     ),
 ]
 

@@ -34,7 +34,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
@@ -207,9 +207,11 @@ class Engine:
         if replay and stored is not None and stored.admitted:
             # A replay of an admitted post (this run, or before a restart with SQLite): finish
             # what a failure left out, never more.
+            # The saved Offer and time, not the replayed ones: a feed without dates re-sends the
+            # item with a new time, which would record its price a second time.
             await self._admitted(
-                event,
-                offer,
+                replace(event, posted_at=stored.posted_at),
+                stored.offer,
                 stored.seller,
                 stored.comments,
                 finishing=len(stored.publications),

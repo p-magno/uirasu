@@ -14,8 +14,9 @@ cache apply. Each poll:
   ``max_age_hours`` ago are not published.
 
 The price follows ADR 0041: the feed's ``price_field`` when it has one, otherwise the title only
-when it holds exactly one price in the feed's Market format and that price is not an installment,
-a discount amount ("R$ 50 off", "cupom de R$ 20"), or a unit price ("R$ 29,90/mês").
+when it holds exactly one price in the feed's Market format and that price is not zero, an
+installment (also glued: "12xR$ 30"), a discount amount ("R$ 50 off", "cupom de R$ 20"), or a
+unit price ("R$ 29,90/mês").
 Every skipped item is logged once, with its whole title and the reason, so its patterns can later
 become per-feed rules.
 
@@ -126,6 +127,9 @@ def _context(title: str, start: int, end: int) -> str | None:
     return None
 
 
+_GLUED_INSTALLMENT = re.compile(r"\d\s?x$", re.IGNORECASE)  # "12xR$ 30": the "x" touches the price
+
+
 def _mentions_installments(title: str) -> bool:
     words = _words(title)
     for index, word in enumerate(words):
@@ -140,23 +144,25 @@ def _mentions_installments(title: str) -> bool:
 
 def title_price(title: str, market: Market) -> TitlePrice:
     """The only price in ``title`` (ADR 0041), or the reason it has none to use."""
-    found: list[tuple[str, int]] = []
+    found: list[tuple[str, int, bool]] = []
     for match in _price_pattern(market).finditer(title):
         text = match.group().rstrip(".,")
         try:
-            parse_price(text, market)
+            money = parse_price(text, market)
         except ValueError:
             continue  # looks like a price but is not one ("R$ 1.2.3")
-        found.append((text, match.start()))
+        found.append((text, match.start(), money.is_positive))
     if not found:
         return TitlePrice(None, "no price")
     if len(found) > 1:
         return TitlePrice(None, "several prices")
-    text, start = found[0]
+    text, start, positive = found[0]
+    if not positive:
+        return TitlePrice(None, "zero price")  # the Offer Normalizer would refuse it
     context = _context(title, start, start + len(text))  # once: a long title stays linear
     if context is not None:
         return TitlePrice(None, context)
-    if _mentions_installments(title):
+    if _GLUED_INSTALLMENT.search(title[:start]) or _mentions_installments(title):
         return TitlePrice(None, "installment price")
     return TitlePrice(text, None)
 
@@ -268,9 +274,11 @@ class RssFeedSource:
         if item.price_text is None:
             return TitlePrice(None, "no price field")
         try:
-            parse_price(item.price_text, self._feed.market)
+            money = parse_price(item.price_text, self._feed.market)
         except ValueError:
             return TitlePrice(None, "unreadable price field")
+        if not money.is_positive:
+            return TitlePrice(None, "zero price")
         return TitlePrice(item.price_text, None)
 
     def _post(self, item: FeedItem, now: datetime) -> SourcePost | None:

@@ -212,8 +212,8 @@ class EgressHttpGateway:
         except TimeoutError:
             outcome = TransportError.__name__
             raise TransportError("request timed out", url=progress.url) from None
-        except EgressError as error:
-            outcome = type(error).__name__
+        except (EgressError, Exception, asyncio.CancelledError) as error:
+            outcome = type(error).__name__  # a cancel or an unexpected failure is never "ok"
             raise
         finally:
             self.metrics.record(
