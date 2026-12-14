@@ -96,6 +96,10 @@ _Avoid_: Channel, chat, output, group
 A policy mapping an **Offer**'s **Market**, **Niche**, and classification (**Promotion**, **Possible Price Bug**, or **Resale Opportunity**) to one or more **Destinations**.
 _Avoid_: Dispatch rule, channel mapping
 
+**Single-Channel Store**:
+A store whose affiliate rules forbid the same **Offer** in two channels for the same audience, so each of its **Offers** reaches one third-party **Destination** only: a **Great Deal** the general channel, any other **Offer** its niche channel.
+_Avoid_: Exclusive store, one-channel shop
+
 **Great Deal**:
 An **Offer** good enough for a great-deals-only **Routing Rule** (such as the one feeding a general channel): its price is at or below a target price the owner lists for the product, it is a **Possible Price Bug**, or its source post receives enough purchase comments within minutes (the community signal).
 _Avoid_: Top deal, hot deal, best offer

@@ -37,6 +37,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   records themselves, root documents are published without copies, and the
   DORA Metrics page is generated at build time and refreshed monthly (#12).
 
+- **Single-Channel Stores (`single_channel_stores` in `routing.toml`):** an
+  Offer of a listed store (Shopee) reaches one third-party channel only: a Great
+  Deal only the general channel, any other Offer only its niche channel, and the
+  community signal never adds a second channel (ADR 0063, #176).
+
 ### Changed
 
 - **README badges:** the stale "v0.1.0 in progress" status gave way to the latest

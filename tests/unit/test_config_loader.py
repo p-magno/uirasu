@@ -274,6 +274,32 @@ class TestFailFast:
         )
         assert "rules[1].destinations: a destination is listed twice" in _error(config_dir)
 
+    def test_single_channel_stores_reach_the_router(self) -> None:
+        config = load_config(EXAMPLES)
+        assert config.single_channel_stores == ("shopee",)
+        assert config.router().is_single_channel("shopee")
+
+    @pytest.mark.parametrize(
+        ("value", "message"),
+        [
+            ('["Shopee"]', "routing.toml: single_channel_stores"),
+            (
+                '["shopee", "shopee"]',
+                "routing.toml: single_channel_stores: a store is listed twice",
+            ),
+        ],
+    )
+    def test_single_channel_stores_are_checked(
+        self, config_dir: Path, value: str, message: str
+    ) -> None:
+        text = (config_dir / "routing.toml").read_text(encoding="utf-8")
+        _write(
+            config_dir,
+            "routing.toml",
+            text.replace('single_channel_stores = ["shopee"]', f"single_channel_stores = {value}"),
+        )
+        assert message in _error(config_dir)
+
     def test_great_deals_only_must_be_a_real_boolean(self, config_dir: Path) -> None:
         text = (config_dir / "routing.toml").read_text(encoding="utf-8")
         _write(

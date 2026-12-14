@@ -13,7 +13,8 @@ currency safety in Money; both Possible Price Bug triggers, its warning, and its
 the price baseline; seller reliability, where missing data is ``unreported`` and ``caution``
 blocks automatic resale alerts (ADR 0005); and routing, where a ``personal`` Destination never gets
 an Affiliate Link, a Source that did not opt in never reaches a public channel (ADR 0006), and the
-general channel gets only Great Deals, with exact Great Deal thresholds (ADR 0030); and the post
+general channel gets only Great Deals, with exact Great Deal thresholds (ADR 0030), and a
+Single-Channel Store reaches one channel only (ADR 0063); and the post
 state a restart must keep, its comments, seller, and published alerts (ADR 0038); and feeds, where a
 DTD is always refused and a title gives a price only when it holds exactly one, not an installment
 (ADR 0039, ADR 0041).
@@ -189,9 +190,23 @@ CATALOG = [
     Defect(
         "a source that did not opt in reaches public channels",
         "src/uirasu/domain/routing.py",
-        "if destination.is_personal or republish:",
-        "if True:",
+        "if not (destination.is_personal or republish):",
+        "if False:",
         ("tests/unit/test_routing.py",),
+    ),
+    Defect(
+        "a Shopee great deal also reaches its niche channel (two channels, same audience)",
+        "src/uirasu/domain/routing.py",
+        "if self.is_single_channel(store):",
+        "if False:",
+        ("tests/unit/test_routing.py",),
+    ),
+    Defect(
+        "the community signal adds the general channel to a Shopee offer already in its niche",
+        "src/uirasu/app/engine.py",
+        "if in_a_channel and not destination.is_personal:",
+        "if False:",
+        ("tests/integration/test_engine.py",),
     ),
     Defect(
         "the general channel receives every offer, not only great deals",
