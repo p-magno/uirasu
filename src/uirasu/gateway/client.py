@@ -107,6 +107,7 @@ class _Progress:
     url: str
     redirects: int = 0
     status: int | None = None
+    stopped: bool = False  # stop_before ended the chain at a target it did not request
 
 
 def _joined_headers(response: aiohttp.ClientResponse) -> dict[str, str]:
@@ -204,7 +205,7 @@ class EgressHttpGateway:
                     request, progress, robots=True, stop_before=stop_before
                 )
             from_cache = response.from_cache
-            outcome = "ok" if response.ok else "http_error"
+            outcome = "ok" if response.ok or progress.stopped else "http_error"
             return replace(response, latency_ms=(time.perf_counter() - started) * 1000)
         except TimeoutError:
             outcome = TransportError.__name__
@@ -259,6 +260,7 @@ class EgressHttpGateway:
                 progress.redirects = len(chain)
                 target = self._policy.next_hop(chain, location)
                 if stop_before is not None and stop_before(target):
+                    progress.stopped = True
                     return HttpResponse(
                         status=raw.status,
                         headers=raw.headers,

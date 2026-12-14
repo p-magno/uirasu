@@ -288,6 +288,8 @@ def test_resolver_reads_the_store_link_from_location_without_visiting_it() -> No
         assert ("www.amazon.com.br", "/dp/B0BBWH1R8H") not in site.hits
         assert ("www.amazon.com.br", "/robots.txt") not in site.hits
         assert site.hits[("short.example", "/abc")] == 1
+        record = gateway.metrics.records[-1]
+        assert (record.outcome, record.status, record.redirects) == ("ok", 302, 1)
 
     run(test)
 
