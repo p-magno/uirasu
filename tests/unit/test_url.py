@@ -392,11 +392,24 @@ class TestRetailerNativeIdExtraction:
         )
 
     @pytest.mark.parametrize(
-        "path", ["/hardware/placa-de-video", "/monitores", "/", "/promocao-de-natal"]
+        "path",
+        [
+            "/hardware/placa-de-video",
+            "/monitores",
+            "/",
+            "/promocao-de-natal",
+            "/promocao-de-black-friday",
+            "/politica-de-trocas-e-devolucoes",
+            "/kit-upgrade-pichau-gamer",
+        ],
     )
     def test_pichau_category_pages_have_no_product_id(self, path: str) -> None:
         canonical = CanonicalUrl.parse(f"https://www.pichau.com.br{path}")
         assert canonical.retailer == "pichau"
+        assert canonical.native_id is None
+
+    def test_pichau_subdomains_are_never_product_pages(self) -> None:
+        canonical = CanonicalUrl.parse("https://blog.pichau.com.br/como-montar-pc-gamer-2026-guia")
         assert canonical.native_id is None
 
     def test_p_is_kept_outside_terabyte(self) -> None:
