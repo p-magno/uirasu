@@ -89,7 +89,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`.github/workflows/mutation.yml`) with floors of 70% on `src/uirasu/domain`
   and 50% elsewhere (`scripts/mutation_gate.py`); every undetected mutant is
   listed with its diff in the job summary and a 90-day report artifact (#13).
-- **Architecture Decision Records (`docs/adr/0001` – `docs/adr/0041`):**
+- **Architecture Decision Records (`docs/adr/0001` – `docs/adr/0057`):**
   - Core boundaries & domain decisions (`0001–0010`): public/private boundary
     and `entry_points`, All Rights Reserved license, permitted sources and
     egress gateway, resale-first hybrid radar, `Promotion` vs. `Possible Price
@@ -115,6 +115,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     stream, a synchronous Offer Repository, an asynchronous Affiliator, and
     Phase 2 edits that send the whole message, and one entry-point group per
     port for plugins.
+  - Distribution in Brazil (`0042–0057`): distribution in Brazil becomes
+    `v0.4.0`, more affiliate programs and session-based link generation,
+    eligible Telegram channels, Storefront and Tracked Links on a Cloudflare
+    Worker, per-channel commission attribution, a private FastAPI dashboard over
+    Tailscale, a weighted Offer Score, own Offer Cards, a Buffer publisher,
+    Perks in the general and related niche channels, Telegram only for now, an
+    Offer Outbox for the sister video project, a TypeScript Worker, Offer Cards
+    with Pillow, and `workers.dev` first.
 - **Quality pipeline:** GitHub Actions CI (Ruff, `pytest`, coverage, `pip-audit`),
   weekly Dependabot, and SonarQube Cloud with a mandatory quality gate (#9, #10).
 - **Pure domain core (`src/uirasu/domain/`, standard library only):**
@@ -316,7 +324,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `specs/001-v0-1-domain-core-and-quality-pipeline/` (`v0.1.0`)
   - `specs/002-v0-2-price-history-anomaly-egress-gateway/` (`v0.2.0`)
   - `specs/003-v0-3-official-apis-ai-ml-and-affiliates/` (`v0.3.0`)
-  - `specs/004-v0-4-international-expansion-and-routing/` (`v0.4.0`)
+  - `specs/004-v0-4-distribution-in-brazil/` (`v0.4.0`)
+  - `specs/005-v0-5-international-expansion-and-routing/` (`v0.5.0`)
 
 ### Fixed
 

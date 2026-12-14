@@ -69,7 +69,7 @@ Uirasu is organized into five incremental milestones ([ADR 0010](./docs/adr/0010
 
 | Milestone | Focus | Status | Specification |
 | --- | --- | --- | --- |
-| **`v0.1.0`** | Quality pipeline, pure domain core (`Money`, `Market`, `CanonicalUrl`, `ProductKey`, `Niche`, `SellerReliability`, `NetMargin` radar, self-referral guard), ports, `entry_points`, and zero-credential offline demo | Released as `v0.1.0`; docs site, DORA metrics, and going public pending | [001 spec](./specs/001-v0-1-domain-core-and-quality-pipeline/spec.md) |
+| **`v0.1.0`** | Quality pipeline, pure domain core (`Money`, `Market`, `CanonicalUrl`, `ProductKey`, `Niche`, `SellerReliability`, `NetMargin` radar, self-referral guard), ports, `entry_points`, and zero-credential offline demo | Released as `v0.1.0` | [001 spec](./specs/001-v0-1-domain-core-and-quality-pipeline/spec.md) |
 | **`v0.2.0`** | SQLite price history (`PRAGMA user_version` migrations), continuous `Discovered Product` tracking, historical anomaly detection, and legitimate Egress HTTP Gateway (`aiohttp` + `protego`) | Core done (in `v0.1.0`); embeddings and gateway docs pending | [002 spec](./specs/002-v0-2-price-history-anomaly-egress-gateway/spec.md) |
 | **`v0.3.0`** | Official retail/affiliate APIs, EAN/GTIN identity, optional local embeddings, supervised ML (`scikit-learn` + `skops`), async LLM enrichment + model router/budget guard, read-only MCP assistant, OpenTelemetry telemetry, and gated `Affiliator` | In progress (EAN/GTIN identity done) | [003 spec](./specs/003-v0-3-official-apis-ai-ml-and-affiliates/spec.md) |
 | **`v0.4.0`** | Distribution in Brazil: more affiliate programs, Telegram sources with provenance, Perks, Storefront and Tracked Links, per-channel commission, private dashboard, Offer Score, Offer Cards, Buffer | Specified & planned | [004 spec](./specs/004-v0-4-distribution-in-brazil/spec.md) |
@@ -82,7 +82,7 @@ Uirasu is organized into five incremental milestones ([ADR 0010](./docs/adr/0010
 | Resource | Purpose |
 | --- | --- |
 | [`GLOSSARY.md`](./GLOSSARY.md) | Canonical Ubiquitous Language shared across docs, specs, and code |
-| [`docs/adr/`](./docs/adr/) | 28 accepted Architecture Decision Records (`0001`–`0028`) with options and owner rationale |
+| [`docs/adr/`](./docs/adr/) | Accepted Architecture Decision Records with options and owner rationale ([index](./docs/adr/index.md)) |
 | [`specs/`](./specs/) | Feature specifications, implementation plans, and vertical-slice TDD tasks for `v0.1.0–v0.5.0` |
 | [`SECURITY.md`](./SECURITY.md) | Private vulnerability reporting policy and security boundaries |
 | [`AI-USAGE.md`](./AI-USAGE.md) | Transparent record of AI-assisted work and owner review |
