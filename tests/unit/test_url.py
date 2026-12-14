@@ -387,7 +387,9 @@ class TestRetailerNativeIdExtraction:
         )
         assert canonical.retailer == "pichau"
         assert canonical.native_id == "controle-gamer-tgt-ac130-pc-ps3-tgt-ac130"
-        assert canonical.value == "https://www.pichau.com.br/controle-gamer-tgt-ac130-pc-ps3-tgt-ac130"
+        assert (
+            canonical.value == "https://www.pichau.com.br/controle-gamer-tgt-ac130-pc-ps3-tgt-ac130"
+        )
 
     @pytest.mark.parametrize(
         "path", ["/hardware/placa-de-video", "/monitores", "/", "/promocao-de-natal"]
