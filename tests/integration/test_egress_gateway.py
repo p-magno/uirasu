@@ -215,6 +215,9 @@ ROUTES: dict[tuple[str, str], Callable[[Site, web.Request], Awaitable[Any]]] = {
     ("seen.example", "/head-target"): _seen,
     ("headers.example", "/"): _repeated,
     ("nohead.example", "/go"): _no_head,
+    ("short.example", "/to-shortener"): _redirect("http://short.example/abc"),
+    ("short.example", "/to-home"): _redirect("http://www.amazon.com.br/"),
+    ("www.amazon.com.br", "/"): _landing,
 }
 
 
@@ -269,6 +272,54 @@ def test_resolver_falls_back_to_get_when_head_is_refused() -> None:
     async def test(gateway: EgressHttpGateway, _: Site) -> None:
         canonical = await EgressUrlResolver(gateway).resolve("http://nohead.example/go")
         assert canonical.native_key == "amazon:B0BBWH1R8H"
+
+    run(test)
+
+
+def test_resolver_reads_the_store_link_from_location_without_visiting_it() -> None:
+    """The store's robots.txt forbids the product page, yet the short link still resolves: the
+    resolver reads where the shortener points and never requests the store's page (ADR 0065)."""
+
+    async def test(gateway: EgressHttpGateway, site: Site) -> None:
+        site.robots["www.amazon.com.br"] = web.Response(text="User-agent: *\nDisallow: /\n")
+        canonical = await EgressUrlResolver(gateway).resolve(SCENARIO.shortener)
+        assert canonical.native_key == "amazon:B0BBWH1R8H"
+        assert canonical == contract.CanonicalUrl.parse(SCENARIO.landing)
+        assert ("www.amazon.com.br", "/dp/B0BBWH1R8H") not in site.hits
+        assert ("www.amazon.com.br", "/robots.txt") not in site.hits
+        assert site.hits[("short.example", "/abc")] == 1
+        record = gateway.metrics.records[-1]
+        assert (record.outcome, record.status, record.redirects) == ("ok", 302, 1)
+
+    run(test)
+
+
+def test_resolver_follows_a_shortener_chain_until_the_store_link() -> None:
+    async def test(gateway: EgressHttpGateway, site: Site) -> None:
+        canonical = await EgressUrlResolver(gateway).resolve("http://short.example/to-shortener")
+        assert canonical.native_key == "amazon:B0BBWH1R8H"
+        assert site.hits[("short.example", "/abc")] == 1
+        assert ("www.amazon.com.br", "/dp/B0BBWH1R8H") not in site.hits
+
+    run(test)
+
+
+def test_resolver_returns_a_store_link_without_any_request() -> None:
+    async def test(gateway: EgressHttpGateway, site: Site) -> None:
+        canonical = await EgressUrlResolver(gateway).resolve(SCENARIO.landing)
+        assert canonical.native_key == "amazon:B0BBWH1R8H"
+        assert site.hits == {}
+
+    run(test)
+
+
+def test_resolver_still_visits_a_location_that_is_not_a_product_link() -> None:
+    """A redirect to a store home page is not a product link: it is requested, under robots.txt."""
+
+    async def test(gateway: EgressHttpGateway, site: Site) -> None:
+        site.robots["www.amazon.com.br"] = web.Response(text="User-agent: *\nDisallow: /\n")
+        with pytest.raises(RobotsDisallowedError):
+            await EgressUrlResolver(gateway).resolve("http://short.example/to-home")
 
     run(test)
 

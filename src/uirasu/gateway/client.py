@@ -25,7 +25,11 @@ request, redirects, waits, and robots fetches included, and ``max_timeout_second
 every request. Every request carries the gateway's ``User-Agent``; callers cannot replace it.
 
 ``EgressUrlResolver`` turns a link (often a shortener) into the ``CanonicalUrl`` of its destination
-through the same gateway, trying ``HEAD`` first and ``GET`` when the server refuses ``HEAD``.
+through the same gateway, trying ``HEAD`` first and ``GET`` when the server refuses ``HEAD``. It
+stops at the first link that is already a store's product link (a recognized retailer with a native
+id): that link is read from the ``Location`` header and never requested, so the store's page and
+its robots.txt are not visited (ADR 0065). Every hop it does request goes through all the
+steps above.
 """
 
 from __future__ import annotations
@@ -103,6 +107,7 @@ class _Progress:
     url: str
     redirects: int = 0
     status: int | None = None
+    stopped: bool = False  # stop_before ended the chain at a target it did not request
 
 
 def _joined_headers(response: aiohttp.ClientResponse) -> dict[str, str]:
@@ -178,8 +183,15 @@ class EgressHttpGateway:
             )
         return self._session
 
-    async def fetch(self, request: HttpRequest) -> HttpResponse:
-        """Send ``request`` through every gateway step; see the module docstring."""
+    async def fetch(
+        self, request: HttpRequest, *, stop_before: Callable[[str], bool] | None = None
+    ) -> HttpResponse:
+        """Send ``request`` through every gateway step; see the module docstring.
+
+        ``stop_before``, when given, is asked about every validated redirect target: when it
+        answers ``True`` the gateway does not request that target and returns the redirect it got,
+        with ``final_url`` set to the target and an empty body (ADR 0065).
+        """
         started = time.perf_counter()
         progress = _Progress(request.url)
         from_cache = False
@@ -189,9 +201,11 @@ class EgressHttpGateway:
             if self._max_timeout is not None:
                 timeout = min(timeout, self._max_timeout)
             async with asyncio.timeout(timeout):
-                response = await self._pipeline(request, progress, robots=True)
+                response = await self._pipeline(
+                    request, progress, robots=True, stop_before=stop_before
+                )
             from_cache = response.from_cache
-            outcome = "ok" if response.ok else "http_error"
+            outcome = "ok" if response.ok or progress.stopped else "http_error"
             return replace(response, latency_ms=(time.perf_counter() - started) * 1000)
         except TimeoutError:
             outcome = TransportError.__name__
@@ -218,7 +232,13 @@ class EgressHttpGateway:
         return response.status, response.body
 
     async def _pipeline(
-        self, request: HttpRequest, progress: _Progress, *, robots: bool, truncate: bool = False
+        self,
+        request: HttpRequest,
+        progress: _Progress,
+        *,
+        robots: bool,
+        truncate: bool = False,
+        stop_before: Callable[[str], bool] | None = None,
     ) -> HttpResponse:
         url = check_url(request.url)
         chain: list[str] = []
@@ -239,6 +259,15 @@ class EgressHttpGateway:
                 chain.append(url)
                 progress.redirects = len(chain)
                 target = self._policy.next_hop(chain, location)
+                if stop_before is not None and stop_before(target):
+                    progress.stopped = True
+                    return HttpResponse(
+                        status=raw.status,
+                        headers=raw.headers,
+                        body=b"",
+                        final_url=target,
+                        redirects=tuple(chain),
+                    )
                 if (raw.status == _SEE_OTHER and method != "HEAD") or (
                     raw.status in _TO_GET_AFTER_POST and method == "POST"
                 ):
@@ -310,7 +339,18 @@ class EgressUrlResolver:
         self._client = client
 
     async def resolve(self, url: str) -> CanonicalUrl:
-        response = await self._client.fetch(HttpRequest(url=url, method="HEAD"))
+        if _is_store_product_link(url):
+            return CanonicalUrl.parse(url)
+        stop = _is_store_product_link
+        response = await self._client.fetch(HttpRequest(url=url, method="HEAD"), stop_before=stop)
         if response.status in _HEAD_REFUSED:
-            response = await self._client.fetch(HttpRequest(url=url))
+            response = await self._client.fetch(HttpRequest(url=url), stop_before=stop)
         return response.canonical_url
+
+
+def _is_store_product_link(url: str) -> bool:
+    """A link the canonicalizer already knows as a store's product page (retailer + native id)."""
+    try:
+        return CanonicalUrl.parse(url).native_id is not None
+    except ValueError:
+        return False
