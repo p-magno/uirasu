@@ -127,7 +127,7 @@ def test_fonts_fall_back_to_pillow_when_none_is_installed(monkeypatch: pytest.Mo
 
 
 def test_wrap_rejects_zero_lines() -> None:
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="max_lines"):
         cards.wrap("a b", lambda _: True, 0)
 
 

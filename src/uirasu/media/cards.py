@@ -1,4 +1,4 @@
-"""Offer Cards: the images an alert carries when it has no product photo of its own (ADR 0049, 0056, 0066).
+"""Offer Cards: images for alerts without a product photo of their own (ADR 0049, 0056, 0066).
 
 Four templates, all 1080 x 1080 PNG with the same footer (brand, channel, channel link), designed in
 ``docs/DESIGN-SYSTEM.md``:
@@ -125,7 +125,7 @@ def _system_font(weight: str, size: int) -> ImageFont.FreeTypeFont | ImageFont.I
 
 
 def wrap(text: str, fits: Callable[[str], bool], max_lines: int) -> list[str]:
-    """Break ``text`` into at most ``max_lines`` lines that ``fits``; the last one ends in "…" if cut.
+    """Break ``text`` into at most ``max_lines`` lines that ``fits``; a cut last line ends in "…".
 
     A single word too long for a line is kept whole on its own line (it is drawn, slightly wide).
     """
@@ -237,7 +237,7 @@ def coupon_card(
     brand: Brand,
     font: FontLoader | None = None,
 ) -> bytes:
-    """A coupon as a ticket: store and rule on top, the code large, validity under the perforation."""
+    """A coupon as a ticket: store and rule on top, the code large, validity below the cut line."""
     c = _canvas(font)
     c.badge((_MARGIN, 72), phrase(catalog, "card_coupon_badge"), AMBER)
     c.text((_MARGIN, 200), store, 56, SEMIBOLD, PAPER)
@@ -291,7 +291,7 @@ def price_bug_card(
     brand: Brand,
     font: FontLoader | None = None,
 ) -> bytes:
-    """A possible price bug: red band, the product photo on white, the price large and the old one."""
+    """A possible price bug: red band, the photo on white, the price large and the old price."""
     with Image.open(io.BytesIO(photo)) as opened:
         picture = opened.convert("RGB")
     background = picture.resize((SIZE, SIZE)).filter(ImageFilter.GaussianBlur(40))
