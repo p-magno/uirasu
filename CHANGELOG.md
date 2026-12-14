@@ -44,6 +44,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the README links the public documentation site.
 - **SonarQube Cloud badges:** the SonarQube Cloud project is public, so the
   README shows its quality gate and coverage badges.
+- **Decisions of 2026-12-13:** a Perk is its own type (ADR 0058); each Offer Score
+  criterion becomes a 0–100 sub-score with its scale in TOML, and a criterion
+  without data is left out (ADR 0059); the Worker lives in `worker/` with its own
+  CI job (ADR 0060); Mercado Livre and Magalu Offers go out untagged for now
+  (ADR 0061); `robots.txt` governs reading websites, not an official API called
+  with a token, so the private Telegram Publisher calls the Bot API directly
+  (ADR 0062).
+- **Roadmap:** `v0.4.0` tasks T062–T064 connect the private Telegram Source and
+  Publisher and run the engine on the owner's PC (#166, #167, #168).
 
 ## [0.1.0] - 2026-12-12
 
