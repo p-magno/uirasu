@@ -250,6 +250,7 @@ _RETAILER_DOMAINS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("kabum", ("kabum.com.br",)),
     ("magalu", ("magazineluiza.com.br", "magazinevoce.com.br")),
     ("terabyte", ("terabyteshop.com.br",)),
+    ("pichau", ("pichau.com.br",)),
 )
 
 _AMAZON_ASIN_RE = re.compile(
@@ -265,6 +266,9 @@ _ALIEXPRESS_ITEM_RE = re.compile(r"/(?:item|i)/(\d+)(?:\.html)?(?:/|$)", re.IGNO
 _KABUM_PRODUCT_RE = re.compile(r"/produto/(\d+)(?:/|$)", re.IGNORECASE)
 _MAGALU_PRODUCT_RE = re.compile(r"/p/([A-Za-z0-9]+)(?:/|$)", re.IGNORECASE)
 _TERABYTE_PRODUCT_RE = re.compile(r"/produto/(\d+)(?:/|$)", re.IGNORECASE)
+# Pichau product pages are one long slug ("/controle-gamer-tgt-ac130-pc-ps3-tgt-ac130"); category
+# pages are short or nested, so a product slug has at least four words.
+_PICHAU_PRODUCT_RE = re.compile(r"^/([a-z0-9]+(?:-[a-z0-9]+){3,})$", re.IGNORECASE)
 
 
 class InvalidUrlError(ValueError):
@@ -351,6 +355,10 @@ def _extract_native_id(retailer: str | None, path: str) -> tuple[str | None, str
     if retailer == "terabyte":
         match = _TERABYTE_PRODUCT_RE.search(path)
         return (match.group(1), path) if match else (None, path)
+
+    if retailer == "pichau":
+        match = _PICHAU_PRODUCT_RE.match(path)
+        return (match.group(1).lower(), path) if match else (None, path)
 
     return None, path  # pragma: no cover
 
