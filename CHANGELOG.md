@@ -59,6 +59,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Roadmap:** `v0.4.0` tasks T062–T064 connect the private Telegram Source and
   Publisher and run the engine on the owner's PC (#166, #167, #168).
 
+### Fixed
+
+- **RSS/Atom feeds:** an installment glued to the currency symbol (`12xR$ 30`) is no longer taken for the price, and a zero price (`R$ 0,00`) is skipped as `zero price` instead of reaching the engine as a malformed post.
+- **Engine:** a replayed post finishes with the saved Offer and time, so a feed item without a date, sent again after a restart, no longer records its price a second time and skews the price history.
+- **Egress HTTP Gateway:** a cancelled or unexpectedly failed request is counted with its own outcome, never as `ok`.
+
 ## [0.1.0] - 2026-12-12
 
 ### Changed

@@ -355,6 +355,20 @@ def test_metrics_record_each_fetch_without_paths() -> None:
     assert metrics.snapshot()["requests"] == 3
 
 
+def test_a_cancelled_fetch_is_not_counted_as_ok() -> None:
+    metrics = GatewayMetrics()
+
+    async def test(gateway: EgressHttpGateway, _: Site) -> None:
+        task = asyncio.create_task(gateway.fetch(HttpRequest(url="http://slow.example/item")))
+        await asyncio.sleep(0.05)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    run(test, metrics=metrics, max_timeout_seconds=5)
+    assert [r.outcome for r in metrics.records] == ["CancelledError"]
+
+
 def test_connection_failure_is_a_transport_error() -> None:
     async def test(gateway: EgressHttpGateway, _: Site) -> None:
         with pytest.raises(TransportError) as caught:
