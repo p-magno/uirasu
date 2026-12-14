@@ -267,10 +267,10 @@ _ALIEXPRESS_ITEM_RE = re.compile(r"/(?:item|i)/(\d+)(?:\.html)?(?:/|$)", re.IGNO
 _KABUM_PRODUCT_RE = re.compile(r"/produto/(\d+)(?:/|$)", re.IGNORECASE)
 _MAGALU_PRODUCT_RE = re.compile(r"/p/([A-Za-z0-9]+)(?:/|$)", re.IGNORECASE)
 _TERABYTE_PRODUCT_RE = re.compile(r"/produto/(\d+)(?:/|$)", re.IGNORECASE)
-# Pichau product pages are one long slug on the main site
-# ("/controle-gamer-tgt-ac130-pc-ps3-tgt-ac130"): at least four words and a model code (a word with a digit). Campaign, category and policy pages
-# ("/promocao-de-black-friday", "/politica-de-trocas-e-devolucoes") have no digit; a product without
-# one is refused, which is safe (never a wrong link, only a skipped Offer).
+# Pichau product pages are one long slug on the main site, such as
+# "/controle-gamer-tgt-ac130-pc-ps3-tgt-ac130": at least four words and a model code (a word with a
+# digit). Campaign, category and policy pages ("/promocao-de-black-friday") have no digit; a product
+# without one is refused, which is safe (never a wrong link, only a skipped Offer).
 _PICHAU_PRODUCT_RE = re.compile(r"^/([a-z0-9]+(?:-[a-z0-9]+){3,})$", re.IGNORECASE)
 _PICHAU_PRODUCT_HOSTS = frozenset({"pichau.com.br", "www.pichau.com.br"})
 
