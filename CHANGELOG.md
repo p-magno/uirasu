@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Decided
+
+- ADR 0066: until an official API delivers the image, the post carries the photo from the app's own link preview, inside the post, with the link in a button (amends ADR 0049).
+
 ### Fixed
 
 - Pichau is a recognized store: its own shortener (`pruuu.me`) resolves to the product slug without requesting the page, which answers robots with 403 (otherwise every Pichau offer was refused after #184).
