@@ -307,3 +307,97 @@ class TestGreatDealsOnly:
     def test_great_deal_must_be_a_bool(self) -> None:
         with pytest.raises(TypeError, match="great_deal"):
             GATED.route(market=MARKET_BR, niche="hardware", kind=PROMO, source="x", great_deal=1)  # type: ignore[arg-type]
+
+
+SHOPEE_ROUTER = Router(
+    destinations=(PERSONAL, PUBLIC_HW, GENERAL),
+    rules=(
+        RoutingRule(MARKET_BR, "hardware", PROMO, ("public-hw",)),
+        RoutingRule(MARKET_BR, ANY_NICHE, PROMO, ("general",), great_deals_only=True),
+        RoutingRule(MARKET_BR, ANY_NICHE, BUG, ("resale", "public-hw")),
+        RoutingRule(MARKET_BR, ANY_NICHE, BUG, ("general",), great_deals_only=True),
+    ),
+    third_party_sources=frozenset({"official-api"}),
+    single_channel_stores=frozenset({"shopee"}),
+)
+
+
+def single(
+    store: str | None, *, great_deal: bool, niche: str = "hardware", kind: AlertKind = PROMO
+) -> list[str]:
+    routed = SHOPEE_ROUTER.route(
+        market=MARKET_BR,
+        niche=niche,
+        kind=kind,
+        source="official-api",
+        great_deal=great_deal,
+        store=store,
+    )
+    return [d.id for d in routed]
+
+
+@pytest.mark.unit
+class TestSingleChannelStores:
+    """ADR 0063: an Offer of a single-channel store reaches one third-party channel only."""
+
+    def test_a_great_deal_goes_only_to_the_general_channel(self) -> None:
+        assert single("shopee", great_deal=True) == ["general"]
+
+    def test_an_ordinary_offer_goes_only_to_its_niche_channel(self) -> None:
+        assert single("shopee", great_deal=False) == ["public-hw"]
+
+    def test_other_stores_keep_both_channels(self) -> None:
+        assert single("amazon", great_deal=True) == ["public-hw", "general"]
+        assert single(None, great_deal=True) == ["public-hw", "general"]
+
+    def test_personal_destinations_are_kept(self) -> None:
+        assert single("shopee", great_deal=True, kind=BUG) == ["resale", "general"]
+
+    def test_without_a_general_channel_a_great_deal_stays_in_its_niche_channel(self) -> None:
+        router = Router(
+            destinations=(PUBLIC_HW,),
+            rules=(RoutingRule(MARKET_BR, "hardware", PROMO, ("public-hw",)),),
+            third_party_sources=frozenset({"official-api"}),
+            single_channel_stores=frozenset({"shopee"}),
+        )
+        routed = router.route(
+            market=MARKET_BR,
+            niche="hardware",
+            kind=PROMO,
+            source="official-api",
+            great_deal=True,
+            store="shopee",
+        )
+        assert [d.id for d in routed] == ["public-hw"]
+
+    def test_is_single_channel(self) -> None:
+        assert SHOPEE_ROUTER.is_single_channel("shopee")
+        assert not SHOPEE_ROUTER.is_single_channel("amazon")
+        assert not SHOPEE_ROUTER.is_single_channel(None)
+        assert not GATED.is_single_channel("shopee")  # empty by default
+
+    @pytest.mark.parametrize(
+        ("stores", "message"),
+        [
+            ("shopee", "collection of store ids"),
+            (frozenset({"Shopee"}), "single_channel_stores"),
+        ],
+    )
+    def test_invalid_single_channel_stores(self, stores: object, message: str) -> None:
+        with pytest.raises(ValueError, match=message):
+            Router(
+                destinations=(PUBLIC_HW,),
+                rules=(),
+                third_party_sources=frozenset(),
+                single_channel_stores=stores,  # type: ignore[arg-type]
+            )
+
+    def test_store_must_be_text_or_none(self) -> None:
+        with pytest.raises(TypeError, match="store"):
+            SHOPEE_ROUTER.route(
+                market=MARKET_BR,
+                niche="hardware",
+                kind=PROMO,
+                source="x",
+                store=1,  # type: ignore[arg-type]
+            )

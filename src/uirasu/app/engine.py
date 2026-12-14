@@ -9,7 +9,8 @@
   price of a matching Curated Item); assign its Niche; evaluate its seller; find Resale
   Opportunities (a ``caution`` seller suppresses them, ADR 0005); decide whether it is a Great Deal
   (target price or price bug); route every alert; build each link with ``publishable_link`` (never
-  affiliated for a personal Destination); format; publish; record each publication.
+  affiliated for a personal Destination); format; publish; record each publication. An Offer of a
+  Single-Channel Store reaches one third-party channel only (ADR 0063).
 - **New comments:** add them to the post's comments; when they make the Offer a Great Deal (the
   community signal), route again and publish only to the Destinations it adds.
 
@@ -299,6 +300,9 @@ class Engine:
         if offer.url is None:
             self._note(f"{source}/{post_id}: no link to publish")
             return
+        single = self._router.is_single_channel(offer.store)
+        by_id = {d.id: d for d in self._router.destinations}
+        in_a_channel = single and any(d in by_id and not by_id[d].is_personal for d in served)
         for kind, found in decision.alerts:
             for destination in self._router.route(
                 market=offer.market,
@@ -306,8 +310,15 @@ class Engine:
                 kind=kind,
                 source=source,
                 great_deal=great_deal,
+                store=offer.store,
             ):
                 if destination.id in served:
+                    continue
+                if in_a_channel and not destination.is_personal:
+                    self._note(
+                        f"{source}/{post_id}: {offer.store} Offer already in a channel, not added"
+                        f" to {destination.id} (one channel only, ADR 0063)"
+                    )
                     continue
                 link = await publishable_link(destination, offer.url, self.affiliator)
                 message = self.formatter.alert(
@@ -332,6 +343,7 @@ class Engine:
                     Publication(destination.id, publication_id, self.clock(), alert),
                 )
                 served.add(destination.id)
+                in_a_channel = in_a_channel or (single and not destination.is_personal)
 
     async def add_details(
         self, source: str, post_id: str, details: Sequence[str] = (), *, ended: bool = False

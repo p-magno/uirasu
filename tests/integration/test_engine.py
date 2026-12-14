@@ -139,6 +139,35 @@ def test_two_publishers_with_the_same_ids_are_edited_apart() -> None:
     assert "== edit terminal-1 -> public-general ==" in out_b.getvalue()
 
 
+def test_a_single_channel_store_offer_already_in_its_niche_is_not_added_to_general() -> None:
+    config = CONFIG.model_copy(update={"single_channel_stores": ("shopee",)})
+    out = io.StringIO()
+    eng = Engine(config, {"terminal": TerminalPublisher(out)}, InMemoryOfferRepository())
+    raw = RawOffer(
+        title="Water Cooler 240mm ARGB",
+        price="199,90",
+        source="example",
+        observed_at=T0,
+        url="https://shopee.com.br/product/123/456",  # the store comes from the link: shopee
+    )
+    shopee = SourcePost("example", "1", T0, raw)
+    comments = (SourceComment(T0, "comprei"), SourceComment(T0, "peguei"))
+    run(eng.handle(shopee), eng.handle(NewComments("example", "1", T0, comments)))
+    assert "-> public-hardware" in out.getvalue()
+    assert "-> public-general" not in out.getvalue()  # Shopee: one channel only (ADR 0063)
+    assert any("one channel only" in note for note in eng.notes)
+
+
+def test_other_stores_still_reach_general_after_the_community_signal() -> None:
+    config = CONFIG.model_copy(update={"single_channel_stores": ("shopee",)})
+    out = io.StringIO()
+    eng = Engine(config, {"terminal": TerminalPublisher(out)}, InMemoryOfferRepository())
+    comments = (SourceComment(T0, "comprei"), SourceComment(T0, "peguei"))
+    run(eng.handle(post("1")), eng.handle(NewComments("example", "1", T0, comments)))
+    assert "-> public-hardware" in out.getvalue()
+    assert "-> public-general" in out.getvalue()
+
+
 def test_comments_that_are_not_enough_publish_nothing_more() -> None:
     eng, _, out = engine()
     run(eng.handle(post("1")))

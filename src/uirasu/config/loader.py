@@ -390,12 +390,15 @@ class GreatDealsConfig(_Model):
 
 
 class _RoutingFile(_Model):
+    single_channel_stores: tuple[Identifier, ...] = ()
     destinations: tuple[DestinationConfig, ...] = Field(min_length=1)
     rules: tuple[RoutingRuleConfig, ...] = Field(min_length=1)
     great_deals: GreatDealsConfig | None = None
 
     @model_validator(mode="after")
     def _references(self) -> _RoutingFile:
+        if len(set(self.single_channel_stores)) != len(self.single_channel_stores):
+            raise ValueError("single_channel_stores: a store is listed twice")
         _require_unique((d.id for d in self.destinations), "destinations", "destination")
         known = {d.id for d in self.destinations}
         for number, rule in enumerate(self.rules):
@@ -460,6 +463,7 @@ class UirasuConfig(_Model):
     sources: tuple[SourcePolicyConfig, ...]
     price_bug: PriceBugConfig
     great_deals: GreatDealsConfig | None = None
+    single_channel_stores: tuple[Identifier, ...] = ()
 
     def price_bug_rules(self) -> PriceBugRules:
         """The domain rules for Promotion vs. Possible Price Bug (#22)."""
@@ -500,6 +504,7 @@ class UirasuConfig(_Model):
             third_party_sources=frozenset(
                 s.id for s in self.sources if s.third_party_republication
             ),
+            single_channel_stores=frozenset(self.single_channel_stores),
         )
 
     def curated_items_for_radar(self) -> tuple[CuratedItem, ...]:
@@ -617,4 +622,5 @@ def load_config(directory: str | Path) -> UirasuConfig:
         sources=sources.sources,
         price_bug=classification.price_bug,
         great_deals=routing.great_deals,
+        single_channel_stores=routing.single_channel_stores,
     )
