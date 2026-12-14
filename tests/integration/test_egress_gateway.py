@@ -31,6 +31,7 @@ from uirasu.ports.http_client import (
     RobotsDisallowedError,
     SsrfViolationError,
     TransportError,
+    UnresolvedLinkError,
 )
 
 pytestmark = pytest.mark.integration
@@ -185,6 +186,17 @@ async def _no_head(_: Site, request: web.Request) -> web.Response:
     return web.Response(status=302, headers={"Location": SCENARIO.landing})
 
 
+async def _head_404(_: Site, request: web.Request) -> web.Response:
+    """Like link.amazon on 2026-12-14: HEAD answers 404, GET redirects."""
+    if request.method == "HEAD":
+        return web.Response(status=404)
+    return web.Response(status=302, headers={"Location": "http://hop.example/next"})
+
+
+async def _dead(_: Site, __: web.Request) -> web.Response:
+    return web.Response(status=404, text="gone")
+
+
 async def _landing(_: Site, __: web.Request) -> web.Response:
     return web.Response(text="product")
 
@@ -218,6 +230,10 @@ ROUTES: dict[tuple[str, str], Callable[[Site, web.Request], Awaitable[Any]]] = {
     ("short.example", "/to-shortener"): _redirect("http://short.example/abc"),
     ("short.example", "/to-home"): _redirect("http://www.amazon.com.br/"),
     ("www.amazon.com.br", "/"): _landing,
+    ("headless.example", "/B0x"): _head_404,
+    ("hop.example", "/next"): _redirect(SCENARIO.landing),
+    ("dead.example", "/x"): _dead,
+    ("s.shopee.com.br", "/abc"): _landing,
 }
 
 
@@ -320,6 +336,56 @@ def test_resolver_still_visits_a_location_that_is_not_a_product_link() -> None:
         site.robots["www.amazon.com.br"] = web.Response(text="User-agent: *\nDisallow: /\n")
         with pytest.raises(RobotsDisallowedError):
             await EgressUrlResolver(gateway).resolve("http://short.example/to-home")
+
+    run(test)
+
+
+def test_resolver_tries_get_when_head_is_not_found() -> None:
+    async def test(gateway: EgressHttpGateway, site: Site) -> None:
+        canonical = await EgressUrlResolver(gateway).resolve("http://headless.example/B0x")
+        assert canonical.native_key == "amazon:B0BBWH1R8H"
+        assert site.hits[("headless.example", "/B0x")] == 2  # HEAD, then GET
+        assert ("www.amazon.com.br", "/dp/B0BBWH1R8H") not in site.hits
+
+    run(test)
+
+
+def test_resolver_refuses_a_link_that_leads_nowhere() -> None:
+    """Never hand back the short link itself: it carries another affiliate's tag."""
+
+    async def test(gateway: EgressHttpGateway, site: Site) -> None:
+        with pytest.raises(UnresolvedLinkError) as caught:
+            await EgressUrlResolver(gateway).resolve("http://dead.example/x")
+        assert caught.value.url == "http://dead.example/x"
+        assert site.hits[("dead.example", "/x")] == 2  # HEAD, then GET, before giving up
+
+    run(test)
+
+
+def test_resolver_refuses_a_shortener_that_answers_200() -> None:
+    """A JavaScript redirect answers 200 on the shortener's own address: not a destination."""
+
+    async def test(gateway: EgressHttpGateway, _: Site) -> None:
+        with pytest.raises(UnresolvedLinkError):
+            await EgressUrlResolver(gateway).resolve("http://example.com/feed.xml")
+
+    run(test)
+
+
+def test_resolver_refuses_a_store_shortener_that_answers_200() -> None:
+    """s.shopee.com.br is on the store's domain, but its address is another affiliate's link."""
+
+    async def test(gateway: EgressHttpGateway, _: Site) -> None:
+        with pytest.raises(UnresolvedLinkError):
+            await EgressUrlResolver(gateway).resolve("http://s.shopee.com.br/abc")
+
+    run(test)
+
+
+def test_resolver_accepts_a_store_page_that_is_not_a_product() -> None:
+    async def test(gateway: EgressHttpGateway, _: Site) -> None:
+        canonical = await EgressUrlResolver(gateway).resolve("http://short.example/to-home")
+        assert canonical.retailer == "amazon"
 
     run(test)
 

@@ -25,6 +25,7 @@ from uirasu.ports.http_client import (
     RobotsDisallowedError,
     SsrfViolationError,
     TransportError,
+    UnresolvedLinkError,
     UrlResolver,
 )
 
@@ -114,6 +115,8 @@ class StubUrlResolver:
 
     async def resolve(self, url: str) -> CanonicalUrl:
         response = await self.client.fetch(HttpRequest(url=url, method="HEAD"))
+        if not response.ok or response.canonical_url.retailer is None:
+            raise UnresolvedLinkError(f"link answered {response.status}", url=url)
         return response.canonical_url
 
 
@@ -172,6 +175,9 @@ async def check_url_resolver_contract(resolver: UrlResolver, s: Scenario) -> Non
     assert canonical == CanonicalUrl.parse(s.landing)
     assert canonical.native_key == "amazon:B0BBWH1R8H"
     await _refused(resolver.resolve(s.to_private), SsrfViolationError, s.private)
+    # never hand back a link that did not reach a store page (ADR 0065)
+    await _refused(resolver.resolve(s.not_found), UnresolvedLinkError, s.not_found)
+    await _refused(resolver.resolve(s.ok), UnresolvedLinkError, s.ok)
 
 
 @pytest.mark.contract

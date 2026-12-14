@@ -27,3 +27,4 @@ A sample of 36 short links taken on 2026-12-14 showed where they point: Shopee l
 - Short links that point to a product (Shopee `-i.<shop>.<item>`, Amazon `/dp/`, and the other retailers in `domain/url.py`) resolve with one request to the shortener.
 - Coupon posts (voucher wallet, cart) and Mercado Livre profile links still resolve to no product and are skipped; this record does not change that.
 - `EgressHttpGateway.fetch` gains an optional `stop_before` predicate; the `HttpClient` port is unchanged.
+- Since #184 the resolver also tries `GET` when `HEAD` arrives nowhere (`link.amazon` answers `HEAD` with 404), and it raises `UnresolvedLinkError` instead of handing back a link that did not reach a store page (an error status, or a 200 off any recognized store, such as a shortener that redirects with JavaScript): such a link may carry another affiliate's id.

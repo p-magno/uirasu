@@ -375,6 +375,21 @@ class TestRetailerNativeIdExtraction:
         assert canonical.retailer == "terabyte"
         assert canonical.native_id == "25401"
         assert "awinmid" not in canonical.value
+        # p= is the Terabyte partner id (another channel's commission); ts= is its click timestamp
+        assert (
+            canonical.value
+            == "https://www.terabyteshop.com.br/produto/25401/placa-de-video-rtx-4070"
+        )
+
+    def test_p_is_kept_outside_terabyte(self) -> None:
+        canonical = CanonicalUrl.parse("https://example.com/list?p=2")
+        assert canonical.value == "https://example.com/list?p=2"
+
+    def test_terabyte_drops_the_partner_click_timestamp(self) -> None:
+        canonical = CanonicalUrl.parse(
+            "https://www.terabyteshop.com.br/produto/38270/rx-9060?p=21011&ts=1797280540"
+        )
+        assert canonical.value == "https://www.terabyteshop.com.br/produto/38270/rx-9060"
 
     @pytest.mark.parametrize(
         ("raw_url", "expected_retailer"),

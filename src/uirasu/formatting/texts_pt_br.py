@@ -26,3 +26,37 @@ PT_BR = MappingProxyType(
         "ended": "Encerrada: esgotou ou o preço subiu.",
     }
 )
+
+# Niche tags shown as ``#tag`` (ADR 0032): one per Niche id of config/examples/niches.toml. A Niche
+# missing here gets no tag, never its English id.
+NICHE_TAGS_PT_BR = MappingProxyType(
+    {
+        "collectibles": "colecionaveis",
+        "notebooks": "notebooks",
+        "tablets": "tablets",
+        "phones": "celulares",
+        "printing_3d": "impressao3d",
+        "games": "games",
+        "monitors_tvs": "monitores",
+        "hardware": "hardware",
+        "audio": "audio",
+        "peripherals": "perifericos",
+        "networking": "redes",
+        "power": "energia",
+        "furniture": "moveis",
+        "smart_home": "casainteligente",
+        "tools": "ferramentas",
+        "appliances": "eletrodomesticos",
+        "fashion": "moda",
+        "supplements": "suplementos",
+        "kitchen_home": "casaecozinha",
+        "beauty": "beleza",
+        "toys_baby": "brinquedos",
+        "sports": "esportes",
+        "automotive": "automotivo",
+        "books": "livros",
+        "groceries": "mercado",
+        "pets": "pets",
+        "store_campaigns": "campanhas",
+    }
+)

@@ -9,11 +9,15 @@ identifiers without network I/O). Uses standard-library dataclasses only
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
+from types import MappingProxyType
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 
 __all__ = [
     "AFFILIATE_PARAMS",
+    "AFFILIATE_SHORTENER_HOSTS",
+    "RETAILER_AFFILIATE_PARAMS",
     "TRACKING_PARAMS",
     "TRACKING_PARAM_PREFIXES",
     "CanonicalUrl",
@@ -147,6 +151,27 @@ AFFILIATE_PARAMS: frozenset[str] = frozenset(
 )
 
 _STRIPPED_EXACT_PARAMS: frozenset[str] = TRACKING_PARAMS | AFFILIATE_PARAMS
+
+# Parameters that carry another affiliate's id only at one retailer (too generic to strip
+# everywhere): Terabyte's partner program identifies the partner by ``p=`` and stamps ``ts=``.
+# Affiliate link shorteners, some on a store's own subdomain: an address on one of these hosts is
+# never a destination, because the address itself carries another affiliate's id (ADR 0065).
+AFFILIATE_SHORTENER_HOSTS: frozenset[str] = frozenset(
+    {
+        "s.shopee.com.br",
+        "shope.ee",
+        "s.click.aliexpress.com",
+        "a.aliexpress.com",
+        "amzn.to",
+        "link.amazon",
+        "meli.la",
+        "tidd.ly",
+    }
+)
+
+RETAILER_AFFILIATE_PARAMS: Mapping[str, frozenset[str]] = MappingProxyType(
+    {"terabyte": frozenset({"p", "ts"})}
+)
 
 # Domain suffixes mapped to canonical retailer identifiers.
 _RETAILER_DOMAINS: tuple[tuple[str, tuple[str, ...]], ...] = (
@@ -372,6 +397,7 @@ def _canonicalize_raw(raw_url: str) -> tuple[str, str | None, str | None]:
             (key, value)
             for key, value in parse_qsl(parsed.query, keep_blank_values=True)
             if not _is_tracking_or_affiliate_param(key)
+            and key.lower() not in RETAILER_AFFILIATE_PARAMS.get(retailer or "", frozenset())
         }
     )
     canonical_query = urlencode(kept_params, quote_via=quote)

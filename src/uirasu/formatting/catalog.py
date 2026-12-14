@@ -9,10 +9,11 @@ from __future__ import annotations
 import string
 from collections.abc import Mapping
 
-from uirasu.formatting.texts_pt_br import PT_BR
+from uirasu.formatting.texts_pt_br import NICHE_TAGS_PT_BR, PT_BR
 
 __all__ = [
     "CATALOGS",
+    "NICHE_TAGS",
     "TEXT_KEYS",
     "MissingTextError",
     "catalog_for",
@@ -40,6 +41,9 @@ TEXT_KEYS = frozenset(
 )
 
 CATALOGS: Mapping[str, Mapping[str, str]] = {"pt-BR": PT_BR}
+
+# Niche id -> tag word, per locale; a Niche missing from its locale gets no tag (ADR 0032).
+NICHE_TAGS: Mapping[str, Mapping[str, str]] = {"pt-BR": NICHE_TAGS_PT_BR}
 
 
 class MissingTextError(LookupError):

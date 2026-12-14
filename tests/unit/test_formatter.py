@@ -128,6 +128,29 @@ class TestPhase1:
         )
         assert message.niche is None
 
+    @pytest.mark.parametrize(
+        ("niche", "tag"),
+        [("peripherals", "#perifericos"), ("fashion", "#moda"), ("phones", "#celulares")],
+    )
+    def test_the_niche_tag_is_in_the_market_language(self, niche: str, tag: str) -> None:
+        message = FORMATTER.alert(offer(), kind=AlertKind.PROMOTION, link=LINK, niche=niche)
+        assert message.niche == tag
+
+    def test_a_niche_without_a_tag_in_the_language_gets_no_tag(self) -> None:
+        # never the English id (ADR 0032: no silent fallback to another language)
+        message = FORMATTER.alert(offer(), kind=AlertKind.PROMOTION, link=LINK, niche="new_niche")
+        assert message.niche is None
+
+    def test_every_sample_niche_has_a_pt_br_tag(self) -> None:
+        import tomllib
+        from pathlib import Path
+
+        from uirasu.formatting.catalog import NICHE_TAGS
+
+        path = Path(__file__).resolve().parents[2] / "config" / "examples" / "niches.toml"
+        ids = {n["id"] for n in tomllib.loads(path.read_text(encoding="utf-8"))["niches"]}
+        assert ids <= set(NICHE_TAGS["pt-BR"])
+
     def test_the_same_inputs_give_the_same_message(self) -> None:
         first = FORMATTER.alert(offer(), kind=AlertKind.PROMOTION, link=LINK, seller=VERIFIED)
         assert (

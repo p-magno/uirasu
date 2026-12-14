@@ -31,7 +31,13 @@ from uirasu.domain.offer import Offer
 from uirasu.domain.resale import ResaleOpportunity
 from uirasu.domain.routing import AlertKind
 from uirasu.domain.seller import ReliabilityLevel, SellerReliability
-from uirasu.formatting.catalog import CATALOGS, catalog_for, check_catalogs, phrase
+from uirasu.formatting.catalog import (
+    CATALOGS,
+    NICHE_TAGS,
+    catalog_for,
+    check_catalogs,
+    phrase,
+)
 from uirasu.ports.publisher import AlertMessage
 
 __all__ = ["Formatter", "percent_text"]
@@ -47,9 +53,14 @@ _ONE_DECIMAL = Decimal("0.1")
 class Formatter:
     """Renders alerts from the text catalogs (``CATALOGS`` unless others are given)."""
 
-    def __init__(self, catalogs: Mapping[str, Mapping[str, str]] = CATALOGS) -> None:
+    def __init__(
+        self,
+        catalogs: Mapping[str, Mapping[str, str]] = CATALOGS,
+        niche_tags: Mapping[str, Mapping[str, str]] = NICHE_TAGS,
+    ) -> None:
         check_catalogs(catalogs)  # an incomplete catalog fails here, not at its first use
         self._catalogs = catalogs
+        self._niche_tags = niche_tags
 
     def alert(
         self,
@@ -123,11 +134,17 @@ class Formatter:
             price=format_price(offer.price, offer.market),
             link=link,
             coupon=phrase(catalog, "coupon", coupon=offer.coupon) if offer.coupon else None,
-            niche=f"#{niche}" if niche and niche != UNCATEGORIZED else None,
+            niche=self._niche_tag(offer.market.locale, niche),
             seller=phrase(catalog, _SELLER_KEYS[level]),
             warnings=tuple(warnings),
             details=tuple(lines),
         )
+
+    def _niche_tag(self, locale: str, niche: str | None) -> str | None:
+        if not niche or niche == UNCATEGORIZED:
+            return None
+        tag = self._niche_tags.get(locale, {}).get(niche)
+        return f"#{tag}" if tag else None
 
     @staticmethod
     def _resale_lines(catalog: Mapping[str, str], resale: ResaleOpportunity) -> list[str]:

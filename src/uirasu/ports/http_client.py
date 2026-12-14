@@ -13,7 +13,10 @@ from a network failure:
 - ``RedirectLimitError``: the redirect chain is longer than the allowed number of hops, or loops;
 - ``ResponseTooLargeError``: the body is larger than ``HttpRequest.max_body_bytes``;
 - ``TransportError``: the network failed (timeout, DNS, TLS, refused connection), so callers never
-  catch an adapter's own exceptions.
+  catch an adapter's own exceptions;
+- ``UnresolvedLinkError``: a ``UrlResolver`` did not reach a store's page (an error status, or a
+  page that is not on a recognized store, such as a shortener answering 200), so it never hands
+  back a link that may carry another affiliate's id.
 
 ``EgressError.url`` is the URL being requested when the refusal happened: a redirect hop when the
 hop is the problem (an SSRF hop, a disallowed or rate-limited hop), otherwise the request URL.
@@ -49,6 +52,7 @@ __all__ = [
     "RobotsDisallowedError",
     "SsrfViolationError",
     "TransportError",
+    "UnresolvedLinkError",
     "UrlResolver",
 ]
 
@@ -159,6 +163,10 @@ class ResponseTooLargeError(EgressError):
 
 class TransportError(EgressError):
     """The network failed: timeout, DNS, TLS, or refused connection."""
+
+
+class UnresolvedLinkError(EgressError):
+    """A link did not lead to a store's page (an error status, or a page off any known store)."""
 
 
 @dataclass(frozen=True, slots=True)
