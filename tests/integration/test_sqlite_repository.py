@@ -77,8 +77,8 @@ def offer(title: str = "SSD Kingston NV2 1TB", price: str = "299,90", minutes: i
 class TestMigrations:
     def test_a_fresh_database_reaches_the_last_version_once(self) -> None:
         connection = connect(":memory:")
-        assert migrate(connection) == len(bundled_migrations()) == 3
-        assert migrate(connection) == 3  # nothing left to apply
+        assert migrate(connection) == len(bundled_migrations()) == 4
+        assert migrate(connection) == 4  # nothing left to apply
         tables = {
             r[0] for r in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")
         }
@@ -115,7 +115,7 @@ class TestMigrations:
             "published_at) VALUES ('example', '1', 'public-hardware', 'msg-1', ?)",
             (T0.isoformat(timespec="microseconds"),),
         )
-        assert migrate(connection) == 3
+        assert migrate(connection) == 4
         stored = SqliteOfferRepository(connection).get("example", "1")
         assert stored is not None
         assert (stored.offer, stored.admitted, stored.seller, stored.comments) == (
@@ -130,7 +130,7 @@ class TestMigrations:
     def test_version_2_upgrades_to_3_and_persists_watch_rule_id(self) -> None:
         connection = connect(":memory:")
         assert migrate(connection, bundled_migrations()[:2]) == 2
-        assert migrate(connection) == 3
+        assert migrate(connection) == 4
         repo = SqliteOfferRepository(connection)
         item = offer(title="Tênis Nike Air Force 1", price="369,00")
         assert repo.save("example", "watch-1", T0, item) is True

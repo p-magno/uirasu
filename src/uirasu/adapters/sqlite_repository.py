@@ -9,6 +9,8 @@ All three share one connection, migrated with ``sqlite_migrations.migrate``:
 - ``SqliteOfferRepository`` honours the ``OfferRepository`` contract (ADR 0034, ADR 0038): each post
   is stored once with its Offer and seller data, its comments in arrival order, and one
   publication per Destination with the alert it carried.
+- ``SqliteCouponRepository`` honours the ``CouponRepository`` contract (ADR 0071): one row per
+  saved Coupon with its expiry, so "live" and "expired" are queries, and its publications.
 - ``SqliteDeduplicator`` keeps the domain ``Deduplicator`` rule across restarts: an Offer is a
   duplicate when the same Product at the same price was admitted less than ``window`` before it.
 
@@ -26,6 +28,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Context, Decimal, localcontext
 from typing import Any
 
+from uirasu.domain.coupon import Coupon
 from uirasu.domain.great_deal import SourceComment
 from uirasu.domain.money import Market, Money
 from uirasu.domain.offer import Offer
@@ -33,6 +36,11 @@ from uirasu.domain.product_key import ProductKey, ProductKeyKind
 from uirasu.domain.routing import AlertKind
 from uirasu.domain.seller import SellerInfo
 from uirasu.domain.url import CanonicalUrl
+from uirasu.ports.coupon_repository import (
+    COUPON_DEFAULT_VALIDITY,
+    StoredCoupon,
+    UnknownCouponError,
+)
 from uirasu.ports.offer_repository import (
     Publication,
     PublishedAlert,
@@ -50,7 +58,12 @@ from uirasu.ports.price_history import (
 )
 from uirasu.ports.source import check_ids
 
-__all__ = ["SqliteDeduplicator", "SqliteOfferRepository", "SqlitePriceHistoryRepository"]
+__all__ = [
+    "SqliteCouponRepository",
+    "SqliteDeduplicator",
+    "SqliteOfferRepository",
+    "SqlitePriceHistoryRepository",
+]
 
 
 def _time(moment: datetime) -> str:
@@ -472,3 +485,145 @@ class SqliteDeduplicator:
 
     def __len__(self) -> int:
         return int(self.connection.execute("SELECT COUNT(*) FROM dedup_admissions").fetchone()[0])
+
+
+_COUPON_COLUMNS = (
+    "id, store, code, discount_kind, discount, minimum, cap, valid_until, source, post_id, "
+    "first_seen, ended_at"
+)
+
+
+class SqliteCouponRepository:
+    """``CouponRepository`` in SQLite (ADR 0071): one row per saved Coupon, and its publications."""
+
+    def __init__(self, connection: sqlite3.Connection) -> None:
+        self.connection = connection
+
+    def save(self, coupon: Coupon, *, source: str, post_id: str, seen_at: datetime) -> StoredCoupon:
+        if not isinstance(coupon, Coupon):
+            raise TypeError(f"expected Coupon, got {type(coupon).__name__}.")
+        check_ids(source, post_id)
+        seen = aware_utc(seen_at, "seen_at")
+        percent = isinstance(coupon.discount, Decimal)
+        discount = (
+            coupon.discount if isinstance(coupon.discount, Decimal) else coupon.discount.amount
+        )
+        with _transaction(self.connection) as db:
+            cursor = db.execute(
+                "INSERT INTO coupons (store, code, discount_kind, discount, minimum, cap, "
+                "valid_until, source, post_id, first_seen, expires_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    coupon.store,
+                    coupon.code,
+                    "percent" if percent else "amount",
+                    str(discount),
+                    None if coupon.minimum is None else str(coupon.minimum.amount),
+                    None if coupon.cap is None else str(coupon.cap.amount),
+                    None if coupon.valid_until is None else _time(coupon.valid_until),
+                    source,
+                    post_id,
+                    _time(seen),
+                    _time(
+                        seen + COUPON_DEFAULT_VALIDITY
+                        if coupon.valid_until is None
+                        else coupon.valid_until
+                    ),
+                ),
+            )
+        return StoredCoupon(int(cursor.lastrowid or 0), coupon, source, post_id, seen)
+
+    def _rows(self, where: str, params: tuple[object, ...]) -> tuple[StoredCoupon, ...]:
+        rows = self.connection.execute(
+            # ``where`` is always one of this class's constant clauses; values go in ``params``.
+            f"SELECT {_COUPON_COLUMNS} FROM coupons WHERE {where} ORDER BY id",  # noqa: S608
+            params,
+        ).fetchall()
+        return tuple(self._stored(row) for row in rows)
+
+    def _stored(self, row: tuple[Any, ...]) -> StoredCoupon:
+        (
+            cid,
+            store,
+            code,
+            kind,
+            discount,
+            minimum,
+            cap,
+            valid_until,
+            source,
+            post_id,
+            seen,
+            ended,
+        ) = row
+
+        def brl(text: str | None) -> Money | None:
+            return None if text is None else Money(Decimal(text), "BRL")
+
+        coupon = Coupon(
+            store=store,
+            code=code,
+            discount=Decimal(discount) if kind == "percent" else Money(Decimal(discount), "BRL"),
+            minimum=brl(minimum),
+            cap=brl(cap),
+            valid_until=None if valid_until is None else _moment(valid_until),
+        )
+        publications = tuple(
+            Publication(destination, publication, _moment(published))
+            for destination, publication, published in self.connection.execute(
+                "SELECT destination_id, publication_id, published_at FROM coupon_publications "
+                "WHERE coupon = ? ORDER BY id",
+                (cid,),
+            )
+        )
+        return StoredCoupon(
+            cid,
+            coupon,
+            source,
+            post_id,
+            _moment(seen),
+            None if ended is None else _moment(ended),
+            publications,
+        )
+
+    def find_live(self, store: str, code: str, now: datetime) -> StoredCoupon | None:
+        moment = _time(aware_utc(now, "now"))
+        found = self._rows(
+            "store = ? AND code = ? AND ended_at IS NULL AND expires_at > ?", (store, code, moment)
+        )
+        return found[-1] if found else None
+
+    def _require(self, db: sqlite3.Connection, coupon_id: int) -> None:
+        if db.execute("SELECT 1 FROM coupons WHERE id = ?", (coupon_id,)).fetchone() is None:
+            raise UnknownCouponError(f"no Coupon {coupon_id}.")
+
+    def add_publication(self, coupon_id: int, publication: Publication) -> None:
+        if not isinstance(publication, Publication):
+            raise TypeError(f"expected Publication, got {type(publication).__name__}.")
+        with _transaction(self.connection) as db:
+            self._require(db, coupon_id)
+            db.execute(
+                "INSERT INTO coupon_publications "
+                "(coupon, destination_id, publication_id, published_at) VALUES (?, ?, ?, ?)",
+                (
+                    coupon_id,
+                    publication.destination_id,
+                    publication.publication_id,
+                    _time(publication.published_at),
+                ),
+            )
+
+    def by_post(self, source: str, post_id: str) -> tuple[StoredCoupon, ...]:
+        return self._rows("source = ? AND post_id = ?", (source, post_id))
+
+    def expired(self, now: datetime) -> tuple[StoredCoupon, ...]:
+        return self._rows("ended_at IS NULL AND expires_at <= ?", (_time(aware_utc(now, "now")),))
+
+    def end(self, coupon_id: int, at: datetime) -> None:
+        moment = _time(aware_utc(at, "at"))
+        with _transaction(self.connection) as db:
+            self._require(db, coupon_id)
+            db.execute(
+                "UPDATE coupons SET ended_at = ? WHERE id = ? AND ended_at IS NULL",
+                (moment, coupon_id),
+            )

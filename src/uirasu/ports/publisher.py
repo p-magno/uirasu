@@ -49,7 +49,7 @@ class AlertMessage:
     kind: AlertKind
     title: str
     price: str
-    link: str
+    link: str | None  # None: a Coupon of a store without a coupon page (ADR 0071)
     coupon: str | None = None
     niche: str | None = None
     seller: str | None = None
@@ -59,9 +59,9 @@ class AlertMessage:
     def __post_init__(self) -> None:
         if not isinstance(self.kind, AlertKind):
             raise ValueError(f"kind must be an AlertKind, got {self.kind!r}.")
-        for name in ("title", "price", "link"):
+        for name in ("title", "price"):
             _text(getattr(self, name), name)
-        for name in ("coupon", "niche", "seller"):
+        for name in ("link", "coupon", "niche", "seller"):
             _text(getattr(self, name), name, optional=True)
         object.__setattr__(self, "warnings", _texts(self.warnings, "warnings"))
         object.__setattr__(self, "details", _texts(self.details, "details"))

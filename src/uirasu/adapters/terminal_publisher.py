@@ -22,7 +22,8 @@ def render(message: AlertMessage) -> str:
     lines += [part for part in (message.coupon, message.niche, message.seller) if part]
     lines += [f"! {warning}" for warning in message.warnings]
     lines += [f"- {detail}" for detail in message.details]
-    lines.append(message.link)
+    if message.link is not None:
+        lines.append(message.link)
     return "\n".join(lines)
 
 

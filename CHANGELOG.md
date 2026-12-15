@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Decided
 
+- ADR 0071: the `PostText` Source event carries only a post's text; an edited post is sent again to end its Coupons; stores and coupon pages live in the domain (a store without a page publishes the code alone); `AlertKind.COUPON` with a `classification = "coupon"` rule; tables `coupons` and `coupon_publications` (migration 0004); a clock task every 10 minutes; one message per Coupon; a percentage keeps its cap (#192).
+- ADR 0070: a Coupon is its own type, recognized by the engine and published only with its facts (store, code, discount, minimum, validity), with the store's coupon page as link, edited to ended by source signal or written validity, once per validity (#192).
 - ADR 0069: an Offer is also a Great Deal when its price is at least `min_drop_percent` below the clean median of its own price history (`[great_deals.price_drop]` in `routing.toml`); the community signal becomes optional (amends ADR 0030).
 - ADR 0066: until an official API delivers the image, the post carries the photo from the app's own link preview, inside the post, with the link in a button (amends ADR 0049).
 
@@ -35,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Coupons as their own type, published with their facts only, edited to ended by source notice or written validity (#192, ADR 0070, ADR 0071).
 - **DORA metrics (`scripts/dora.py`, `.github/workflows/dora.yml`):** once a month
   and on demand, the four DORA metrics are computed from this repository's
   GitHub Releases, merged pull requests, `bug` issues, and revert commits, with

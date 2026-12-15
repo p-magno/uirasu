@@ -140,6 +140,16 @@ _Avoid_: Delayed post, async edit
 The versioned JSON Lines file through which uirasu hands routed **Offers** to the owner's video project; the video project only reads it.
 _Avoid_: Queue, feed, export
 
+**Coupon**:
+A store's discount code announced in a post: the store, the code, the discount (an amount or a percentage with an optional cap), the minimum purchase and, when written, its validity. It is published with its facts only, once per validity (a day when none is written), and edited to ended when the source says so or the validity passes.
+_Avoid_: Voucher, promo code post
+
+**Coupon Page**:
+The store's own page where its coupons are claimed, linked without affiliate; a store without one gets its Coupons published with the code alone.
+
+**Post Text**:
+The text of a post that did not become an Offer, as a Source delivers it; its links never reach the engine.
+
 ### Purchasing
 
 **Purchaser**:

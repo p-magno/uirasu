@@ -333,7 +333,7 @@ class RoutingRuleConfig(_Model):
 
     market: MarketField
     niche: NicheReference
-    classification: Literal["promotion", "possible_price_bug", "resale_opportunity"]
+    classification: Literal["promotion", "possible_price_bug", "resale_opportunity", "coupon"]
     destinations: tuple[Identifier, ...] = Field(min_length=1)
     great_deals_only: StrictBool = False
 

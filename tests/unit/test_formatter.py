@@ -5,10 +5,12 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from decimal import Decimal
 from types import MappingProxyType
+from zoneinfo import ZoneInfo
 
 import pytest
 
 from uirasu.domain.anomaly import PriceAnomaly
+from uirasu.domain.coupon import Coupon
 from uirasu.domain.money import MARKET_BR, MARKET_US, Money
 from uirasu.domain.offer import Offer, OfferNormalizer, RawOffer
 from uirasu.domain.product_key import ProductKey, ProductKeyKind
@@ -21,6 +23,7 @@ from uirasu.formatting.formatter import Formatter, percent_text
 from uirasu.ports.publisher import AlertMessage
 
 T0 = datetime(2026, 12, 12, 12, 0, tzinfo=UTC)
+SAO_PAULO = ZoneInfo("America/Sao_Paulo")
 LINK = "https://www.amazon.com.br/dp/B0BBWH1R8H"
 VERIFIED = SellerReliability(ReliabilityLevel.VERIFIED, "official store")
 CAUTION = SellerReliability(ReliabilityLevel.CAUTION, "rating 4.0 below floor 4.5")
@@ -192,6 +195,68 @@ class TestPhase2:
 
 
 @pytest.mark.unit
+class TestCouponMessages:
+    """A Coupon message carries its facts only, never the channel's text (ADR 0070, ADR 0071)."""
+
+    def test_an_amount_coupon_shows_its_facts_only(self) -> None:
+        coupon = Coupon("mercado_livre", "AOPLFFKWFJIOQWFN", brl("30.00"), brl("299.00"))
+        message = FORMATTER.coupon(coupon, link="https://www.mercadolivre.com.br/cupons")
+        assert message == AlertMessage(
+            kind=AlertKind.COUPON,
+            title="Cupom Mercado Livre",
+            price="R$ 30 OFF",
+            link="https://www.mercadolivre.com.br/cupons",
+            coupon="Cupom: AOPLFFKWFJIOQWFN",
+            details=("Em compras acima de R$ 299,00",),
+        )
+
+    def test_a_percentage_coupon_shows_its_cap_and_validity(self) -> None:
+        valid_until = datetime(2026, 12, 20, 23, 59, tzinfo=SAO_PAULO)
+        coupon = Coupon(
+            "mercado_livre",
+            "7HCMELI",
+            Decimal("15"),
+            brl("150.00"),
+            brl("50.00"),
+            valid_until,
+        )
+        message = FORMATTER.coupon(coupon, link=None)
+        assert (message.kind, message.title, message.price, message.link) == (
+            AlertKind.COUPON,
+            "Cupom Mercado Livre",
+            "15% OFF",
+            None,
+        )
+        assert message.coupon == "Cupom: 7HCMELI"
+        assert message.details == (
+            "Em compras acima de R$ 150,00",
+            "Desconto máximo de R$ 50,00",
+            "Válido até 20/12 às 23h59",
+        )
+        assert message.warnings == ()
+
+    def test_an_ended_coupon_carries_the_ended_warning(self) -> None:
+        coupon = Coupon("shopee", "ABCD12", brl("20.00"))
+        message = FORMATTER.coupon(coupon, link=None, ended=True)
+        assert message.warnings == ("Encerrado: o cupom acabou ou venceu.",)
+
+    @pytest.mark.parametrize(
+        ("store", "title"),
+        [
+            ("mercado_livre", "Cupom Mercado Livre"),
+            ("amazon", "Cupom Amazon"),
+            ("kabum", "Cupom KaBuM!"),
+            ("magalu", "Cupom Magalu"),
+            ("shopee", "Cupom Shopee"),
+            ("ifood", "Cupom iFood"),
+        ],
+    )
+    def test_each_store_has_its_display_name(self, store: str, title: str) -> None:
+        message = FORMATTER.coupon(Coupon(store, "ABCD12", brl("10.00")), link=None)
+        assert message.title == title
+
+
+@pytest.mark.unit
 class TestValidation:
     def test_resale_kind_and_opportunity_go_together(self) -> None:
         bought = offer("300,00")
@@ -239,6 +304,17 @@ class TestCatalog:
     def test_unknown_locale(self) -> None:
         with pytest.raises(MissingTextError, match="xx-XX"):
             catalog_for("xx-XX")
+
+    def test_coupon_phrases_are_in_the_catalog(self) -> None:
+        assert {
+            "coupon_title",
+            "coupon_amount",
+            "coupon_percent",
+            "coupon_minimum",
+            "coupon_cap",
+            "coupon_valid_until",
+            "coupon_ended",
+        } <= set(catalog_for("pt-BR"))
 
     def test_phrase_needs_every_placeholder_and_no_other(self) -> None:
         catalog = catalog_for("pt-BR")
@@ -387,3 +463,18 @@ def test_a_resale_alert_for_a_price_bug_carries_the_cancellation_warning() -> No
         "Possível bug de preço: a loja pode cancelar o pedido.",
         "Só revenda depois que o produto chegar fisicamente.",
     )
+
+
+@pytest.mark.unit
+class TestCouponMessageEdges:
+    def test_an_amount_with_cents_keeps_them(self) -> None:
+        message = FORMATTER.coupon(Coupon("shopee", "ABCD12", brl("12.50")), link=None)
+        assert message.price == "R$ 12,50 OFF"
+
+    def test_a_fractional_percentage_uses_the_decimal_comma(self) -> None:
+        message = FORMATTER.coupon(Coupon("shopee", "ABCD12", Decimal("12.5")), link=None)
+        assert message.price == "12,5% OFF"
+
+    def test_only_a_coupon_is_accepted(self) -> None:
+        with pytest.raises(TypeError, match="Coupon"):
+            FORMATTER.coupon("ABCD12", link=None)  # type: ignore[arg-type]
