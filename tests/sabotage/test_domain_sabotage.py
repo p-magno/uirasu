@@ -13,7 +13,8 @@ currency safety in Money; both Possible Price Bug triggers, its warning, and its
 the price baseline; seller reliability, where missing data is ``unreported`` and ``caution``
 blocks automatic resale alerts (ADR 0005); and routing, where a ``personal`` Destination never gets
 an Affiliate Link, a Source that did not opt in never reaches a public channel (ADR 0006), and the
-general channel gets only Great Deals, with exact Great Deal thresholds (ADR 0030), and a
+general channel gets only Great Deals, with exact Great Deal thresholds (ADR 0030) and a
+price drop read from clean history only (ADR 0069), and a
 Single-Channel Store reaches one channel only (ADR 0063); and the post
 state a restart must keep, its comments, seller, and published alerts (ADR 0038); and feeds, where a
 DTD is always refused and a title gives a price only when it holds exactly one, not an installment
@@ -221,6 +222,35 @@ CATALOG = [
         "if count >= self.community.min_purchase_comments:",
         "if count > self.community.min_purchase_comments:",
         ("tests/unit/test_great_deal.py",),
+    ),
+    Defect(
+        "a price exactly at the drop threshold is not a Great Deal",
+        "src/uirasu/domain/great_deal.py",
+        "if percent < self.min_drop_percent:",
+        "if percent <= self.min_drop_percent:",
+        ("tests/unit/test_great_deal.py",),
+    ),
+    Defect(
+        "the price drop decides on less history than configured",
+        "src/uirasu/domain/great_deal.py",
+        "if len(baseline) < self.min_samples:",
+        "if len(baseline) < 1:",
+        ("tests/unit/test_great_deal.py",),
+    ),
+    Defect(
+        "a price bug enters the price-drop baseline",
+        "src/uirasu/domain/anomaly.py",
+        "        and not o.exclude_from_baseline\n"
+        "        and o.observed_at < offer.observed_at\n    ]",
+        "        and o.observed_at < offer.observed_at\n    ]",
+        ("tests/unit/test_great_deal.py",),
+    ),
+    Defect(
+        "the engine never reads the history for the price drop",
+        "src/uirasu/app/engine.py",
+        "            posted_at=event.posted_at,\n            history=self._drop_history(offer),",
+        "            posted_at=event.posted_at,\n            history=(),",
+        ("tests/integration/test_engine.py",),
     ),
     Defect(
         "comments after the window still count",

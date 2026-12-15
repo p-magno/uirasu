@@ -440,6 +440,42 @@ class TestGreatDealsSection:
         assert message.startswith("routing.toml: great_deals")
         assert "no letters" in message
 
+    def test_price_drop_section(self, config_dir: Path) -> None:
+        text = (config_dir / "routing.toml").read_text(encoding="utf-8")
+        extra = '\n[great_deals.price_drop]\nmin_drop_percent = "25"\nmin_samples = 3\n'
+        _write(
+            config_dir,
+            "routing.toml",
+            text.replace("[[great_deals.targets]]", extra.lstrip() + "\n[[great_deals.targets]]"),
+        )
+        drop = load_config(config_dir).great_deal_policy().price_drop
+        assert drop is not None
+        assert (drop.min_drop_percent, drop.min_samples, drop.lookback_days) == (
+            Decimal("25"),
+            3,
+            90,
+        )
+
+    @pytest.mark.parametrize(
+        ("body", "where"),
+        [
+            ('min_drop_percent = "0"\nmin_samples = 3', "min_drop_percent"),
+            ("min_drop_percent = 25.5\nmin_samples = 3", "min_drop_percent"),
+            ('min_drop_percent = "25"\nmin_samples = 0', "min_samples"),
+            ('min_drop_percent = "25"\nmin_samples = 3\nlookback_days = 0', "lookback_days"),
+            ('min_drop_percent = "25"', "min_samples"),
+        ],
+    )
+    def test_invalid_price_drop_points_at_the_key(
+        self, config_dir: Path, body: str, where: str
+    ) -> None:
+        text = (config_dir / "routing.toml").read_text(encoding="utf-8")
+        section = f"[great_deals.price_drop]\n{body}\n\n[[great_deals.targets]]"
+        _write(config_dir, "routing.toml", text.replace("[[great_deals.targets]]", section))
+        message = _error(config_dir)
+        assert message.startswith("routing.toml: great_deals.price_drop")
+        assert where in message
+
     def test_duplicate_target_ids(self, config_dir: Path) -> None:
         text = (config_dir / "routing.toml").read_text(encoding="utf-8")
         target = text[text.index("[[great_deals.targets]]") :]

@@ -134,6 +134,11 @@ class Engine:
             Deduplicator(window=self.dedup_window) if self.dedup is None else self.dedup
         )
         self._posts_seen = 0
+        if self._policy.price_drop is not None and self.price_history is None:
+            raise ValueError(
+                "[great_deals.price_drop] reads the price history: give the Engine a "
+                "price_history (a SQLite state file)."
+            )
         for destination in self._router.destinations:
             if destination.publisher not in self.publishers:
                 raise ValueError(
@@ -201,6 +206,15 @@ class Engine:
         )
         return detect_anomaly(offer, history, self._anomaly_rules, seller)
 
+    def _drop_history(self, offer: Offer) -> tuple[PriceObservation, ...]:
+        """The price history the Great Deal price drop reads (ADR 0069); empty when it is off."""
+        drop = self._policy.price_drop
+        if drop is None or self.price_history is None:
+            return ()
+        return self.price_history.clean_observations(
+            offer.product_key, offer.price.currency, since=offer.observed_at - drop.lookback
+        )
+
     async def _on_post(self, event: SourcePost) -> None:
         try:
             offer = self._normalizer.normalize(event.offer)
@@ -260,7 +274,11 @@ class Engine:
                     f"{event.source}/{event.post_id}: price anomaly not alerted (caution seller)"
                 )
         verdict = self._policy.evaluate(
-            offer, decision.classification, comments, posted_at=event.posted_at
+            offer,
+            decision.classification,
+            comments,
+            posted_at=event.posted_at,
+            history=self._drop_history(offer),
         )
         await self._publish(event.source, event.post_id, offer, decision, verdict.is_great_deal)
         if finishing is not None:
@@ -298,7 +316,11 @@ class Engine:
         comments = (*stored.comments, *event.comments)
         decision = self._decide(stored.offer, stored.seller)
         verdict = self._policy.evaluate(
-            stored.offer, decision.classification, comments, posted_at=stored.posted_at
+            stored.offer,
+            decision.classification,
+            comments,
+            posted_at=stored.posted_at,
+            history=self._drop_history(stored.offer),
         )
         if verdict.is_great_deal:
             await self._publish(event.source, event.post_id, stored.offer, decision, True)

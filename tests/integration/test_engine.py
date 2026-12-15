@@ -7,7 +7,8 @@ import importlib.util
 import io
 import logging
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -351,3 +352,66 @@ def test_watch_rule_respects_source_republication_policy_for_third_party_dm() ->
     stored = repo.get("example", "priv-1")
     assert stored is not None
     assert "roberto-dm" not in stored.destination_ids
+
+
+def _drop_engine(*, with_history: bool = True) -> tuple[Engine, io.StringIO]:
+    from uirasu.adapters.memory_price_history import InMemoryPriceHistoryRepository
+    from uirasu.config.loader import GreatDealsConfig, PriceDropConfig
+
+    drop = PriceDropConfig(min_drop_percent=Decimal("25"), min_samples=3)
+    config = CONFIG.model_copy(
+        update={"great_deals": GreatDealsConfig(price_drop=drop)}  # no community signal
+    )
+    out = io.StringIO()
+    history = InMemoryPriceHistoryRepository() if with_history else None
+    eng = Engine(
+        config,
+        {"terminal": TerminalPublisher(out)},
+        InMemoryOfferRepository(),
+        price_history=history,
+    )
+    return eng, out
+
+
+def _priced(post_id: str, price: str, days_ago: int) -> SourcePost:
+    when = T0 - timedelta(days=days_ago)
+    raw = RawOffer(
+        title="Water Cooler 240mm ARGB",
+        price=price,
+        source="example",
+        observed_at=when,
+        url="https://www.kabum.com.br/produto/900002/water-cooler-240mm",
+        store="kabum",
+    )
+    return SourcePost("example", post_id, when, raw)
+
+
+def test_a_real_price_drop_reaches_general_without_any_comment() -> None:
+    eng, out = _drop_engine()
+    prices = [("299,90", 30), ("289,90", 20), ("309,90", 10)]
+    history = [_priced(str(i), p, d) for i, (p, d) in enumerate(prices)]
+    run(*(eng.handle(h) for h in history))
+    assert "-> public-general" not in out.getvalue()  # an ordinary price never is a Great Deal
+    run(eng.handle(_priced("9", "199,90", 0)))  # 33% below the median 299.90
+    assert out.getvalue().count("-> public-general") == 1
+
+
+def test_a_small_drop_or_too_little_history_stays_out_of_general() -> None:
+    eng, out = _drop_engine()
+    run(eng.handle(_priced("1", "299,90", 20)), eng.handle(_priced("2", "309,90", 10)))
+    run(eng.handle(_priced("3", "99,90", 0)))  # 67% below, but only 2 earlier prices
+    assert "-> public-general" not in out.getvalue()
+    run(eng.handle(_priced("4", "289,90", 5)), eng.handle(_priced("5", "279,90", 0)))
+    assert "-> public-general" not in out.getvalue()  # 5% below: an ordinary promotion
+
+
+def test_purchase_comments_no_longer_count_without_the_community_keys() -> None:
+    eng, out = _drop_engine()
+    comments = (SourceComment(T0, "comprei"), SourceComment(T0, "peguei"))
+    run(eng.handle(post("1")), eng.handle(NewComments("example", "1", T0, comments)))
+    assert "-> public-general" not in out.getvalue()
+
+
+def test_the_price_drop_needs_a_price_history() -> None:
+    with pytest.raises(ValueError, match="price_history"):
+        _drop_engine(with_history=False)

@@ -30,7 +30,15 @@ from uirasu.domain.offer import Offer
 from uirasu.domain.product_key import ProductKey
 from uirasu.domain.seller import SellerReliability
 
-__all__ = ["AnomalyRules", "Observation", "PriceAnomaly", "detect_anomaly", "drop_percent"]
+__all__ = [
+    "AnomalyRules",
+    "Observation",
+    "PriceAnomaly",
+    "clean_baseline",
+    "detect_anomaly",
+    "drop_percent",
+    "median",
+]
 
 _HUNDRED = Decimal(100)
 
@@ -87,7 +95,8 @@ class PriceAnomaly:
         return self.seller.allows_automatic_resale_alert
 
 
-def _median(amounts: list[Decimal]) -> Decimal:
+def median(amounts: list[Decimal]) -> Decimal:
+    """The exact median of a non-empty list of amounts."""
     ordered = sorted(amounts)
     middle = len(ordered) // 2
     if len(ordered) % 2:
@@ -101,6 +110,19 @@ def drop_percent(median: Decimal, price: Decimal) -> Decimal:
     amount); a Phase 2 edit rebuilds the shown drop from a stored median with it."""
     with localcontext(Context(prec=100)):
         return (median - price) * _HUNDRED / median
+
+
+def clean_baseline(offer: Offer, observations: Iterable[Observation]) -> list[Decimal]:
+    """The amounts of ``offer``'s Product in its currency, seen before it, never a price bug."""
+    currency = offer.price.currency
+    return [
+        o.price.amount
+        for o in observations
+        if o.product_key == offer.product_key
+        and o.price.currency == currency
+        and not o.exclude_from_baseline
+        and o.observed_at < offer.observed_at
+    ]
 
 
 def detect_anomaly(
@@ -117,26 +139,19 @@ def detect_anomaly(
     if not isinstance(seller, SellerReliability):
         raise TypeError(f"expected SellerReliability, got {type(seller).__name__}.")
     currency = offer.price.currency
-    baseline = [
-        o.price.amount
-        for o in observations
-        if o.product_key == offer.product_key
-        and o.price.currency == currency
-        and not o.exclude_from_baseline
-        and o.observed_at < offer.observed_at
-    ]
+    baseline = clean_baseline(offer, observations)
     if len(baseline) < rules.min_samples:
         return None  # abstain: too little clean history
-    median = _median(baseline)
-    if median <= 0:
+    middle = median(baseline)
+    if middle <= 0:
         return None
-    drop = (Fraction(median) - Fraction(offer.price.amount)) / Fraction(median) * 100
+    drop = (Fraction(middle) - Fraction(offer.price.amount)) / Fraction(middle) * 100
     if drop < Fraction(rules.min_drop_percent):
         return None
     return PriceAnomaly(
         offer=offer,
-        median=Money(median, currency),
-        drop_percent=drop_percent(median, offer.price.amount),
+        median=Money(middle, currency),
+        drop_percent=drop_percent(middle, offer.price.amount),
         samples=len(baseline),
         seller=seller,
     )

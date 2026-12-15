@@ -63,7 +63,17 @@ great_deals_only = true
 # Great Deal policy (ADR 0030): what a great-deals-only rule (the general channel) accepts. An Offer
 # is a Great Deal when it is a listed product at or below its target price, a Possible Price Bug,
 # or its source post gets `min_purchase_comments` comments with a purchase word within
-# `window_minutes` (words match whole, accents and case ignored, never right after "nao").
+# `window_minutes` (words match whole, accents and case ignored, never right after "nao"). Leave the
+# three community keys out to turn the community signal off.
+#
+# With a state file (the price history), an Offer is also a Great Deal when its price is at least
+# `min_drop_percent` below the median of the same product's last `lookback_days` of prices, with at
+# least `min_samples` of them (ADR 0069):
+#
+#     [great_deals.price_drop]
+#     min_drop_percent = "25"
+#     min_samples = 3
+#     lookback_days = 90
 [great_deals]
 purchase_words = ["comprei", "peguei", "garanti", "consegui", "comprado", "pedido feito"]
 min_purchase_comments = 2

@@ -6,7 +6,10 @@ order (the first two are decided as soon as the Offer arrives):
 1. **Target price:** the Offer is a product the owner lists (by Product Key or title alias, in the
    same Market) and its price is at or below the listed target, in the same currency;
 2. **Possible Price Bug** (ADR 0005), from the Offer's classification;
-3. **Community signal:** the source post received at least ``min_purchase_comments`` purchase
+3. **Price drop:** the price is at least ``min_drop_percent`` below the clean median of the
+   Product's own price history (at least ``min_samples`` earlier observations, never a Possible
+   Price Bug), so a "from R$ 999" invented by the store never counts (ADR 0069);
+4. **Community signal:** the source post received at least ``min_purchase_comments`` purchase
    comments within ``window_minutes`` of the post (``posted_at``; the Offer's ``observed_at`` when
    the Source gives no post time). Decided when the comments arrive; routing again with
    ``great_deal=True`` gives the Destinations it adds.
@@ -14,7 +17,7 @@ order (the first two are decided as soon as the Offer arrives):
 A purchase comment contains one of the configured purchase words or phrases ("comprei", "peguei",
 "pedido feito") as whole words, accents and case ignored, and not right after a negation in the
 same clause: "nao comprei" does not count, "Nao. Comprei sim" does. Each comment counts once.
-Nothing here is hardcoded: the targets, the words, and both thresholds come from ``routing.toml``
+Nothing here is hardcoded: the targets, the words, and the thresholds come from ``routing.toml``
 (ADR 0025).
 
 Pure and zero-I/O; standard library only (ADR 0013).
@@ -27,8 +30,10 @@ import unicodedata
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from decimal import Decimal
 from enum import StrEnum
 
+from uirasu.domain.anomaly import Observation, clean_baseline, drop_percent, median
 from uirasu.domain.classification import OfferClassification
 from uirasu.domain.money import Market, Money
 from uirasu.domain.offer import Offer, offer_is_product
@@ -39,6 +44,7 @@ __all__ = [
     "GreatDealPolicy",
     "GreatDealReason",
     "GreatDealVerdict",
+    "PriceDropRules",
     "SourceComment",
     "TargetPrice",
 ]
@@ -68,6 +74,7 @@ class GreatDealReason(StrEnum):
 
     TARGET_PRICE = "target_price"
     PRICE_BUG = "price_bug"
+    PRICE_DROP = "price_drop"
     COMMUNITY_SIGNAL = "community_signal"
 
 
@@ -190,11 +197,48 @@ class CommunitySignalRules:
 
 
 @dataclass(frozen=True, slots=True)
+class PriceDropRules:
+    """How far below its own history an Offer must be, and how much history it needs (ADR 0069)."""
+
+    min_drop_percent: Decimal
+    min_samples: int
+    lookback_days: int = 90
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.min_drop_percent, Decimal) or not self.min_drop_percent.is_finite():
+            raise ValueError("min_drop_percent must be a finite Decimal.")
+        if not Decimal(0) < self.min_drop_percent < Decimal(100):
+            raise ValueError("min_drop_percent must be between 0 and 100 (exclusive).")
+        for name in ("min_samples", "lookback_days"):
+            value = getattr(self, name)
+            if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+                raise ValueError(f"{name} must be a positive int.")
+
+    @property
+    def lookback(self) -> timedelta:
+        return timedelta(days=self.lookback_days)
+
+    def drop(
+        self, offer: Offer, history: Iterable[Observation]
+    ) -> tuple[Decimal, Decimal, int] | None:
+        """``(drop_percent, median, samples)`` when ``offer`` is a price drop, else ``None``."""
+        baseline = clean_baseline(offer, history)
+        if len(baseline) < self.min_samples:
+            return None  # abstain: too little clean history
+        middle = median(baseline)  # positive: every observed price is positive Money
+        percent = drop_percent(middle, offer.price.amount)
+        if percent < self.min_drop_percent:
+            return None
+        return percent, middle, len(baseline)
+
+
+@dataclass(frozen=True, slots=True)
 class GreatDealPolicy:
     """Decides whether an Offer is a Great Deal (ADR 0030)."""
 
     targets: Sequence[TargetPrice]
     community: CommunitySignalRules | None
+    price_drop: PriceDropRules | None = None
 
     def __post_init__(self) -> None:
         targets = tuple(self.targets)
@@ -205,6 +249,8 @@ class GreatDealPolicy:
             raise ValueError("target ids must be unique.")
         if self.community is not None and not isinstance(self.community, CommunitySignalRules):
             raise ValueError("community must be CommunitySignalRules or None.")
+        if self.price_drop is not None and not isinstance(self.price_drop, PriceDropRules):
+            raise ValueError("price_drop must be PriceDropRules or None.")
         object.__setattr__(self, "targets", targets)
 
     def evaluate(
@@ -214,11 +260,13 @@ class GreatDealPolicy:
         comments: Iterable[SourceComment] = (),
         *,
         posted_at: datetime | None = None,
+        history: Iterable[Observation] = (),
     ) -> GreatDealVerdict:
         """The verdict for ``offer``.
 
         ``comments`` are those of its source post so far, and ``posted_at`` the time of that post;
-        without it the window starts at ``offer.observed_at``.
+        without it the window starts at ``offer.observed_at``. ``history`` is the price history the
+        price drop reads (observations of other Products, later ones, and price bugs are ignored).
         """
         if not isinstance(offer, Offer):
             raise TypeError(f"expected Offer, got {type(offer).__name__}.")
@@ -236,6 +284,14 @@ class GreatDealPolicy:
                 )
         if classification.is_possible_price_bug:
             return GreatDealVerdict(GreatDealReason.PRICE_BUG, "; ".join(classification.reasons))
+        if self.price_drop is not None:
+            found = self.price_drop.drop(offer, history)
+            if found is not None:
+                percent, middle, samples = found
+                return GreatDealVerdict(
+                    GreatDealReason.PRICE_DROP,
+                    f"{percent:.1f}% below the median {middle} of {samples} earlier prices",
+                )
         if self.community is not None:
             start = offer.observed_at if posted_at is None else posted_at
             count = self.community.purchase_comments(start, comments)
