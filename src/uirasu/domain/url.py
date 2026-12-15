@@ -270,6 +270,19 @@ _RETAILER_DOMAINS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("dafiti", ("dafiti.com.br",)),
     ("zattini", ("zattini.com.br",)),
     ("copag", ("copagloja.com.br",)),
+    ("epocacosmeticos", ("epocacosmeticos.com.br",)),
+    ("amobeleza", ("amobeleza.com.br",)),
+    ("paguemenos", ("paguemenos.com.br",)),
+    ("drogasil", ("drogasil.com.br",)),
+    ("drogaraia", ("drogaraia.com.br",)),
+    ("casasbahia", ("casasbahia.com.br",)),
+    ("pontofrio", ("pontofrio.com.br",)),
+    ("extra", ("extra.com.br",)),
+    ("vivo", ("store.vivo.com.br",)),
+    ("asus", ("br.store.asus.com",)),
+    ("telhanorte", ("telhanorte.com.br",)),
+    ("lojadomecanico", ("lojadomecanico.com.br",)),
+    ("nuuvem", ("nuuvem.com",)),
 )
 
 _AMAZON_ASIN_RE = re.compile(
@@ -284,6 +297,8 @@ _SHOPEE_PRODUCT_RE = re.compile(r"/product/(\d+)/(\d+)(?:/|$)")
 _ALIEXPRESS_ITEM_RE = re.compile(r"/(?:item|i)/(\d+)(?:\.html)?(?:/|$)", re.IGNORECASE)
 _KABUM_PRODUCT_RE = re.compile(r"/produto/(\d+)(?:/|$)", re.IGNORECASE)
 _MAGALU_PRODUCT_RE = re.compile(r"/p/([A-Za-z0-9]+)(?:/|$)", re.IGNORECASE)
+_VIA_PRODUCT_RE = re.compile(r"/p/(\d+)(?:/|$)", re.IGNORECASE)
+_NUUVEM_ITEM_RE = re.compile(r"^/[a-z]{2}-[a-z]{2}/item/([a-z0-9][a-z0-9-]+)$", re.IGNORECASE)
 _TERABYTE_PRODUCT_RE = re.compile(r"/produto/(\d+)(?:/|$)", re.IGNORECASE)
 # Pichau product pages are one long slug on the main site, such as
 # "/controle-gamer-tgt-ac130-pc-ps3-tgt-ac130": at least four words and a model code (a word with a
@@ -446,11 +461,22 @@ def _extract_netshoes_sku(path: str) -> tuple[str | None, str]:
     return sku.upper(), path
 
 
-def _extract_copag(path: str) -> tuple[str | None, str]:
-    """Copag Loja (VTEX) product pages: ``/<slug>/p``."""
+def _extract_vtex_product(path: str) -> tuple[str | None, str]:
+    """VTEX product pages: ``/<slug>/p`` (Copag, Época, Amo Beleza, Pague Menos, Telhanorte)."""
     parts = [part for part in path.split("/") if part]
     if len(parts) == 2 and parts[1].lower() == "p" and len(parts[0]) >= 3:
         return parts[0].lower(), path
+    return None, path
+
+
+def _extract_slug_html_product(path: str) -> tuple[str | None, str]:
+    """Single-segment ``/<multi-word-slug>.html`` product pages (Drogasil, Droga Raia, ASUS)."""
+    if not path.startswith("/") or path.count("/") != 1 or not path.lower().endswith(".html"):
+        return None, path
+    slug = path[1:-5].lower()
+    words = [w for w in slug.split("-") if w]
+    if len(words) >= 3 and all(w.isascii() and w.isalnum() for w in words):
+        return slug, path
     return None, path
 
 
@@ -480,7 +506,20 @@ _NATIVE_ID_EXTRACTORS: Mapping[str, Callable[[str], tuple[str | None, str]]] = M
         "centauro": _extract_centauro,
         "dafiti": _extract_numeric_html_product,
         "zattini": _extract_netshoes_sku,
-        "copag": _extract_copag,
+        "copag": _extract_vtex_product,
+        "epocacosmeticos": _extract_vtex_product,
+        "amobeleza": _extract_vtex_product,
+        "paguemenos": _extract_vtex_product,
+        "drogasil": _extract_slug_html_product,
+        "drogaraia": _extract_slug_html_product,
+        "casasbahia": _extract_regex(_VIA_PRODUCT_RE),
+        "pontofrio": _extract_regex(_VIA_PRODUCT_RE),
+        "extra": _extract_regex(_VIA_PRODUCT_RE),
+        "vivo": _extract_regex(_MAGALU_PRODUCT_RE, lower=True),
+        "asus": _extract_slug_html_product,
+        "telhanorte": _extract_vtex_product,
+        "lojadomecanico": _extract_regex(_KABUM_PRODUCT_RE),
+        "nuuvem": _extract_regex(_NUUVEM_ITEM_RE, lower=True),
     }
 )
 
