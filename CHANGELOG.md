@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Decided
 
+- ADR 0070: a Coupon is its own type, recognized by the engine and published only with its facts (store, code, discount, minimum, validity), with the store's coupon page as link, edited to ended by source signal or written validity, once per validity (#192).
 - ADR 0069: an Offer is also a Great Deal when its price is at least `min_drop_percent` below the clean median of its own price history (`[great_deals.price_drop]` in `routing.toml`); the community signal becomes optional (amends ADR 0030).
 - ADR 0066: until an official API delivers the image, the post carries the photo from the app's own link preview, inside the post, with the link in a button (amends ADR 0049).
 
