@@ -43,7 +43,13 @@ from uirasu.app.retry import RetryPolicy
 from uirasu.config.loader import UirasuConfig
 from uirasu.domain.anomaly import AnomalyRules, PriceAnomaly, detect_anomaly, drop_percent
 from uirasu.domain.classification import OfferClassification, classify_offer
-from uirasu.domain.coupon import Coupon, coupon_page, parse_coupons, says_ended
+from uirasu.domain.coupon import (
+    Coupon,
+    coupon_page,
+    ended_codes,
+    parse_coupons,
+    says_ended,
+)
 from uirasu.domain.great_deal import SourceComment
 from uirasu.domain.money import MARKET_BR, Market
 from uirasu.domain.niche import UNCATEGORIZED
@@ -343,16 +349,25 @@ class Engine:
         brought = self.coupons.by_post(event.source, event.post_id)
         if brought:  # the source sent the post again: it was edited
             codes = {c.code for c in found}
-            ended = says_ended(event.text)
-            for stored in brought:
-                if stored.ended_at is None and (ended or stored.coupon.code not in codes):
+            live = [s for s in brought if s.ended_at is None]
+            said = ended_codes(event.text, [s.coupon.code for s in live])
+            if said == frozenset():  # "esgotado" naming no code: the whole post ended
+                said = frozenset(s.coupon.code for s in live)
+            for stored in live:
+                if stored.coupon.code in (said or ()) or stored.coupon.code not in codes:
                     await self._end_coupon(where, stored)
             known = {s.coupon.code for s in brought}
             found = tuple(c for c in found if c.code not in known)
+        elif found and says_ended(event.text):
+            self._note(f"{where}: coupons already ended in the post, not published")
+            return
         for coupon in found:
             await self._publish_coupon(where, event, coupon)
 
     async def _publish_coupon(self, where: str, event: PostText, coupon: Coupon) -> None:
+        if coupon.valid_until is not None and coupon.valid_until <= self.clock():
+            self._note(f"{where}: coupon {coupon.code} already expired, not published")
+            return
         live = self.coupons.find_live(coupon.store, coupon.code, event.posted_at)
         if live is not None:
             self._note(f"{where}: coupon {coupon.code} already published, skipped")
@@ -367,30 +382,35 @@ class Engine:
         if not destinations:
             self._note(f"{where}: coupon {coupon.code} has no destination")
             return
-        stored = self.coupons.save(
-            coupon, source=event.source, post_id=event.post_id, seen_at=event.posted_at
-        )
         # The store's own page, never the post's link (ADR 0071); None: the code goes out alone.
         message = self.formatter.coupon(coupon, link=coupon_page(coupon.store), market=self.market)
+        stored: StoredCoupon | None = None
         for destination in destinations:
             publisher = self.publishers[destination.publisher]
             publication_id = await self.retry.call(
                 lambda: publisher.publish(destination, message),  # noqa: B023
                 what=f"publish to {destination.id}",
             )
+            if stored is None:  # saved after its first delivery: a failed one never blocks it
+                stored = self.coupons.save(
+                    coupon, source=event.source, post_id=event.post_id, seen_at=event.posted_at
+                )
             self.coupons.add_publication(
                 stored.id, Publication(destination.id, publication_id, self.clock())
             )
 
     async def _coupon_comments(self, event: NewComments, brought: tuple[StoredCoupon, ...]) -> None:
-        """A comment that says a coupon ended ends the coupon it names, or the post's only one."""
+        """A comment that says a coupon ended ends the codes it names, or the post's only one."""
         where = f"{event.source}/{event.post_id}"
         live = [c for c in brought if c.ended_at is None]
         for comment in event.comments:
-            if not says_ended(comment.text):
+            said = ended_codes(comment.text, [c.coupon.code for c in live])
+            if said is None:
                 continue
-            named = [c for c in live if c.coupon.code in comment.text.upper()]
-            for stored in named or (live if len(live) == 1 else []):
+            named = [c for c in live if c.coupon.code in said]
+            if not named and len(live) == 1:  # "acabou" under the post's only coupon
+                named = live[:]
+            for stored in named:
                 await self._end_coupon(where, stored)
                 live.remove(stored)
 

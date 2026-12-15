@@ -212,3 +212,77 @@ def test_a_publication_whose_destination_left_the_configuration_is_not_edited() 
     )
     assert asyncio.run(later.expire_coupons(T0 + timedelta(days=2))) == 1
     assert any("destination public-general is gone" in note for note in later.notes)
+
+
+def test_an_edited_post_that_says_one_code_ended_ends_only_that_one() -> None:
+    eng, out, _ = engine()
+    two = "Cupons Mercado Livre\n\nR$ 30 OFF em R$ 299: AAA111\nR$ 50 OFF em R$ 499: BBB222"
+    edited = (
+        "Cupons Mercado Livre\n\nR$ 30 OFF em R$ 299: AAA111 (esgotado)\n"
+        "R$ 50 OFF em R$ 499: BBB222"
+    )
+    run(eng.handle(text("1", two)), eng.handle(text("1", edited)))
+    edits = out.getvalue().split("== edit")[1:]
+    assert len(edits) == 1
+    assert "Cupom: AAA111" in edits[0]
+
+
+def test_a_post_that_already_says_it_ended_is_not_published() -> None:
+    eng, out, _ = engine()
+    run(eng.handle(text("1", "❌ ESGOTADO\n\n" + MELI)))
+    assert out.getvalue() == ""
+    assert any("already ended" in note for note in eng.notes)
+
+
+def test_a_coupon_whose_written_validity_already_passed_is_not_published() -> None:
+    eng, out, clock = engine()
+    clock.now = T0 + timedelta(days=10)  # the collector was late
+    run(eng.handle(text("1", SHOPEE + "\n\nVálido até 16/12")))
+    assert out.getvalue() == ""
+    assert any("already expired" in note for note in eng.notes)
+
+
+def test_a_failed_publication_does_not_block_the_coupon() -> None:
+    class Down:
+        async def publish(self, destination: object, message: object) -> str:
+            raise ConnectionError("down")
+
+        async def edit(self, publication_id: str, message: object) -> None:  # pragma: no cover
+            raise AssertionError
+
+    from uirasu.app.retry import RetryPolicy
+
+    coupons = InMemoryCouponRepository()
+    down = Engine(
+        CONFIG,
+        {"terminal": Down()},
+        InMemoryOfferRepository(),
+        coupons=coupons,
+        retry=RetryPolicy(attempts=1),
+    )
+    with pytest.raises(ConnectionError):
+        run(down.handle(text("1", MELI)))
+    out = io.StringIO()
+    up = Engine(
+        CONFIG, {"terminal": TerminalPublisher(out)}, InMemoryOfferRepository(), coupons=coupons
+    )
+    run(up.handle(text("2", MELI, T0 + timedelta(minutes=5))))
+    assert out.getvalue().count("== publish") == 1
+
+
+def test_a_comment_naming_a_longer_code_does_not_end_a_shorter_one() -> None:
+    eng, out, _ = engine()
+    two = "Cupons Mercado Livre\n\nR$ 30 OFF em R$ 299: AAAA\nR$ 50 OFF em R$ 499: AAAAB"
+    comment = SourceComment(T0 + timedelta(minutes=5), "o AAAAB esgotou")
+    run(eng.handle(text("1", two)), eng.handle(NewComments("example", "1", T0, (comment,))))
+    edits = out.getvalue().split("== edit")[1:]
+    assert len(edits) == 1
+    assert "Cupom: AAAAB" in edits[0]
+
+
+def test_a_comment_naming_every_code_ends_them_all() -> None:
+    eng, out, _ = engine()
+    two = "Cupons Mercado Livre\n\nR$ 30 OFF em R$ 299: AAA111\nR$ 50 OFF em R$ 499: BBB222"
+    comment = SourceComment(T0 + timedelta(minutes=5), "AAA111 e BBB222 esgotaram, expirou tudo")
+    run(eng.handle(text("1", two)), eng.handle(NewComments("example", "1", T0, (comment,))))
+    assert out.getvalue().count("== edit") == 2

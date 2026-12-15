@@ -18,7 +18,11 @@ and whether a capped percentage keeps its cap.
    that did not become an Offer. The post's links never reach the engine, so another affiliate's link cannot leak.
 2. **Ended by the source:** when a post is edited, the Source sends the same `PostText` again with the same `post_id`;
    the engine reads it again, and an end signal ("esgotado", "expirado") or a code that disappeared ends the Coupon.
-   Comments (`NewComments`) are read for the same signals.
+   Comments (`NewComments`) are read for the same signals. An end signal ends the codes named on
+   its line; an edited post that says it ended without naming a code ends all its Coupons, and a
+   comment that names none ends the post's Coupon only when the post has one. A post that already
+   says it ended when it first arrives is not published, nor is a Coupon whose written validity has
+   passed (a written hour earlier than the post's hour is the next day).
 3. **Stores and coupon pages live in the domain code** (`domain/coupon.py`): the store aliases ("Mercado Livre",
    "Magalu") and each store's coupon page. A store **without a coupon page** (iFood) is published **with the code only,
    without a link**. The owner approves the list of pages before it ships.
@@ -56,6 +60,11 @@ must be findable and endable on its own; and "15% OFF" without its cap promises 
 - Dropping the cap (rejected: misleading).
 
 ## Consequences
+
+- The link is the store's coupon page without affiliate for now: no store with a coupon page has an
+  affiliate program in use (Mercado Livre is untagged, ADR 0061), so the owner's affiliate link on
+  coupon pages comes with the first such program.
+- A Coupon is saved after its first delivery, so a publication that fails never blocks it.
 
 - The Source contract gains `PostText`; Sources that never send it keep working.
 - The runner gets its first periodic task, cancelled with the Source.

@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta, timezone
 from decimal import Decimal
@@ -37,6 +38,7 @@ __all__ = [
     "Coupon",
     "coupon_key",
     "coupon_page",
+    "ended_codes",
     "parse_coupons",
     "says_ended",
 ]
@@ -66,7 +68,22 @@ _COUPON_PAGES: dict[str, str] = {
 }
 
 _CODE_STOPWORDS = frozenset(
-    {"OFF", "APP", "CUPOM", "CUPONS", "PIX", "FRETE", "GRATIS", "LINK", "BRL", "ATIVO", "LISTA"}
+    {
+        "OFF",
+        "APP",
+        "CUPOM",
+        "CUPONS",
+        "PIX",
+        "FRETE",
+        "GRATIS",
+        "LINK",
+        "BRL",
+        "ATIVO",
+        "LISTA",
+        "SORTEIO",
+        "VIP",
+        "DISCORD",
+    }
     | {"MERCADO", "LIVRE", "MELI", "AMAZON", "KABUM", "MAGALU", "SHOPEE", "IFOOD"}
 )
 _CODE = r"(?=[A-Z0-9]*[A-Z])[A-Z0-9]{4,30}"
@@ -203,7 +220,8 @@ def _validity(text: str, posted_at: datetime) -> datetime | None:
         hour, minute = int(found.group(1)), int(found.group(2) or 0)
         if hour > 23 or minute > 59:
             return None
-        return datetime.combine(local.date(), time(hour, minute), tzinfo=SAO_PAULO)
+        when = datetime.combine(local.date(), time(hour, minute), tzinfo=SAO_PAULO)
+        return when if when > local else when + timedelta(days=1)  # "até 01h" posted at 23h
     return None
 
 
@@ -276,3 +294,18 @@ def says_ended(text: str) -> bool:
     if not isinstance(text, str):
         raise TypeError(f"text must be a string, got {type(text).__name__}.")
     return _ENDED_RE.search(_fold(text)) is not None
+
+
+def ended_codes(text: str, codes: Iterable[str]) -> frozenset[str] | None:
+    """Which of ``codes`` a source text says ended: ``None`` when it says nothing ended, else the
+    codes named on a line that says so (empty when none is named). Codes match as whole words, so
+    "AAAA" is not "AAAAB"."""
+    if not says_ended(text):
+        return None
+    wanted = tuple(codes)
+    named: set[str] = set()
+    for line in text.splitlines():
+        if says_ended(line):
+            upper = line.upper()
+            named |= {c for c in wanted if re.search(rf"(?<![A-Z0-9]){c}(?![A-Z0-9])", upper)}
+    return frozenset(named)

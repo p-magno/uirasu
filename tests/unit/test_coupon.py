@@ -217,6 +217,7 @@ class TestRealFormats:
             "Cupom Mercado Livre\n\nhttps://www.mercadopago.com.br/campanha/x",
             "🔥 Cupom Shopee\n\n🎟️ R$ 30 OFF acima de R$ 299\n🎟️ R$ 90 OFF acima de R$ 899",
             "Cupom Kabum 10% OFF em Selecionados: KABUM",  # a store name is never a code
+            "Cupom Mercado Livre\n\nR$ 30 OFF: SORTEIO",  # nor a raffle word
             "🔥 Cupom Kabum\n\n10% OFF\n\n-CUPOM: KABUM",
             "Cupom Shopee\n\nR$ 0 OFF em R$ 60: ABCD12",
             "Cupom Shopee\n\n0% OFF: ABCD12",
@@ -300,3 +301,25 @@ class TestSaysEnded:
     def test_only_text(self) -> None:
         with pytest.raises(TypeError, match="text"):
             coupon_domain.says_ended(None)  # type: ignore[arg-type]
+
+
+def test_a_written_time_already_passed_that_day_means_the_next_day() -> None:
+    late = datetime(2026, 12, 16, 2, 0, tzinfo=UTC)  # 23:00 of 15/12 in São Paulo
+    coupon = coupon_domain.parse_coupons(
+        "Cupom Shopee\n\nR$ 20 OFF em R$ 60: ABCD12\n\nVálido até 01h", posted_at=late
+    )[0]
+    assert coupon.valid_until is not None
+    local = coupon.valid_until.astimezone(SAO_PAULO)
+    assert (local.date(), local.hour) == (date(2026, 12, 16), 1)
+
+
+class TestEndedCodes:
+    def test_nothing_ended(self) -> None:
+        assert coupon_domain.ended_codes("funcionou!", ["AAA111"]) is None
+
+    def test_ended_without_naming_a_code(self) -> None:
+        assert coupon_domain.ended_codes("acabou", ["AAA111", "BBB222"]) == frozenset()
+
+    def test_only_codes_named_on_an_ended_line_and_as_whole_words(self) -> None:
+        text = "AAAA ainda funciona\no AAAAB esgotou e o bbb222 também esgotou"
+        assert coupon_domain.ended_codes(text, ["AAAA", "AAAAB", "BBB222"]) == {"AAAAB", "BBB222"}
