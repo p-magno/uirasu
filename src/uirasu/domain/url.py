@@ -165,8 +165,12 @@ AFFILIATE_SHORTENER_HOSTS: frozenset[str] = frozenset(
         "amzn.to",
         "link.amazon",
         "meli.la",
+        "mercadolivre.com",
         "tidd.ly",
         "pruuu.me",
+        "link.nike.com.br",
+        "aoferta.net",
+        "divulgador.magalu.com",
         "awin1.com",
         "www.awin1.com",
         "click.linksynergy.com",
@@ -265,6 +269,7 @@ _RETAILER_DOMAINS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("centauro", ("centauro.com.br",)),
     ("dafiti", ("dafiti.com.br",)),
     ("zattini", ("zattini.com.br",)),
+    ("copag", ("copagloja.com.br",)),
 )
 
 _AMAZON_ASIN_RE = re.compile(
@@ -441,6 +446,24 @@ def _extract_netshoes_sku(path: str) -> tuple[str | None, str]:
     return sku.upper(), path
 
 
+def _extract_copag(path: str) -> tuple[str | None, str]:
+    """Copag Loja (VTEX) product pages: ``/<slug>/p``."""
+    parts = [part for part in path.split("/") if part]
+    if len(parts) == 2 and parts[1].lower() == "p" and len(parts[0]) >= 3:
+        return parts[0].lower(), path
+    return None, path
+
+
+def _extract_copag_cart_sku(path: str, query_params: list[tuple[str, str]]) -> str | None:
+    """Copag Loja direct-cart product links: ``/checkout/cart/add?sku=<digits>``."""
+    if path.lower() != "/checkout/cart/add":
+        return None
+    for key, value in query_params:
+        if key.lower() == "sku" and value.isascii() and value.isdigit():
+            return f"sku-{value}"
+    return None
+
+
 _NATIVE_ID_EXTRACTORS: Mapping[str, Callable[[str], tuple[str | None, str]]] = MappingProxyType(
     {
         "amazon": _extract_amazon,
@@ -457,6 +480,7 @@ _NATIVE_ID_EXTRACTORS: Mapping[str, Callable[[str], tuple[str | None, str]]] = M
         "centauro": _extract_centauro,
         "dafiti": _extract_numeric_html_product,
         "zattini": _extract_netshoes_sku,
+        "copag": _extract_copag,
     }
 )
 
@@ -509,11 +533,14 @@ def _canonicalize_raw(raw_url: str) -> tuple[str, str | None, str | None]:
     native_id, canonical_path = _extract_native_id(retailer, normalized_path)
     if retailer == "pichau" and host not in _PICHAU_PRODUCT_HOSTS:
         native_id = None  # blog.pichau.com.br, lp.pichau.com.br: never a product page
+    raw_query = parse_qsl(parsed.query, keep_blank_values=True)
+    if retailer == "copag" and native_id is None:
+        native_id = _extract_copag_cart_sku(normalized_path, raw_query)
 
     kept_params = sorted(
         {
             (key, value)
-            for key, value in parse_qsl(parsed.query, keep_blank_values=True)
+            for key, value in raw_query
             if not _is_tracking_or_affiliate_param(key)
             and key.lower() not in RETAILER_AFFILIATE_PARAMS.get(retailer or "", frozenset())
         }
