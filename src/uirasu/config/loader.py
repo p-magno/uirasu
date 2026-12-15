@@ -38,7 +38,12 @@ from pydantic import (
 
 from uirasu.domain.anomaly import AnomalyRules
 from uirasu.domain.classification import PriceBugRules
-from uirasu.domain.great_deal import CommunitySignalRules, GreatDealPolicy, TargetPrice
+from uirasu.domain.great_deal import (
+    CommunitySignalRules,
+    GreatDealPolicy,
+    PriceDropRules,
+    TargetPrice,
+)
 from uirasu.domain.money import InvalidMarketError, Market, Money
 from uirasu.domain.niche import Niche, RuleNicheClassifier
 from uirasu.domain.product_key import ProductKey, ProductKeyKind
@@ -352,17 +357,34 @@ class TargetPriceConfig(_Model):
         )
 
 
-class GreatDealsConfig(_Model):
-    """The Great Deal policy: targets, and optionally the community signal (ADR 0030).
+class PriceDropConfig(_Model):
+    """``[great_deals.price_drop]``: a price this far below the Product's own history (ADR 0069)."""
 
-    The three community keys go together; leaving all three out keeps only target prices and
-    price bugs, for Sources without comments.
+    min_drop_percent: Annotated[ExactDecimal, Field(gt=0, lt=100)]
+    min_samples: Annotated[StrictInt, Field(ge=1)]
+    lookback_days: Annotated[StrictInt, Field(ge=1, le=3650)] = 90
+
+    def to_rules(self) -> PriceDropRules:
+        return PriceDropRules(
+            min_drop_percent=self.min_drop_percent,
+            min_samples=self.min_samples,
+            lookback_days=self.lookback_days,
+        )
+
+
+class GreatDealsConfig(_Model):
+    """The Great Deal policy: targets, and optionally the price drop and the community signal
+    (ADR 0030, ADR 0069).
+
+    The three community keys go together; leaving all three out turns the community signal off.
+    ``[great_deals.price_drop]`` needs the price history (a SQLite state file).
     """
 
     purchase_words: tuple[Text, ...] | None = Field(default=None, min_length=1)
     min_purchase_comments: Annotated[StrictInt, Field(ge=1)] | None = None
     window_minutes: Annotated[StrictInt, Field(ge=1, le=1440)] | None = None
     targets: tuple[TargetPriceConfig, ...] = ()
+    price_drop: PriceDropConfig | None = None
 
     @model_validator(mode="after")
     def _consistent(self) -> GreatDealsConfig:
@@ -532,6 +554,7 @@ class UirasuConfig(_Model):
         return GreatDealPolicy(
             targets=tuple(t.to_target() for t in section.targets),
             community=section.community_rules(),
+            price_drop=None if section.price_drop is None else section.price_drop.to_rules(),
         )
 
     def router(self) -> Router:

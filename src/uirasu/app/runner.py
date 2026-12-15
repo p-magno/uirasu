@@ -26,6 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from uirasu.adapters.memory_offer_repository import InMemoryOfferRepository
+from uirasu.adapters.memory_price_history import InMemoryPriceHistoryRepository
 from uirasu.adapters.sqlite_migrations import connect, migrate
 from uirasu.adapters.sqlite_repository import (
     SqliteDeduplicator,
@@ -147,7 +148,13 @@ def build_engine(
     }
     chosen = None if affiliator is None else load_affiliator(affiliator)
     if database is None:
-        engine = Engine(config, publishers, InMemoryOfferRepository(), affiliator=chosen)
+        engine = Engine(
+            config,
+            publishers,
+            InMemoryOfferRepository(),
+            affiliator=chosen,
+            price_history=InMemoryPriceHistoryRepository(),
+        )
     else:
         connection = connect(str(database))
         migrate(connection)

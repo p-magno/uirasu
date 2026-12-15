@@ -12,12 +12,14 @@ from uirasu.domain.great_deal import (
     CommunitySignalRules,
     GreatDealPolicy,
     GreatDealReason,
+    PriceDropRules,
     SourceComment,
     TargetPrice,
 )
 from uirasu.domain.money import MARKET_BR, MARKET_US, Money
 from uirasu.domain.offer import Offer, OfferNormalizer, RawOffer
 from uirasu.domain.product_key import ProductKey, ProductKeyKind, title_signature
+from uirasu.ports.price_history import PriceObservation
 
 T0 = datetime(2026, 12, 12, 12, 0, tzinfo=UTC)
 PROMO = OfferClassification(OfferKind.PROMOTION)
@@ -258,3 +260,99 @@ class TestPostTime:
     def test_post_time_must_be_aware(self, posted_at: object) -> None:
         with pytest.raises(ValueError, match="posted_at"):
             POLICY.evaluate(ORDINARY, PROMO, posted_at=posted_at)  # type: ignore[arg-type]
+
+
+@pytest.mark.unit
+class TestPriceDrop:
+    """ADR 0069: a price this far below the Product's own history is a Great Deal."""
+
+    RULES = PriceDropRules(min_drop_percent=Decimal("25"), min_samples=3)
+    DROP = GreatDealPolicy(targets=(), community=None, price_drop=RULES)
+    COOLER = "https://www.kabum.com.br/produto/900002/water-cooler"
+
+    def seen(self, amount: str, days_ago: int, *, bug: bool = False) -> PriceObservation:
+        key = offer("x", "1", url=self.COOLER).product_key
+        return PriceObservation(
+            key, Money(Decimal(amount), "BRL"), T0 - timedelta(days=days_ago), "example", bug
+        )
+
+    def history(self) -> list[PriceObservation]:
+        return [self.seen("299.90", 30), self.seen("289.90", 20), self.seen("309.90", 10)]
+
+    @pytest.mark.parametrize("price", ["224,92", "199,90", "1"])
+    def test_at_or_beyond_the_drop_is_a_great_deal(self, price: str) -> None:
+        verdict = self.DROP.evaluate(
+            offer("Cooler", price, self.COOLER), PROMO, history=self.history()
+        )
+        assert verdict.reason is GreatDealReason.PRICE_DROP
+        assert "median 299.90 of 3 earlier prices" in verdict.detail
+
+    @pytest.mark.parametrize("price", ["224,93", "289,90", "399,90"])
+    def test_a_smaller_drop_is_not(self, price: str) -> None:
+        verdict = self.DROP.evaluate(
+            offer("Cooler", price, self.COOLER), PROMO, history=self.history()
+        )
+        assert not verdict.is_great_deal
+
+    def test_exactly_at_the_threshold_is_a_great_deal(self) -> None:
+        round_history = [self.seen(a, d) for a, d in (("300", 30), ("290", 20), ("310", 10))]
+        exact = self.DROP.evaluate(
+            offer("Cooler", "225,00", self.COOLER), PROMO, history=round_history
+        )
+        above = self.DROP.evaluate(
+            offer("Cooler", "225,01", self.COOLER), PROMO, history=round_history
+        )
+        assert (exact.reason, above.reason) == (GreatDealReason.PRICE_DROP, None)
+
+    def test_too_little_history_abstains(self) -> None:
+        verdict = self.DROP.evaluate(
+            offer("Cooler", "9,90", self.COOLER), PROMO, history=self.history()[:2]
+        )
+        assert not verdict.is_great_deal
+
+    def test_price_bugs_and_later_prices_never_enter_the_median(self) -> None:
+        noisy = [
+            *self.history()[:2],
+            self.seen("9.90", 5, bug=True),
+            PriceObservation(
+                self.history()[0].product_key, Money(Decimal("999"), "BRL"), T0, "other", False
+            ),
+        ]
+        verdict = self.DROP.evaluate(offer("Cooler", "99,90", self.COOLER), PROMO, history=noisy)
+        assert not verdict.is_great_deal  # only 2 clean earlier prices
+
+    def test_another_products_history_does_not_count(self) -> None:
+        verdict = self.DROP.evaluate(offer("Mouse", "9,90"), PROMO, history=self.history())
+        assert not verdict.is_great_deal
+
+    def test_without_the_rules_no_history_is_read(self) -> None:
+        verdict = POLICY.evaluate(
+            offer("Cooler", "9,90", self.COOLER), PROMO, history=self.history()
+        )
+        assert not verdict.is_great_deal
+
+    def test_a_price_bug_keeps_its_own_reason(self) -> None:
+        verdict = self.DROP.evaluate(
+            offer("Cooler", "9,90", self.COOLER), BUG, history=self.history()
+        )
+        assert verdict.reason is GreatDealReason.PRICE_BUG
+
+    @pytest.mark.parametrize(
+        "kwargs",
+        [
+            {"min_drop_percent": Decimal("0"), "min_samples": 3},
+            {"min_drop_percent": Decimal("100"), "min_samples": 3},
+            {"min_drop_percent": Decimal("NaN"), "min_samples": 3},
+            {"min_drop_percent": 25, "min_samples": 3},
+            {"min_drop_percent": Decimal("25"), "min_samples": 0},
+            {"min_drop_percent": Decimal("25"), "min_samples": True},
+            {"min_drop_percent": Decimal("25"), "min_samples": 3, "lookback_days": 0},
+        ],
+    )
+    def test_invalid_rules(self, kwargs: dict[str, object]) -> None:
+        with pytest.raises(ValueError, match="must be"):
+            PriceDropRules(**kwargs)  # type: ignore[arg-type]
+
+    def test_the_policy_checks_its_rules(self) -> None:
+        with pytest.raises(ValueError, match="price_drop"):
+            GreatDealPolicy(targets=(), community=None, price_drop="25%")  # type: ignore[arg-type]

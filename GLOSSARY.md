@@ -105,7 +105,7 @@ A store whose affiliate rules forbid the same **Offer** in two channels for the 
 _Avoid_: Exclusive store, one-channel shop
 
 **Great Deal**:
-An **Offer** good enough for a great-deals-only **Routing Rule** (such as the one feeding a general channel): its price is at or below a target price the owner lists for the product, it is a **Possible Price Bug**, or its source post receives enough purchase comments within minutes (the community signal).
+An **Offer** good enough for a great-deals-only **Routing Rule** (such as the one feeding a general channel): its price is at or below a target price the owner lists for the product, it is a **Possible Price Bug**, its price is clearly below the median of the same product's earlier prices (the price drop, ADR 0069), or its source post receives enough purchase comments within minutes (the community signal, optional).
 _Avoid_: Top deal, hot deal, best offer
 
 **Storefront**:

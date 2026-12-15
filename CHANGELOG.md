@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Decided
 
+- ADR 0069: an Offer is also a Great Deal when its price is at least `min_drop_percent` below the clean median of its own price history (`[great_deals.price_drop]` in `routing.toml`); the community signal becomes optional (amends ADR 0030).
 - ADR 0066: until an official API delivers the image, the post carries the photo from the app's own link preview, inside the post, with the link in a button (amends ADR 0049).
 
 ### Fixed
@@ -24,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Without a state file, the runner keeps the price history in memory, so `[great_deals.price_drop]` and the anomaly detector work in the demo too.
 - The niche tag of an alert is in the market language (`#perifericos`, `#moda`), from a per-locale table; a Niche with no tag in that language gets none, never its English id (ADR 0032).
 - The short-link resolver stops at the first product link it finds in a redirect and takes it from the `Location` header, without requesting the store page or its `robots.txt` (ADR 0065).
 
