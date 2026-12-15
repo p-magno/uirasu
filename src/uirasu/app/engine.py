@@ -46,8 +46,10 @@ from uirasu.domain.great_deal import SourceComment
 from uirasu.domain.money import MARKET_BR, Market
 from uirasu.domain.offer import Deduplicator, Offer, OfferError, OfferNormalizer, offer_is_product
 from uirasu.domain.resale import ResaleOpportunity, find_resale_opportunities
-from uirasu.domain.routing import AlertKind
+from uirasu.domain.routing import AlertKind, Destination
 from uirasu.domain.seller import SellerInfo, SellerReliability, evaluate_seller
+from uirasu.domain.url import CanonicalUrl
+from uirasu.domain.watch import WatchMatch, find_watch_matches
 from uirasu.formatting.formatter import Formatter
 from uirasu.ports.affiliator import Affiliator, publishable_link
 from uirasu.ports.offer_repository import OfferRepository, Publication, PublishedAlert
@@ -82,10 +84,11 @@ class _Decision:
     niche: str
     seller: SellerReliability
     alerts: tuple[tuple[AlertKind, Found], ...]
+    watch_matches: tuple[WatchMatch, ...] = ()
     suppressed_anomaly: PriceAnomaly | None = None
 
 
-Found = ResaleOpportunity | PriceAnomaly | None
+Found = ResaleOpportunity | PriceAnomaly | WatchMatch | None
 
 
 def _published_alert(kind: AlertKind, found: Found) -> PublishedAlert:
@@ -94,6 +97,8 @@ def _published_alert(kind: AlertKind, found: Found) -> PublishedAlert:
         return PublishedAlert(kind, curated_item_id=found.item.id)
     if isinstance(found, PriceAnomaly):
         return PublishedAlert(kind, anomaly_median=found.median, anomaly_samples=found.samples)
+    if isinstance(found, WatchMatch):
+        return PublishedAlert(kind, watch_rule_id=found.rule.id)
     return PublishedAlert(kind)
 
 
@@ -119,6 +124,7 @@ class Engine:
         self._rules = self.config.price_bug_rules()
         self._niches = self.config.niche_classifier()
         self._curated = self.config.curated_items_for_radar()
+        self._watches = self.config.watch_rules()
         self._policy = self.config.great_deal_policy()
         anomaly = self.config.anomaly
         self._anomaly_rules: AnomalyRules | None = None if anomaly is None else anomaly.to_rules()
@@ -176,11 +182,14 @@ class Engine:
             elif anomaly is not None:
                 suppressed = anomaly
         alerts.append((AlertKind(classification.kind.value), None))
+        niche = self._niches.classify(offer.title).niche
+        watch_matches = find_watch_matches(offer, self._watches, niche=niche)
         return _Decision(
             classification=classification,
-            niche=self._niches.classify(offer.title).niche,
+            niche=niche,
             seller=seller,
             alerts=tuple(alerts),
+            watch_matches=watch_matches,
             suppressed_anomaly=suppressed,
         )
 
@@ -294,12 +303,49 @@ class Engine:
         if verdict.is_great_deal:
             await self._publish(event.source, event.post_id, stored.offer, decision, True)
 
+    async def _deliver(
+        self,
+        source: str,
+        post_id: str,
+        offer: Offer,
+        url: CanonicalUrl,
+        decision: _Decision,
+        destination: Destination,
+        kind: AlertKind,
+        found: Found,
+    ) -> None:
+        """Format, publish, and record one alert to ``destination``."""
+        link = await publishable_link(destination, url, self.affiliator)
+        message = self.formatter.alert(
+            offer,
+            kind=kind,
+            link=link,
+            seller=decision.seller,
+            niche=decision.niche,
+            resale=found if isinstance(found, ResaleOpportunity) else None,
+            anomaly=found if isinstance(found, PriceAnomaly) else None,
+            watch=found if isinstance(found, WatchMatch) else None,
+            price_bug=decision.classification.is_possible_price_bug,
+        )
+        alert = _published_alert(kind, found)  # built first: a bad one never publishes
+        publisher = self.publishers[destination.publisher]
+        publication_id = await self.retry.call(
+            lambda: publisher.publish(destination, message),
+            what=f"publish to {destination.id}",
+        )
+        self.offers.add_publication(
+            source,
+            post_id,
+            Publication(destination.id, publication_id, self.clock(), alert),
+        )
+
     async def _publish(
         self, source: str, post_id: str, offer: Offer, decision: _Decision, great_deal: bool
     ) -> None:
         stored = self.offers.get(source, post_id)
         served = set() if stored is None else set(stored.destination_ids)
-        if offer.url is None:
+        url = offer.url
+        if url is None:
             self._note(f"{source}/{post_id}: no link to publish")
             return
         single = self._router.is_single_channel(offer.store)
@@ -322,30 +368,21 @@ class Engine:
                         f" to {destination.id} (one channel only, ADR 0063)"
                     )
                     continue
-                link = await publishable_link(destination, offer.url, self.affiliator)
-                message = self.formatter.alert(
-                    offer,
-                    kind=kind,
-                    link=link,
-                    seller=decision.seller,
-                    niche=decision.niche,
-                    resale=found if isinstance(found, ResaleOpportunity) else None,
-                    anomaly=found if isinstance(found, PriceAnomaly) else None,
-                    price_bug=decision.classification.is_possible_price_bug,
-                )
-                alert = _published_alert(kind, found)  # built first: a bad one never publishes
-                publisher = self.publishers[destination.publisher]
-                publication_id = await self.retry.call(
-                    lambda: publisher.publish(destination, message),  # noqa: B023 - awaited at once
-                    what=f"publish to {destination.id}",
-                )
-                self.offers.add_publication(
-                    source,
-                    post_id,
-                    Publication(destination.id, publication_id, self.clock(), alert),
-                )
+                await self._deliver(source, post_id, offer, url, decision, destination, kind, found)
                 served.add(destination.id)
                 in_a_channel = in_a_channel or (single and not destination.is_personal)
+        republish = source in self._router.third_party_sources
+        for match in decision.watch_matches:
+            for dest_id in match.rule.destinations:
+                destination = by_id[dest_id]
+                if destination.id in served:
+                    continue
+                if not (destination.is_personal or republish):
+                    continue
+                await self._deliver(
+                    source, post_id, offer, url, decision, destination, AlertKind.WATCH_MATCH, match
+                )
+                served.add(destination.id)
 
     async def add_details(
         self, source: str, post_id: str, details: Sequence[str] = (), *, ended: bool = False
@@ -382,6 +419,7 @@ class Engine:
                 niche=decision.niche,
                 resale=found if isinstance(found, ResaleOpportunity) else None,
                 anomaly=found if isinstance(found, PriceAnomaly) else None,
+                watch=found if isinstance(found, WatchMatch) else None,
                 price_bug=decision.classification.is_possible_price_bug,
                 details=details,
                 ended=ended,
@@ -406,6 +444,15 @@ class Engine:
         if median is not None and samples is not None:
             drop = drop_percent(median.amount, offer.price.amount)
             return alert.kind, PriceAnomaly(offer, median, drop, samples, decision.seller)
+        if alert.watch_rule_id is not None:
+            rule = next((r for r in self._watches if r.id == alert.watch_rule_id), None)
+            if rule is not None:
+                return alert.kind, WatchMatch(rule, offer)
+            self._note(
+                f"{where}: watch rule {alert.watch_rule_id} is gone, "
+                f"{publication.publication_id} edited as {fallback[0].value}"
+            )
+            return fallback
         if alert.curated_item_id is not None:
             opportunity = next(
                 (

@@ -14,10 +14,12 @@ import pytest
 
 from uirasu.adapters.example_source import ExampleSource
 from uirasu.adapters.memory_offer_repository import InMemoryOfferRepository
+from uirasu.adapters.sqlite_migrations import connect, migrate
+from uirasu.adapters.sqlite_repository import SqliteOfferRepository
 from uirasu.adapters.terminal_publisher import TerminalPublisher
 from uirasu.app import engine as engine_module
 from uirasu.app.engine import Engine
-from uirasu.config.loader import load_config
+from uirasu.config.loader import DestinationConfig, WatchRuleConfig, load_config
 from uirasu.demo import DEFAULT_CONFIG
 from uirasu.domain.great_deal import SourceComment
 from uirasu.domain.offer import RawOffer
@@ -233,3 +235,119 @@ def test_only_the_latest_notes_are_kept(monkeypatch: pytest.MonkeyPatch) -> None
     eng, _, _ = engine()
     run(*(eng.handle(post("1")) for _ in range(4)))
     assert eng.notes == ["example/1: replayed post, skipped"] * 2
+
+
+def test_watch_rule_publishes_to_dm_survives_restart_and_ignores_single_channel_cap() -> None:
+    dm = DestinationConfig(
+        id="roberto-dm", kind="third_party", publisher="terminal", target="12345"
+    )
+    watch = WatchRuleConfig(
+        id="air-force-1",
+        name="Nike Air Force 1",
+        market="BR",
+        required_words=("nike", "air force"),
+        excluded_words=("infantil",),
+        destinations=("roberto-dm",),
+        max_price="450.00",
+    )
+    config = CONFIG.model_copy(
+        update={
+            "destinations": (*CONFIG.destinations, dm),
+            "watches": (watch,),
+            "single_channel_stores": ("shopee",),
+        }
+    )
+    connection = connect(":memory:")
+    migrate(connection)
+    repo = SqliteOfferRepository(connection)
+    out = io.StringIO()
+    publisher = TerminalPublisher(out)
+    affiliator = Affiliating()
+    eng = Engine(config, {"terminal": publisher}, repo, affiliator=affiliator)
+
+    raw = RawOffer(
+        title="Tênis Nike Air Force 1 '07 SE",
+        price="369,00",
+        source="example",
+        observed_at=T0,
+        url="https://shopee.com.br/Tenis-Nike-Air-Force-1-i.123.456",
+        store="shopee",
+    )
+    run(eng.handle(SourcePost("example", "af1", T0, raw)))
+    stored = repo.get("example", "af1")
+    assert stored is not None
+    assert "roberto-dm" in stored.destination_ids
+    dm_pub = next(p for p in stored.publications if p.destination_id == "roberto-dm")
+    assert dm_pub.alert is not None
+    assert dm_pub.alert.watch_rule_id == "air-force-1"
+    rendered = publisher.shown(dm_pub.publication_id)
+    assert "Alerta: Nike Air Force 1 (até R$ 450,00)" in rendered
+    assert "?tag=mine-20" in rendered  # third_party destination gets affiliated link
+
+    # Simulate restart with SQLite: Phase 2 edit keeps the watch label
+    restarted = Engine(config, {"terminal": publisher}, repo, affiliator=affiliator)
+    assert asyncio.run(restarted.add_details("example", "af1", ended=True)) >= 1
+    edited = publisher.shown(dm_pub.publication_id)
+    assert "Encerrada: esgotou ou o preço subiu." in edited
+    assert "Alerta: Nike Air Force 1 (até R$ 450,00)" in edited
+
+    # If the watch rule is later removed, Phase 2 edit falls back cleanly and notes it
+    without_watch = config.model_copy(update={"watches": ()})
+    restarted_no_watch = Engine(without_watch, {"terminal": publisher}, repo, affiliator=affiliator)
+    assert asyncio.run(restarted_no_watch.add_details("example", "af1", ("Atualizado.",))) >= 1
+    assert any("watch rule air-force-1 is gone" in note for note in restarted_no_watch.notes)
+    connection.close()
+
+
+def test_watch_rule_does_not_duplicate_an_already_served_destination() -> None:
+    watch = WatchRuleConfig(
+        id="cooler-watch",
+        name="Water Cooler",
+        market="BR",
+        required_words=("water cooler",),
+        destinations=("public-hardware",),
+    )
+    config = CONFIG.model_copy(update={"watches": (watch,)})
+    repo = InMemoryOfferRepository()
+    eng = Engine(config, {"terminal": TerminalPublisher(io.StringIO())}, repo)
+    run(eng.handle(post("1")))
+    stored = repo.get("example", "1")
+    assert stored is not None
+    assert len(stored.publications) == 1
+
+
+def test_watch_rule_respects_source_republication_policy_for_third_party_dm() -> None:
+    dm = DestinationConfig(
+        id="roberto-dm", kind="third_party", publisher="terminal", target="12345"
+    )
+    watch = WatchRuleConfig(
+        id="air-force-1",
+        name="Nike Air Force 1",
+        market="BR",
+        required_words=("nike", "air force"),
+        destinations=("roberto-dm",),
+    )
+    private_sources = tuple(
+        s.model_copy(update={"third_party_republication": False}) for s in CONFIG.sources
+    )
+    config = CONFIG.model_copy(
+        update={
+            "destinations": (*CONFIG.destinations, dm),
+            "sources": private_sources,
+            "watches": (watch,),
+        }
+    )
+    repo = InMemoryOfferRepository()
+    eng = Engine(config, {"terminal": TerminalPublisher(io.StringIO())}, repo)
+    raw = RawOffer(
+        title="Tênis Nike Air Force 1 '07",
+        price="350,00",
+        source="example",
+        observed_at=T0,
+        url="https://www.amazon.com.br/dp/B0EXAMPLE1",
+        store="amazon",
+    )
+    run(eng.handle(SourcePost("example", "priv-1", T0, raw)))
+    stored = repo.get("example", "priv-1")
+    assert stored is not None
+    assert "roberto-dm" not in stored.destination_ids

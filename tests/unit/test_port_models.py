@@ -173,6 +173,17 @@ class TestPublishedAlert:
                 "anomaly_samples",
             ),
             ({"kind": RESALE, "anomaly_median": MEDIAN, "anomaly_samples": 5.0}, "anomaly_samples"),
+            ({"kind": AlertKind.WATCH_MATCH}, "watch_rule_id"),
+            ({"kind": AlertKind.WATCH_MATCH, "watch_rule_id": "   "}, "watch_rule_id"),
+            (
+                {
+                    "kind": AlertKind.WATCH_MATCH,
+                    "watch_rule_id": "air-force-1",
+                    "curated_item_id": "ssd",
+                },
+                "Watch Match",
+            ),
+            ({"kind": AlertKind.PROMOTION, "watch_rule_id": "air-force-1"}, "watch_rule_id"),
         ],
     )
     def test_invalid_alerts_are_refused(self, kwargs: dict[str, object], message: str) -> None:
@@ -188,6 +199,8 @@ class TestPublishedAlert:
         assert PublishedAlert(RESALE, curated_item_id="SSD NV2").curated_item_id == "SSD NV2"
         anomaly = PublishedAlert(RESALE, anomaly_median=MEDIAN, anomaly_samples=1)
         assert (anomaly.anomaly_median, anomaly.anomaly_samples) == (MEDIAN, 1)
+        watch = PublishedAlert(AlertKind.WATCH_MATCH, watch_rule_id="air-force-1")
+        assert watch.watch_rule_id == "air-force-1"
 
     def test_a_publication_alert_must_be_a_published_alert(self) -> None:
         with pytest.raises(ValueError, match="alert"):

@@ -74,20 +74,34 @@ class PublishedAlert:
     """The alert a publication carried, so a Phase 2 edit renders it again after a restart.
 
     A Resale Opportunity names exactly one of what it found: the ``curated_item_id`` of a curated
-    item (ADR 0004), or the ``anomaly_median`` and ``anomaly_samples`` of a Price Anomaly. Every
-    other kind carries neither.
+    item (ADR 0004), or the ``anomaly_median`` and ``anomaly_samples`` of a Price Anomaly. A
+    Watch Match names ``watch_rule_id`` (ADR 0068). Every other kind carries none of them.
     """
 
     kind: AlertKind
     curated_item_id: str | None = None
     anomaly_median: Money | None = None
     anomaly_samples: int | None = None
+    watch_rule_id: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.kind, AlertKind):
             raise ValueError(f"kind must be an AlertKind, got {self.kind!r}.")
         curated = self.curated_item_id is not None
         anomaly = self.anomaly_median is not None or self.anomaly_samples is not None
+        watch = self.watch_rule_id is not None
+        if self.kind is AlertKind.WATCH_MATCH:
+            if curated or anomaly or not watch:
+                raise ValueError(
+                    "a Watch Match alert names watch_rule_id and no curated item or Price Anomaly."
+                )
+            if not isinstance(self.watch_rule_id, str) or not self.watch_rule_id.strip():
+                raise ValueError(
+                    f"watch_rule_id must be a non-empty string, got {self.watch_rule_id!r}."
+                )
+            return
+        if watch:
+            raise ValueError("only a Watch Match alert names a watch_rule_id.")
         if self.kind is not AlertKind.RESALE_OPPORTUNITY:
             if curated or anomaly:
                 raise ValueError(

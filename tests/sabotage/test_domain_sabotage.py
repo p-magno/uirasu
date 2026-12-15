@@ -427,6 +427,34 @@ CATALOG = [
         '"netshoes": frozenset(),',
         ("tests/unit/test_url.py",),
     ),
+    Defect(
+        "watch rule ignores excluded words",
+        "src/uirasu/domain/watch.py",
+        "return not any("
+        "_contains_phrase(title_tokens, phrase) for phrase in self._excluded_phrases"
+        ")",
+        "return True",
+        ("tests/unit/test_watch.py", "tests/property/test_watch_properties.py"),
+    ),
+    Defect(
+        "watch rule ignores max_price cap",
+        "src/uirasu/domain/watch.py",
+        "        if self.max_price is not None and (\n"
+        "            offer.price.currency != self.max_price.currency"
+        " or offer.price > self.max_price\n"
+        "        ):\n"
+        "            return False",
+        "        if False:\n            return False",
+        ("tests/unit/test_watch.py", "tests/property/test_watch_properties.py"),
+    ),
+    Defect(
+        "watch alert reaches third_party destination from non-republishable source",
+        "src/uirasu/app/engine.py",
+        "                if not (destination.is_personal or republish):\n"
+        "                    continue",
+        "                if False:\n                    continue",
+        ("tests/integration/test_engine.py",),
+    ),
 ]
 
 
