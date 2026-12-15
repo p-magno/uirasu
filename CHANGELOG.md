@@ -38,6 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Copag Loja (`copagloja.com.br`: `/<slug>/p` and `/checkout/cart/add?sku=<digits>`) in `domain/url.py`, four additional affiliate shorteners in `AFFILIATE_SHORTENER_HOSTS` (`link.nike.com.br`, `mercadolivre.com`, `aoferta.net`, `divulgador.magalu.com`), and expanded `STORE_ALIASES` / `STORE_NAMES` for coupons across already-recognized stores (Nike, Adidas, Netshoes, Centauro, Dafiti, Zattini, Terabyte, Pichau, AliExpress, Copag).
 - `MessageRejectedError` in `uirasu.ports.publisher` and per-destination isolation in `Engine` and `run_once` so a single message rejected by a channel is logged and skipped instead of stopping all channels (ADR 0072).
 - Coupons as their own type, published with their facts only, edited to ended by source notice or written validity (#192, ADR 0070, ADR 0071).
 - **DORA metrics (`scripts/dora.py`, `.github/workflows/dora.yml`):** once a month

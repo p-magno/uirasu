@@ -62,6 +62,16 @@ STORE_NAMES = {
     "magalu": "Magalu",
     "shopee": "Shopee",
     "ifood": "iFood",
+    "aliexpress": "AliExpress",
+    "terabyte": "Terabyte",
+    "pichau": "Pichau",
+    "nike": "Nike",
+    "adidas": "Adidas",
+    "netshoes": "Netshoes",
+    "centauro": "Centauro",
+    "dafiti": "Dafiti",
+    "zattini": "Zattini",
+    "copag": "Copag",
 }
 
 
