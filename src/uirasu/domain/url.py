@@ -9,7 +9,7 @@ identifiers without network I/O). Uses standard-library dataclasses only
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
@@ -167,11 +167,18 @@ AFFILIATE_SHORTENER_HOSTS: frozenset[str] = frozenset(
         "meli.la",
         "tidd.ly",
         "pruuu.me",
+        "awin1.com",
+        "www.awin1.com",
+        "click.linksynergy.com",
     }
 )
 
 RETAILER_AFFILIATE_PARAMS: Mapping[str, frozenset[str]] = MappingProxyType(
-    {"terabyte": frozenset({"p", "ts"})}
+    {
+        "terabyte": frozenset({"p", "ts"}),
+        "netshoes": frozenset({"campaign", "a"}),
+        "zattini": frozenset({"campaign", "a"}),
+    }
 )
 
 # Domain suffixes mapped to canonical retailer identifiers.
@@ -252,6 +259,12 @@ _RETAILER_DOMAINS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("magalu", ("magazineluiza.com.br", "magazinevoce.com.br")),
     ("terabyte", ("terabyteshop.com.br",)),
     ("pichau", ("pichau.com.br",)),
+    ("nike", ("nike.com.br",)),
+    ("adidas", ("adidas.com.br",)),
+    ("netshoes", ("netshoes.com.br",)),
+    ("centauro", ("centauro.com.br",)),
+    ("dafiti", ("dafiti.com.br",)),
+    ("zattini", ("zattini.com.br",)),
 )
 
 _AMAZON_ASIN_RE = re.compile(
@@ -315,58 +328,147 @@ def _detect_retailer(host: str) -> str | None:
     return None
 
 
+def _extract_amazon(path: str) -> tuple[str | None, str]:
+    match = _AMAZON_ASIN_RE.search(path)
+    if match:
+        asin = match.group(1).upper()
+        return asin, f"/dp/{asin}"
+    cleaned = _AMAZON_PATH_REF_RE.sub("", path).rstrip("/")
+    return None, cleaned
+
+
+def _extract_mercado_livre(path: str) -> tuple[str | None, str]:
+    catalog = _ML_CATALOG_RE.search(path)
+    if catalog:
+        return catalog.group(1).upper(), path
+    listing = _ML_LISTING_RE.search(path)
+    if listing:
+        return f"{listing.group(1)}{listing.group(2)}".upper(), path
+    return None, path
+
+
+def _extract_shopee(path: str) -> tuple[str | None, str]:
+    for pattern in (_SHOPEE_SLUG_RE, _SHOPEE_PRODUCT_RE):
+        match = pattern.search(path)
+        if match:
+            return f"{match.group(1)}.{match.group(2)}", path
+    return None, path
+
+
+def _extract_regex(
+    pattern: re.Pattern[str], *, lower: bool = False
+) -> Callable[[str], tuple[str | None, str]]:
+    def extract(path: str) -> tuple[str | None, str]:
+        match = pattern.search(path)
+        if not match:
+            return None, path
+        value = match.group(1).lower() if lower else match.group(1)
+        return value, path
+
+    return extract
+
+
+def _extract_pichau(path: str) -> tuple[str | None, str]:
+    match = _PICHAU_PRODUCT_RE.match(path)
+    if match and any(ch.isdigit() for ch in match.group(1)):
+        return match.group(1).lower(), path
+    return None, path
+
+
+def _html_slug_suffix(path: str) -> str | None:
+    """For ``/<slug>-<code>.html`` return ``code``, else ``None`` (linear-time, no backtracking)."""
+    if not path.startswith("/") or path.count("/") != 1 or not path.lower().endswith(".html"):
+        return None
+    slug, sep, code = path[1:-5].rpartition("-")
+    if not sep or not slug or not code:
+        return None
+    return code
+
+
+def _extract_numeric_html_product(path: str) -> tuple[str | None, str]:
+    """Nike and Dafiti product pages: ``/<slug>-<6+ digits>.html``."""
+    code = _html_slug_suffix(path)
+    if code is not None and code.isascii() and code.isdigit() and len(code) >= 6:
+        return code, path
+    return None, path
+
+
+def _extract_centauro(path: str) -> tuple[str | None, str]:
+    """Centauro product pages: ``/<slug>-<6+ digits or m-code>.html``."""
+    code = _html_slug_suffix(path)
+    if code is None or not code.isascii() or len(code) < 6:
+        return None, path
+    lowered = code.lower()
+    if lowered.isdigit():
+        return lowered, path
+    if lowered.startswith("m") and lowered.isalnum() and any(ch.isdigit() for ch in lowered):
+        return lowered, path
+    return None, path
+
+
+def _extract_adidas(path: str) -> tuple[str | None, str]:
+    """Adidas product pages: ``/<slug>/<6-char article code>.html`` (letters + digits)."""
+    parts = [part for part in path.split("/") if part]
+    if len(parts) < 2 or not parts[-1].lower().endswith(".html"):
+        return None, path
+    code = parts[-1][:-5]
+    if (
+        len(code) == 6
+        and code.isascii()
+        and code.isalnum()
+        and any(ch.isdigit() for ch in code)
+        and any(ch.isalpha() for ch in code)
+    ):
+        return code.upper(), path
+    return None, path
+
+
+def _extract_netshoes_sku(path: str) -> tuple[str | None, str]:
+    """Netshoes and Zattini product pages: trailing SKU ``XXX-XXXX-XXX`` with at least one digit."""
+    segment = path.rsplit("/", 1)[-1]
+    tokens = segment.split("-")
+    if len(tokens) < 4:
+        return None, path
+    first, middle, last = tokens[-3], tokens[-2], tokens[-1]
+    if not (2 <= len(first) <= 4 and 3 <= len(middle) <= 4 and len(last) == 3):
+        return None, path
+    parts = (first, middle, last)
+    if not all(part.isascii() and part.isalnum() for part in parts):
+        return None, path
+    sku = f"{first}-{middle}-{last}"
+    if not any(ch.isdigit() for ch in sku):
+        return None, path
+    return sku.upper(), path
+
+
+_NATIVE_ID_EXTRACTORS: Mapping[str, Callable[[str], tuple[str | None, str]]] = MappingProxyType(
+    {
+        "amazon": _extract_amazon,
+        "mercado_livre": _extract_mercado_livre,
+        "shopee": _extract_shopee,
+        "aliexpress": _extract_regex(_ALIEXPRESS_ITEM_RE),
+        "kabum": _extract_regex(_KABUM_PRODUCT_RE),
+        "magalu": _extract_regex(_MAGALU_PRODUCT_RE, lower=True),
+        "terabyte": _extract_regex(_TERABYTE_PRODUCT_RE),
+        "pichau": _extract_pichau,
+        "nike": _extract_numeric_html_product,
+        "adidas": _extract_adidas,
+        "netshoes": _extract_netshoes_sku,
+        "centauro": _extract_centauro,
+        "dafiti": _extract_numeric_html_product,
+        "zattini": _extract_netshoes_sku,
+    }
+)
+
+
 def _extract_native_id(retailer: str | None, path: str) -> tuple[str | None, str]:
     """Return ``(native_id, canonical_path)`` for a recognized retailer."""
     if retailer is None:
         return None, path
-
-    if retailer == "amazon":
-        match = _AMAZON_ASIN_RE.search(path)
-        if match:
-            asin = match.group(1).upper()
-            return asin, f"/dp/{asin}"
-        cleaned = _AMAZON_PATH_REF_RE.sub("", path).rstrip("/")
-        return None, cleaned
-
-    if retailer == "mercado_livre":
-        catalog = _ML_CATALOG_RE.search(path)
-        if catalog:
-            return catalog.group(1).upper(), path
-        listing = _ML_LISTING_RE.search(path)
-        if listing:
-            return f"{listing.group(1)}{listing.group(2)}".upper(), path
+    extractor = _NATIVE_ID_EXTRACTORS.get(retailer)
+    if extractor is None:  # pragma: no cover
         return None, path
-
-    if retailer == "shopee":
-        for pattern in (_SHOPEE_SLUG_RE, _SHOPEE_PRODUCT_RE):
-            match = pattern.search(path)
-            if match:
-                return f"{match.group(1)}.{match.group(2)}", path
-        return None, path
-
-    if retailer == "aliexpress":
-        match = _ALIEXPRESS_ITEM_RE.search(path)
-        return (match.group(1), path) if match else (None, path)
-
-    if retailer == "kabum":
-        match = _KABUM_PRODUCT_RE.search(path)
-        return (match.group(1), path) if match else (None, path)
-
-    if retailer == "magalu":
-        match = _MAGALU_PRODUCT_RE.search(path)
-        return (match.group(1).lower(), path) if match else (None, path)
-
-    if retailer == "terabyte":
-        match = _TERABYTE_PRODUCT_RE.search(path)
-        return (match.group(1), path) if match else (None, path)
-
-    if retailer == "pichau":
-        match = _PICHAU_PRODUCT_RE.match(path)
-        if match and any(ch.isdigit() for ch in match.group(1)):
-            return match.group(1).lower(), path
-        return None, path
-
-    return None, path  # pragma: no cover
+    return extractor(path)
 
 
 def _canonicalize_raw(raw_url: str) -> tuple[str, str | None, str | None]:

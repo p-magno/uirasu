@@ -413,6 +413,20 @@ CATALOG = [
         '    if False:\n        return TitlePrice(None, "zero price")',
         ("tests/unit/test_feed_price.py",),
     ),
+    Defect(
+        "affiliate redirect unwrap accepts a non-product destination",
+        "src/uirasu/gateway/client.py",
+        "if key.lower() == param and _is_store_product_link(value):",
+        "if key.lower() == param:",
+        ("tests/integration/test_egress_gateway.py",),
+    ),
+    Defect(
+        "netshoes affiliate query parameters leak into the canonical url",
+        "src/uirasu/domain/url.py",
+        '"netshoes": frozenset({"campaign", "a"}),',
+        '"netshoes": frozenset(),',
+        ("tests/unit/test_url.py",),
+    ),
 ]
 
 

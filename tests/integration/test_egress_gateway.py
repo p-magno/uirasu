@@ -237,6 +237,22 @@ ROUTES: dict[tuple[str, str], Callable[[Site, web.Request], Awaitable[Any]]] = {
     ("pruuu.me", "/4jOWpTg"): _redirect(
         "http://www.pichau.com.br/processador-intel-core-i3-14100-4-core-8-threads-lga1700"
     ),
+    ("tidd.ly", "/nike-af1"): _redirect(
+        "https://www.awin1.com/cread.php?awinmid=17652&awinaffid=1408527"
+        "&ued=https://www.nike.com.br/tenis-nike-air-force-1-07-se-025814.html%3Fcor%3D55"
+        "&platform=sl",
+        status=301,
+    ),
+    ("tidd.ly", "/awin-home"): _redirect(
+        "http://www.awin1.com/cread.php?awinmid=17652&awinaffid=1408527"
+        "&ued=https://www.nike.com.br/calcados/tenis",
+        status=301,
+    ),
+    ("tenis.cc", "/netshoes-af1"): _redirect(
+        "https://click.linksynergy.com/deeplink?id=abc&mid=43984"
+        "&murl=https://www.netshoes.com.br/p/tenis-nike-air-force-JD8-8411-006%3Fcampaign%3Dafil_rakuten",
+        status=301,
+    ),
 }
 
 
@@ -392,6 +408,63 @@ def test_pichau_short_link_resolves_without_its_anti_bot_page() -> None:
         canonical = await EgressUrlResolver(gateway).resolve("http://pruuu.me/4jOWpTg")
         assert canonical.retailer == "pichau"
         assert not any(host == "www.pichau.com.br" for host, _ in site.hits)
+
+    run(test)
+
+
+def test_resolver_unwraps_awin_ued_without_visiting_awin_or_store() -> None:
+    """tidd.ly -> awin1.com/cread.php?ued=<product> resolves despite Awin robots.txt."""
+
+    async def test(gateway: EgressHttpGateway, site: Site) -> None:
+        site.robots["www.awin1.com"] = web.Response(text="User-agent: *\nDisallow: /cread.php\n")
+        site.robots["www.nike.com.br"] = web.Response(text="User-agent: *\nDisallow: /\n")
+        canonical = await EgressUrlResolver(gateway).resolve("http://tidd.ly/nike-af1")
+        assert canonical.retailer == "nike"
+        assert canonical.native_id == "025814"
+        assert (
+            canonical.value
+            == "https://www.nike.com.br/tenis-nike-air-force-1-07-se-025814.html?cor=55"
+        )
+        assert site.hits[("tidd.ly", "/nike-af1")] == 1
+        assert not any(host == "www.awin1.com" for host, _ in site.hits)
+        assert not any(host == "www.nike.com.br" for host, _ in site.hits)
+
+    run(test)
+
+
+def test_resolver_unwraps_linksynergy_murl_without_visiting_network_or_store() -> None:
+    async def test(gateway: EgressHttpGateway, site: Site) -> None:
+        site.robots["click.linksynergy.com"] = web.Response(text="User-agent: *\nDisallow: /\n")
+        canonical = await EgressUrlResolver(gateway).resolve("http://tenis.cc/netshoes-af1")
+        assert canonical.retailer == "netshoes"
+        assert canonical.native_id == "JD8-8411-006"
+        assert "campaign=" not in canonical.value
+        assert not any(host == "click.linksynergy.com" for host, _ in site.hits)
+        assert not any(host == "www.netshoes.com.br" for host, _ in site.hits)
+
+    run(test)
+
+
+def test_resolver_unwraps_direct_awin_url_without_any_request() -> None:
+    async def test(gateway: EgressHttpGateway, site: Site) -> None:
+        direct = (
+            "https://www.awin1.com/cread.php?awinmid=17652&awinaffid=1"
+            "&ued=https://www.nike.com.br/air-force-1-07-lv8-097902.html"
+        )
+        canonical = await EgressUrlResolver(gateway).resolve(direct)
+        assert canonical.native_key == "nike:097902"
+        assert site.hits == {}
+
+    run(test)
+
+
+def test_resolver_does_not_unwrap_awin_non_product_destination() -> None:
+    """When ued= is a category page (no native_id), normal robots.txt rules still apply."""
+
+    async def test(gateway: EgressHttpGateway, site: Site) -> None:
+        site.robots["www.awin1.com"] = web.Response(text="User-agent: *\nDisallow: /cread.php\n")
+        with pytest.raises(RobotsDisallowedError):
+            await EgressUrlResolver(gateway).resolve("http://tidd.ly/awin-home")
 
     run(test)
 
