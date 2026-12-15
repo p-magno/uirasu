@@ -61,6 +61,20 @@ _MONEY_TESTS = ("tests/unit/test_money.py", "tests/property/test_money_propertie
 
 CATALOG = [
     Defect(
+        "the same coupon is published again inside its validity",
+        "src/uirasu/app/engine.py",
+        "        live = self.coupons.find_live(coupon.store, coupon.code, event.posted_at)",
+        "        live = None",
+        ("tests/integration/test_engine_coupons.py",),
+    ),
+    Defect(
+        "an expired coupon is never ended by the clock",
+        "src/uirasu/app/engine.py",
+        "        expired = self.coupons.expired(now)",
+        "        expired = ()",
+        ("tests/integration/test_engine_coupons.py",),
+    ),
+    Defect(
         "a coupon of an unrecognized store (a raffle, a group invitation) is published",
         "src/uirasu/domain/coupon.py",
         "    if store is None:\n        return ()",
