@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import io
 from datetime import UTC, datetime
 from decimal import Decimal
 from types import MappingProxyType
@@ -9,10 +11,11 @@ from types import MappingProxyType
 import pytest
 
 from uirasu.adapters.memory_offer_repository import InMemoryOfferRepository
+from uirasu.adapters.terminal_publisher import TerminalPublisher
 from uirasu.domain.great_deal import SourceComment
 from uirasu.domain.money import Money
 from uirasu.domain.offer import RawOffer
-from uirasu.domain.routing import AlertKind
+from uirasu.domain.routing import AlertKind, Destination, DestinationKind
 from uirasu.ports.offer_repository import Publication, PublishedAlert
 from uirasu.ports.publisher import AlertMessage, PublicationNotFoundError
 from uirasu.ports.source import NewComments, SourcePost
@@ -83,6 +86,7 @@ class TestAlertMessage:
             ({"kind": "promotion"}, "kind"),
             ({"title": " "}, "title"),
             ({"price": None}, "price"),
+            ({"link": ""}, "link"),
             ({"link": "x" * 1001}, "link"),
             ({"coupon": ""}, "coupon"),
             ({"warnings": "check the seller"}, "not one string"),
@@ -98,10 +102,34 @@ class TestAlertMessage:
         message = AlertMessage(**{**BASE, "warnings": ["a"], "details": ["b"]})  # type: ignore[arg-type]
         assert (message.warnings, message.details) == (("a",), ("b",))
 
+    def test_a_coupon_without_a_page_has_no_link(self) -> None:
+        message = AlertMessage(**{**BASE, "link": None})
+        assert message.link is None
+
     def test_not_found_error_names_the_publication(self) -> None:
         error = PublicationNotFoundError("msg-9")
         assert error.publication_id == "msg-9"
         assert "msg-9" in str(error)
+
+
+@pytest.mark.unit
+class TestTerminalPublisher:
+    def test_omits_the_link_line_when_the_message_has_no_link(self) -> None:
+        out = io.StringIO()
+        publisher = TerminalPublisher(out)
+        message = AlertMessage(
+            kind=AlertKind.PROMOTION,
+            title="Cupom Shopee",
+            price="R$ 20 OFF",
+            link=None,
+            coupon="Cupom: ABCD12",
+        )
+        destination = Destination("coupons", DestinationKind.THIRD_PARTY, "terminal", "coupons")
+        asyncio.run(publisher.publish(destination, message))
+        assert publisher.shown("terminal-1").splitlines() == [
+            "Cupom Shopee | R$ 20 OFF",
+            "Cupom: ABCD12",
+        ]
 
 
 @pytest.mark.unit

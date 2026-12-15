@@ -13,6 +13,7 @@ from uirasu.config.feeds import FEEDS_FILE
 from uirasu.config.loader import SellersConfig
 from uirasu.domain.money import MARKET_BR
 from uirasu.domain.product_key import ProductKey, ProductKeyKind
+from uirasu.domain.routing import AlertKind
 
 EXAMPLES = Path(__file__).resolve().parents[2] / "config" / "examples"
 
@@ -332,7 +333,18 @@ class TestFailFast:
             "routing.toml: rules[1].niche: unknown niche 'garden' (not in niches.toml)"
         )
 
-    def test_classification_is_one_of_the_three(self, config_dir: Path) -> None:
+    def test_a_coupon_rule_routes_coupons(self, config_dir: Path) -> None:
+        text = (config_dir / "routing.toml").read_text(encoding="utf-8")
+        rule = '[[rules]]\nmarket = "BR"\nniche = "*"\nclassification = "coupon"\n'
+        rule += 'destinations = ["public-general"]\n\n'
+        _write(config_dir, "routing.toml", text.replace("[[rules]]", rule + "[[rules]]", 1))
+        router = load_config(config_dir).router()
+        routed = router.route(
+            market=MARKET_BR, niche="hardware", kind=AlertKind.COUPON, source="example"
+        )
+        assert [d.id for d in routed] == ["public-general"]
+
+    def test_classification_is_one_of_the_four(self, config_dir: Path) -> None:
         text = (config_dir / "routing.toml").read_text(encoding="utf-8")
         _write(config_dir, "routing.toml", text.replace('"promotion"', '"deal"'))
         assert "routing.toml: rules[1].classification" in _error(config_dir)

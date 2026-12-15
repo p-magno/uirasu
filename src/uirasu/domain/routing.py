@@ -65,6 +65,7 @@ class AlertKind(StrEnum):
     POSSIBLE_PRICE_BUG = "possible_price_bug"
     RESALE_OPPORTUNITY = "resale_opportunity"
     WATCH_MATCH = "watch_match"
+    COUPON = "coupon"
 
 
 @dataclass(frozen=True, slots=True)

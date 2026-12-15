@@ -8,6 +8,7 @@ import pytest
 
 from uirasu.config import load_config
 from uirasu.domain.money import MARKET_BR, MARKET_US
+from uirasu.domain.niche import UNCATEGORIZED
 from uirasu.domain.routing import (
     ANY_NICHE,
     AffiliateLink,
@@ -102,6 +103,32 @@ class TestRouting:
             (PERSONAL,), (RoutingRule(MARKET_BR, "hardware", RESALE, ("resale",)),), frozenset()
         )
         assert router.route(market=MARKET_BR, niche="games", kind=RESALE, source="x") == ()
+
+
+@pytest.mark.unit
+class TestCoupons:
+    """A Coupon is its own alert kind, routed by a rule of its own (ADR 0070, ADR 0071)."""
+
+    def test_coupon_kind_has_its_own_value(self) -> None:
+        assert AlertKind.COUPON.value == "coupon"
+
+    def test_a_coupon_rule_matches_any_niche(self) -> None:
+        coupons = Destination("coupons", DestinationKind.THIRD_PARTY, "terminal", "coupons")
+        router = Router(
+            destinations=(coupons, PUBLIC_ALL),
+            rules=(RoutingRule(MARKET_BR, ANY_NICHE, AlertKind.COUPON, ("coupons",)),),
+            third_party_sources=frozenset({"official-api"}),
+        )
+        routed = router.route(
+            market=MARKET_BR, niche=UNCATEGORIZED, kind=AlertKind.COUPON, source="official-api"
+        )
+        assert [d.id for d in routed] == ["coupons"]
+
+    def test_promotion_rules_do_not_match_a_coupon(self) -> None:
+        routed = ROUTER.route(
+            market=MARKET_BR, niche=UNCATEGORIZED, kind=AlertKind.COUPON, source="official-api"
+        )
+        assert routed == ()
 
 
 @pytest.mark.unit

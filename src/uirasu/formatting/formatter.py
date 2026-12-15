@@ -15,6 +15,10 @@ holds no user-facing text:
   0028), or, for a Price Anomaly of an uncurated product, its drop below the recent median and the
   median itself; then any Phase 2 enrichment.
 
+``Formatter.coupon`` renders a Coupon from its facts only (ADR 0070, ADR 0071): the store, the
+discount, the code, the minimum purchase, the cap and the validity; ``ended=True`` adds the ended
+warning, and a store without a coupon page gives a message without a link.
+
 A **Phase 2** edit calls ``alert`` again with the enrichment (``details``) or ``ended=True`` and
 sends the whole new message (ADR 0036). The same inputs always give the same message.
 """
@@ -25,7 +29,8 @@ from collections.abc import Mapping, Sequence
 from decimal import ROUND_HALF_UP, Decimal
 
 from uirasu.domain.anomaly import PriceAnomaly
-from uirasu.domain.money import format_price
+from uirasu.domain.coupon import SAO_PAULO, Coupon
+from uirasu.domain.money import MARKET_BR, Market, Money, format_price
 from uirasu.domain.niche import UNCATEGORIZED
 from uirasu.domain.offer import Offer
 from uirasu.domain.resale import ResaleOpportunity
@@ -49,6 +54,15 @@ _SELLER_KEYS = {
     ReliabilityLevel.UNREPORTED: "seller_unreported",
 }
 _ONE_DECIMAL = Decimal("0.1")
+# Store names as people write them; a brand name is the same in every locale.
+STORE_NAMES = {
+    "mercado_livre": "Mercado Livre",
+    "amazon": "Amazon",
+    "kabum": "KaBuM!",
+    "magalu": "Magalu",
+    "shopee": "Shopee",
+    "ifood": "iFood",
+}
 
 
 class Formatter:
@@ -122,6 +136,49 @@ class Formatter:
             niche=self._niche_tag(offer.market.locale, niche),
             seller=phrase(catalog, _SELLER_KEYS[level]),
             warnings=tuple(warnings),
+            details=tuple(lines),
+        )
+
+    def coupon(
+        self,
+        coupon: Coupon,
+        *,
+        link: str | None,
+        market: Market = MARKET_BR,
+        ended: bool = False,
+    ) -> AlertMessage:
+        """The message of ``coupon``, built from its facts only (ADR 0070, ADR 0071)."""
+        if not isinstance(coupon, Coupon):
+            raise TypeError(f"expected Coupon, got {type(coupon).__name__}.")
+        catalog = catalog_for(market.locale, self._catalogs)
+        if isinstance(coupon.discount, Money):
+            price = phrase(catalog, "coupon_amount", amount=_short_price(coupon.discount, market))
+        else:
+            price = phrase(catalog, "coupon_percent", percent=_number(catalog, coupon.discount))
+        lines: list[str] = []
+        if coupon.minimum is not None:
+            lines.append(
+                phrase(catalog, "coupon_minimum", minimum=format_price(coupon.minimum, market))
+            )
+        if coupon.cap is not None:
+            lines.append(phrase(catalog, "coupon_cap", cap=format_price(coupon.cap, market)))
+        if coupon.valid_until is not None:
+            local = coupon.valid_until.astimezone(SAO_PAULO)
+            lines.append(
+                phrase(
+                    catalog,
+                    "coupon_valid_until",
+                    date=local.strftime("%d/%m"),
+                    time=local.strftime("%Hh%M"),
+                )
+            )
+        return AlertMessage(
+            kind=AlertKind.COUPON,
+            title=phrase(catalog, "coupon_title", store=STORE_NAMES[coupon.store]),
+            price=price,
+            link=link,
+            coupon=phrase(catalog, "coupon", coupon=coupon.code),
+            warnings=(phrase(catalog, "coupon_ended"),) if ended else (),
             details=tuple(lines),
         )
 
@@ -204,3 +261,18 @@ def percent_text(catalog: Mapping[str, str], value: Decimal) -> str:
     whole, fraction = f"{abs(rounded):f}".split(".")
     grouped = f"{int(whole):,}".replace(",", phrase(catalog, "thousands_separator"))
     return f"{sign}{grouped}{phrase(catalog, 'decimal_separator')}{fraction}"
+
+
+def _number(catalog: Mapping[str, str], value: Decimal) -> str:
+    """A number without trailing zeros, in the catalog's decimal separator ("15", "12,5")."""
+    text = f"{value.normalize():f}"
+    return text.replace(".", catalog["decimal_separator"])
+
+
+def _short_price(money: Money, market: Market) -> str:
+    """A price without cents when it has none ("R$ 30"), else in full ("R$ 30,50")."""
+    full = format_price(money, market)
+    if money.amount == money.amount.to_integral_value():
+        separator = catalog_for(market.locale)["decimal_separator"]
+        return full.rsplit(separator, 1)[0]
+    return full
