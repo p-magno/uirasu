@@ -72,6 +72,19 @@ STORE_NAMES = {
     "dafiti": "Dafiti",
     "zattini": "Zattini",
     "copag": "Copag",
+    "epocacosmeticos": "Época Cosméticos",
+    "amobeleza": "Amo Beleza",
+    "paguemenos": "Pague Menos",
+    "drogasil": "Drogasil",
+    "drogaraia": "Droga Raia",
+    "casasbahia": "Casas Bahia",
+    "pontofrio": "Ponto",
+    "extra": "Extra",
+    "vivo": "Vivo",
+    "asus": "ASUS",
+    "telhanorte": "Telhanorte",
+    "lojadomecanico": "Loja do Mecânico",
+    "nuuvem": "Nuuvem",
 }
 
 

@@ -71,6 +71,20 @@ STORE_ALIASES: dict[str, str] = {
     "zattini": "zattini",
     "copag": "copag",
     "copag loja": "copag",
+    "epoca cosmeticos": "epocacosmeticos",
+    "amo beleza": "amobeleza",
+    "pague menos": "paguemenos",
+    "drogasil": "drogasil",
+    "droga raia": "drogaraia",
+    "drogaraia": "drogaraia",
+    "casas bahia": "casasbahia",
+    "ponto frio": "pontofrio",
+    "extra": "extra",
+    "vivo": "vivo",
+    "asus": "asus",
+    "telhanorte": "telhanorte",
+    "loja do mecanico": "lojadomecanico",
+    "nuuvem": "nuuvem",
 }
 
 # The store's own page where its coupons are claimed, without affiliate
@@ -115,6 +129,17 @@ _CODE_STOPWORDS = frozenset(
         "DAFITI",
         "ZATTINI",
         "COPAG",
+        "EPOCA",
+        "COSMETICOS",
+        "DROGASIL",
+        "DROGARAIA",
+        "CASAS",
+        "BAHIA",
+        "EXTRA",
+        "VIVO",
+        "ASUS",
+        "TELHANORTE",
+        "NUUVEM",
     }
 )
 _CODE = r"(?=[A-Z0-9]*[A-Z])[A-Z0-9]{4,30}"
