@@ -39,6 +39,7 @@ from uirasu.app.log import configure
 from uirasu.app.retry import TRANSIENT
 from uirasu.config.loader import load_config
 from uirasu.plugins import load_affiliator, load_publisher, load_source
+from uirasu.ports.publisher import MessageRejectedError
 from uirasu.ports.source import Source
 
 __all__ = ["RunReport", "main", "run_forever", "run_once"]
@@ -53,6 +54,7 @@ class RunReport:
     handled: int = 0
     malformed: int = 0
     failed: int = 0
+    rejected: int = 0
 
 
 async def run_once(source: Source, engine: Engine) -> RunReport:
@@ -71,6 +73,18 @@ async def run_once(source: Source, engine: Engine) -> RunReport:
                         "source": event.source,
                         "post_id": event.post_id,
                         "reason": str(error),
+                    },
+                )
+                continue
+            except MessageRejectedError as error:
+                report.rejected += 1
+                _log.error(
+                    "message rejected by destination",
+                    extra={
+                        "source": event.source,
+                        "post_id": event.post_id,
+                        "destination": error.destination_id,
+                        "reason": error.reason,
                     },
                 )
                 continue
@@ -102,6 +116,7 @@ async def run_once(source: Source, engine: Engine) -> RunReport:
             "handled": report.handled,
             "malformed": report.malformed,
             "failed": report.failed,
+            "rejected": report.rejected,
         },
     )
     return report

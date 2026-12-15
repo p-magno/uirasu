@@ -21,7 +21,7 @@ from typing import Protocol, runtime_checkable
 
 from uirasu.domain.routing import AlertKind, Destination
 
-__all__ = ["AlertMessage", "PublicationNotFoundError", "Publisher"]
+__all__ = ["AlertMessage", "MessageRejectedError", "PublicationNotFoundError", "Publisher"]
 
 _MAX_PART = 1000
 
@@ -73,6 +73,20 @@ class PublicationNotFoundError(LookupError):
     def __init__(self, publication_id: str) -> None:
         super().__init__(f"unknown publication {publication_id!r}")
         self.publication_id = publication_id
+
+
+class MessageRejectedError(Exception):
+    """A Destination refused one specific message (e.g. HTTP 400 from the channel, ADR 0072).
+
+    Configuration and permission failures (unknown channel, missing rights, bad token) must
+    not be wrapped in ``MessageRejectedError``: they raise so the runner stops and alerts the
+    operator.
+    """
+
+    def __init__(self, destination_id: str, reason: str) -> None:
+        super().__init__(f"destination {destination_id!r} rejected message: {reason}")
+        self.destination_id = destination_id
+        self.reason = reason
 
 
 @runtime_checkable

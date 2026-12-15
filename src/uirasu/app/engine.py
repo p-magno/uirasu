@@ -64,7 +64,7 @@ from uirasu.ports.affiliator import Affiliator, publishable_link
 from uirasu.ports.coupon_repository import CouponRepository, StoredCoupon
 from uirasu.ports.offer_repository import OfferRepository, Publication, PublishedAlert
 from uirasu.ports.price_history import PriceHistoryRepository, PriceObservation
-from uirasu.ports.publisher import Publisher
+from uirasu.ports.publisher import AlertMessage, MessageRejectedError, Publisher
 from uirasu.ports.source import NewComments, PostText, SourceEvent, SourcePost
 
 __all__ = ["Engine", "MalformedPostError"]
@@ -387,10 +387,26 @@ class Engine:
         stored: StoredCoupon | None = None
         for destination in destinations:
             publisher = self.publishers[destination.publisher]
-            publication_id = await self.retry.call(
-                lambda: publisher.publish(destination, message),  # noqa: B023
-                what=f"publish to {destination.id}",
-            )
+            try:
+                publication_id = await self.retry.call(
+                    lambda: publisher.publish(destination, message),  # noqa: B023
+                    what=f"publish to {destination.id}",
+                )
+            except MessageRejectedError as error:
+                _log.warning(
+                    "message rejected by destination",
+                    extra={
+                        "source": event.source,
+                        "post_id": event.post_id,
+                        "destination": destination.id,
+                        "reason": error.reason,
+                    },
+                )
+                self._note(
+                    f"{where}: destination {destination.id} rejected coupon"
+                    f" {coupon.code} ({error.reason})"
+                )
+                continue
             if stored is None:  # saved after its first delivery: a failed one never blocks it
                 stored = self.coupons.save(
                     coupon, source=event.source, post_id=event.post_id, seen_at=event.posted_at
@@ -414,6 +430,32 @@ class Engine:
                 await self._end_coupon(where, stored)
                 live.remove(stored)
 
+    async def _edit_publication(
+        self, where: str, destination: Destination, publication_id: str, message: AlertMessage
+    ) -> bool:
+        """Edit one published message; return False if the destination rejected it (ADR 0072)."""
+        publisher = self.publishers[destination.publisher]
+        try:
+            await self.retry.call(
+                lambda: publisher.edit(publication_id, message),
+                what=f"edit {publication_id}",
+            )
+        except MessageRejectedError as error:
+            _log.warning(
+                "edit rejected by destination",
+                extra={
+                    "publication_id": publication_id,
+                    "destination": destination.id,
+                    "reason": error.reason,
+                },
+            )
+            self._note(
+                f"{where}: destination {destination.id} rejected edit"
+                f" of {publication_id} ({error.reason})"
+            )
+            return False
+        return True
+
     async def _end_coupon(self, where: str, stored: StoredCoupon) -> None:
         """Mark the Coupon ended and edit every message of it (Phase 2, ADR 0036)."""
         self.coupons.end(stored.id, self.clock())
@@ -429,11 +471,7 @@ class Engine:
                     f"destination {publication.destination_id} is gone"
                 )
                 continue
-            publisher = self.publishers[destination.publisher]
-            await self.retry.call(
-                lambda: publisher.edit(publication.publication_id, message),  # noqa: B023
-                what=f"edit {publication.publication_id}",
-            )
+            await self._edit_publication(where, destination, publication.publication_id, message)
         self._note(f"{where}: coupon {stored.coupon.code} ended")
 
     async def expire_coupons(self, now: datetime) -> int:
@@ -453,8 +491,8 @@ class Engine:
         destination: Destination,
         kind: AlertKind,
         found: Found,
-    ) -> None:
-        """Format, publish, and record one alert to ``destination``."""
+    ) -> bool:
+        """Format, publish, and record one alert to ``destination``; False if rejected."""
         link = await publishable_link(destination, url, self.affiliator)
         message = self.formatter.alert(
             offer,
@@ -469,15 +507,32 @@ class Engine:
         )
         alert = _published_alert(kind, found)  # built first: a bad one never publishes
         publisher = self.publishers[destination.publisher]
-        publication_id = await self.retry.call(
-            lambda: publisher.publish(destination, message),
-            what=f"publish to {destination.id}",
-        )
+        try:
+            publication_id = await self.retry.call(
+                lambda: publisher.publish(destination, message),
+                what=f"publish to {destination.id}",
+            )
+        except MessageRejectedError as error:
+            _log.warning(
+                "message rejected by destination",
+                extra={
+                    "source": source,
+                    "post_id": post_id,
+                    "destination": destination.id,
+                    "reason": error.reason,
+                },
+            )
+            self._note(
+                f"{source}/{post_id}: destination {destination.id} rejected message"
+                f" ({error.reason})"
+            )
+            return False
         self.offers.add_publication(
             source,
             post_id,
             Publication(destination.id, publication_id, self.clock(), alert),
         )
+        return True
 
     async def _publish(
         self, source: str, post_id: str, offer: Offer, decision: _Decision, great_deal: bool
@@ -508,9 +563,12 @@ class Engine:
                         f" to {destination.id} (one channel only, ADR 0063)"
                     )
                     continue
-                await self._deliver(source, post_id, offer, url, decision, destination, kind, found)
+                delivered = await self._deliver(
+                    source, post_id, offer, url, decision, destination, kind, found
+                )
                 served.add(destination.id)
-                in_a_channel = in_a_channel or (single and not destination.is_personal)
+                if delivered:
+                    in_a_channel = in_a_channel or (single and not destination.is_personal)
         republish = source in self._router.third_party_sources
         for match in decision.watch_matches:
             for dest_id in match.rule.destinations:
@@ -564,12 +622,10 @@ class Engine:
                 details=details,
                 ended=ended,
             )
-            publisher = self.publishers[destination.publisher]
-            await self.retry.call(
-                lambda: publisher.edit(publication.publication_id, message),  # noqa: B023
-                what=f"edit {publication.publication_id}",
-            )
-            edited += 1
+            if await self._edit_publication(
+                where, destination, publication.publication_id, message
+            ):
+                edited += 1
         return edited
 
     def _alert_of(
