@@ -14,11 +14,20 @@ import pytest
 
 from uirasu.__main__ import main as module_main
 from uirasu.adapters.memory_offer_repository import InMemoryOfferRepository
+from uirasu.adapters.sqlite_repository import SqliteCouponRepository
 from uirasu.adapters.terminal_publisher import TerminalPublisher
 from uirasu.app.engine import Engine
 from uirasu.app.log import REDACTED, JsonFormatter, configure, redact
 from uirasu.app.retry import RetryPolicy
-from uirasu.app.runner import RunReport, build_engine, main, run_forever, run_once
+from uirasu.app.runner import (
+    COUPON_CLOCK_SECONDS,
+    RunReport,
+    build_engine,
+    expire_coupons_forever,
+    main,
+    run_forever,
+    run_once,
+)
 from uirasu.config.loader import load_config
 from uirasu.demo import DEFAULT_CONFIG
 from uirasu.domain.money import MARKET_BR
@@ -485,3 +494,72 @@ def test_expired_admissions_are_pruned_as_posts_arrive(monkeypatch: pytest.Monke
     for number in range(5):
         asyncio.run(eng.handle(post(str(number), f"Produto {number} teste")))
     assert calls == [T0, T0]
+
+
+T_CLOCK = datetime(2026, 12, 15, 12, 0, tzinfo=UTC)
+
+
+class TestCouponClock:
+    """The clock task ends expired Coupons every ten minutes (ADR 0071)."""
+
+    def test_it_asks_the_engine_on_each_tick(self, logs: io.StringIO) -> None:
+        calls: list[datetime] = []
+        waits: list[float] = []
+
+        class Clocked:
+            def clock(self) -> datetime:
+                return T_CLOCK
+
+            async def expire_coupons(self, now: datetime) -> int:
+                calls.append(now)
+                return len(calls) - 1  # nothing on the first tick, one on the second
+
+        async def record(delay: float) -> None:
+            waits.append(delay)
+
+        asyncio.run(expire_coupons_forever(Clocked(), sleep=record, passes=2))  # type: ignore[arg-type]
+        assert calls == [T_CLOCK, T_CLOCK]
+        assert waits == [COUPON_CLOCK_SECONDS] == [600.0]
+        assert [e["ended"] for e in entries(logs) if e["message"] == "coupons expired"] == [1]
+
+    def test_a_failed_tick_is_logged_and_the_clock_goes_on(self, logs: io.StringIO) -> None:
+        ticks = 0
+
+        class Failing:
+            def clock(self) -> datetime:
+                return T_CLOCK
+
+            async def expire_coupons(self, now: datetime) -> int:
+                nonlocal ticks
+                ticks += 1
+                raise ConnectionError("edit failed")
+
+        asyncio.run(expire_coupons_forever(Failing(), sleep=no_sleep, passes=2))  # type: ignore[arg-type]
+        assert ticks == 2
+        assert any(e["message"] == "coupon clock failed" for e in entries(logs))
+
+    def test_the_command_line_runs_the_clock_with_the_sources_and_stops_it(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        events: list[str] = []
+
+        async def fake_forever(source: object, engine: object, *, restart_delay: float) -> None:
+            events.append("source")
+
+        async def fake_clock(engine: object) -> None:
+            events.append("clock")
+            try:
+                await asyncio.sleep(3600)
+            except asyncio.CancelledError:
+                events.append("clock stopped")
+                raise
+
+        monkeypatch.setattr("uirasu.app.runner.run_forever", fake_forever)
+        monkeypatch.setattr("uirasu.app.runner.expire_coupons_forever", fake_clock)
+        assert main(["--config", str(DEFAULT_CONFIG)]) == 0
+        assert events == ["clock", "source", "clock stopped"]
+        logging.getLogger().handlers.clear()
+
+    def test_a_database_keeps_coupons_in_sqlite(self, tmp_path: Path) -> None:
+        engine_with_db, _ = build_engine(DEFAULT_CONFIG, None, tmp_path / "uirasu.db")
+        assert isinstance(engine_with_db.coupons, SqliteCouponRepository)

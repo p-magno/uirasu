@@ -29,6 +29,7 @@ from uirasu.adapters.memory_offer_repository import InMemoryOfferRepository
 from uirasu.adapters.memory_price_history import InMemoryPriceHistoryRepository
 from uirasu.adapters.sqlite_migrations import connect, migrate
 from uirasu.adapters.sqlite_repository import (
+    SqliteCouponRepository,
     SqliteDeduplicator,
     SqliteOfferRepository,
     SqlitePriceHistoryRepository,
@@ -134,6 +135,34 @@ async def run_forever(
             await sleep(restart_delay)
 
 
+COUPON_CLOCK_SECONDS = 600.0  # every 10 minutes (ADR 0071)
+
+
+async def expire_coupons_forever(
+    engine: Engine,
+    *,
+    interval: float = COUPON_CLOCK_SECONDS,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    passes: int | None = None,
+) -> None:
+    """The clock task: end the Coupons whose validity passed, every ``interval`` seconds.
+
+    A failed tick (an edit that could not be sent) is logged and the clock goes on; the task stops
+    when it is cancelled with the Sources. ``passes`` bounds the ticks (tests).
+    """
+    done = 0
+    while passes is None or done < passes:
+        try:
+            ended = await engine.expire_coupons(engine.clock())
+            if ended:
+                _log.info("coupons expired", extra={"ended": ended})
+        except Exception as error:  # one failed tick must not stop the clock
+            _log.warning("coupon clock failed", extra={"error_type": type(error).__name__})
+        done += 1
+        if passes is None or done < passes:
+            await sleep(interval)
+
+
 def build_engine(
     config_dir: Path, affiliator: str | None, database: Path | None = None
 ) -> tuple[Engine, list[Source]]:
@@ -165,6 +194,7 @@ def build_engine(
             affiliator=chosen,
             price_history=SqlitePriceHistoryRepository(connection),
             dedup=SqliteDeduplicator(connection, window=DEFAULT_DEDUP_WINDOW),
+            coupons=SqliteCouponRepository(connection),
         )
     sources = [load_source(s.plugin, s.id) for s in config.sources if s.plugin is not None]
     return engine, sources
@@ -195,9 +225,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.once:
             await asyncio.gather(*(run_once(s, engine) for s in sources))
         else:
-            await asyncio.gather(
-                *(run_forever(s, engine, restart_delay=args.restart_delay) for s in sources)
-            )
+            clock = asyncio.create_task(expire_coupons_forever(engine))
+            try:
+                await asyncio.gather(
+                    *(run_forever(s, engine, restart_delay=args.restart_delay) for s in sources)
+                )
+            finally:
+                clock.cancel()
+                await asyncio.gather(clock, return_exceptions=True)
 
     asyncio.run(run_all())
     return 0
