@@ -59,6 +59,18 @@ STORE_ALIASES: dict[str, str] = {
     "magazine luiza": "magalu",
     "shopee": "shopee",
     "ifood": "ifood",
+    "aliexpress": "aliexpress",
+    "terabyte": "terabyte",
+    "terabyteshop": "terabyte",
+    "pichau": "pichau",
+    "nike": "nike",
+    "adidas": "adidas",
+    "netshoes": "netshoes",
+    "centauro": "centauro",
+    "dafiti": "dafiti",
+    "zattini": "zattini",
+    "copag": "copag",
+    "copag loja": "copag",
 }
 
 # The store's own page where its coupons are claimed, without affiliate
@@ -84,7 +96,26 @@ _CODE_STOPWORDS = frozenset(
         "VIP",
         "DISCORD",
     }
-    | {"MERCADO", "LIVRE", "MELI", "AMAZON", "KABUM", "MAGALU", "SHOPEE", "IFOOD"}
+    | {
+        "MERCADO",
+        "LIVRE",
+        "MELI",
+        "AMAZON",
+        "KABUM",
+        "MAGALU",
+        "SHOPEE",
+        "IFOOD",
+        "ALIEXPRESS",
+        "TERABYTE",
+        "PICHAU",
+        "NIKE",
+        "ADIDAS",
+        "NETSHOES",
+        "CENTAURO",
+        "DAFITI",
+        "ZATTINI",
+        "COPAG",
+    }
 )
 _CODE = r"(?=[A-Z0-9]*[A-Z])[A-Z0-9]{4,30}"
 _CODE_RE = re.compile(rf"^{_CODE}$")
