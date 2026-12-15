@@ -38,6 +38,7 @@ __all__ = [
     "coupon_key",
     "coupon_page",
     "parse_coupons",
+    "says_ended",
 ]
 
 # São Paulo time is UTC-3 all year since Brazil ended daylight saving time in 2019; a fixed
@@ -86,6 +87,11 @@ _CODE_FIRST_RE = re.compile(rf"^\W*(?P<code>{_CODE})\s*[-\u2013:]\s")
 # "Cupom: X", "-Cupom X", "Código: X"; the code itself is case-sensitive,
 # so "Cupom Mercado" is no code.
 _CODE_LINE_RE = re.compile(rf"(?i:\b(?:cupom|c[oó]digo))\s*:?\s*(?P<code>{_CODE})\b")
+# A source saying a coupon ended (an edited post or a comment), accents and case folded.
+_ENDED_RE = re.compile(
+    r"\b(?:esgotad[oa]s?|esgotou|expirad[oa]s?|expirou|encerrad[oa]s?|acabou"
+    r"|nao\s+funciona|parou\s+de\s+funcionar|invalido)\b"
+)
 _COUPON_WORD_RE = re.compile(r"\bcupo(?:m|ns)\b")
 _VALID_DATE_RE = re.compile(
     r"\bv[aá]lid[oa]s?\s+at[eé]\s+(?:o\s+dia\s+)?(\d{1,2})/(\d{1,2})\b", re.IGNORECASE
@@ -263,3 +269,10 @@ def parse_coupons(text: str, *, posted_at: datetime) -> tuple[Coupon, ...]:
                 seen.add(code)
                 found.append(Coupon(store, code, discount, minimum, cap, valid_until))
     return tuple(found)
+
+
+def says_ended(text: str) -> bool:
+    """Whether a text from the source (an edited post, a comment) says a coupon ended."""
+    if not isinstance(text, str):
+        raise TypeError(f"text must be a string, got {type(text).__name__}.")
+    return _ENDED_RE.search(_fold(text)) is not None

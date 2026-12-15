@@ -1,0 +1,214 @@
+"""The engine with Coupons: read from a post's text, published once per validity, ended by the
+source or by the clock (ADR 0070, ADR 0071, #192)."""
+
+from __future__ import annotations
+
+import asyncio
+import io
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from uirasu.adapters.memory_coupon_repository import InMemoryCouponRepository
+from uirasu.adapters.memory_offer_repository import InMemoryOfferRepository
+from uirasu.adapters.terminal_publisher import TerminalPublisher
+from uirasu.app.engine import Engine
+from uirasu.config.loader import RoutingRuleConfig, load_config
+from uirasu.demo import DEFAULT_CONFIG
+from uirasu.domain.great_deal import SourceComment
+from uirasu.ports.source import NewComments, PostText
+
+pytestmark = pytest.mark.integration
+
+T0 = datetime(2026, 12, 15, 12, 0, tzinfo=UTC)
+BASE = load_config(DEFAULT_CONFIG)
+COUPON_RULE = RoutingRuleConfig(
+    market="BR", niche="*", classification="coupon", destinations=("public-general",)
+)
+CONFIG = BASE.model_copy(update={"routing_rules": (*BASE.routing_rules, COUPON_RULE)})
+MELI = (
+    "🔥 Cupom Mercado Livre\n\n💸 R$ 30 OFF acima de R$ 299\n🎟️ Cupom: AOPLFFKWFJIOQWFN\n\n"
+    "✅ Resgate aqui\nhttps://meli.la/abc"
+)
+SHOPEE = (
+    "Cupom Shopee\n\nR$ 20 OFF em R$ 60: 4L3GR14S3MF1M\n\nResgate aqui\nhttps://s.shopee.com.br/x"
+)
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = T0
+
+    def __call__(self) -> datetime:
+        return self.now
+
+
+def engine(config=CONFIG) -> tuple[Engine, io.StringIO, Clock]:
+    out = io.StringIO()
+    clock = Clock()
+    eng = Engine(
+        config,
+        {"terminal": TerminalPublisher(out)},
+        InMemoryOfferRepository(),
+        coupons=InMemoryCouponRepository(),
+        clock=clock,
+    )
+    return eng, out, clock
+
+
+def text(post_id: str, body: str, at: datetime = T0, source: str = "example") -> PostText:
+    return PostText(source, post_id, at, body)
+
+
+def run(*coroutines: object) -> None:
+    async def all_of() -> None:
+        for coroutine in coroutines:
+            await coroutine  # type: ignore[misc]
+
+    asyncio.run(all_of())
+
+
+def test_a_coupon_goes_out_with_its_facts_and_the_store_page_never_the_post_link() -> None:
+    eng, out, _ = engine()
+    run(eng.handle(text("1", MELI)))
+    shown = out.getvalue()
+    assert "== publish terminal-1 -> public-general [coupon] ==" in shown
+    assert "Cupom Mercado Livre | R$ 30 OFF" in shown
+    assert "Cupom: AOPLFFKWFJIOQWFN" in shown
+    assert "https://www.mercadolivre.com.br/cupons" in shown
+    assert "meli.la" not in shown
+    assert "Resgate aqui" not in shown  # nothing of the channel's text
+
+
+def test_a_store_without_a_coupon_page_goes_out_with_the_code_only() -> None:
+    eng, out, _ = engine()
+    run(eng.handle(text("1", SHOPEE)))
+    shown = out.getvalue()
+    assert "Cupom: 4L3GR14S3MF1M" in shown
+    assert "http" not in shown
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "🎁 SORTEIO no nosso Discord! Entre: https://discord.gg/x",
+        "Entre no nosso grupo VIP: https://t.me/+x",
+        "Bom dia, pessoal! Hoje tem live às 20h.",
+    ],
+)
+def test_channel_announcements_are_never_published(body: str) -> None:
+    eng, out, _ = engine()
+    run(eng.handle(text("1", body)))
+    assert out.getvalue() == ""
+
+
+def test_the_same_code_from_another_channel_inside_its_validity_is_not_repeated() -> None:
+    eng, out, _ = engine()
+    run(
+        eng.handle(text("1", MELI)),
+        eng.handle(text("7", MELI, T0 + timedelta(hours=3), source="example")),
+    )
+    assert out.getvalue().count("== publish") == 1
+    assert any("already published" in note for note in eng.notes)
+
+
+def test_without_a_written_validity_it_may_go_out_again_after_a_day() -> None:
+    eng, out, clock = engine()
+    run(eng.handle(text("1", MELI)))
+    clock.now = T0 + timedelta(hours=25)
+    run(eng.handle(text("2", MELI, T0 + timedelta(hours=25))))
+    assert out.getvalue().count("== publish") == 2
+
+
+def test_the_clock_ends_an_expired_coupon_and_only_once() -> None:
+    eng, out, clock = engine()
+    run(eng.handle(text("1", SHOPEE + "\n\nVálido até 15/12")))  # 23:59 São Paulo = 02:59 UTC
+    clock.now = T0 + timedelta(hours=14)
+    assert asyncio.run(eng.expire_coupons(clock.now)) == 0  # still valid
+    clock.now = T0 + timedelta(hours=15)
+    assert asyncio.run(eng.expire_coupons(clock.now)) == 1
+    assert asyncio.run(eng.expire_coupons(clock.now)) == 0
+    shown = out.getvalue()
+    assert "== edit terminal-1 -> public-general ==" in shown
+    assert "Encerrado: o cupom acabou ou venceu." in shown
+
+
+def test_an_edited_post_that_says_it_ended_ends_the_coupon() -> None:
+    eng, out, _ = engine()
+    run(
+        eng.handle(text("1", MELI)),
+        eng.handle(text("1", "❌ ESGOTADO\n\n" + MELI)),
+    )
+    shown = out.getvalue()
+    assert shown.count("== publish") == 1  # the edit is not a new coupon
+    assert "Encerrado: o cupom acabou ou venceu." in shown
+
+
+def test_an_edited_post_whose_code_disappeared_ends_that_coupon() -> None:
+    eng, out, _ = engine()
+    two = "Cupons Mercado Livre\n\nR$ 30 OFF em R$ 299: AAA111\nR$ 50 OFF em R$ 499: BBB222"
+    one = "Cupons Mercado Livre\n\nR$ 30 OFF em R$ 299: AAA111"
+    run(eng.handle(text("1", two)), eng.handle(text("1", one)))
+    shown = out.getvalue()
+    assert shown.count("== publish") == 2
+    assert shown.count("== edit") == 1
+    assert "Cupom: BBB222" in shown.split("== edit")[1]
+
+
+def test_a_comment_that_says_it_ended_ends_a_single_coupon_post() -> None:
+    eng, out, _ = engine()
+    comment = SourceComment(T0 + timedelta(minutes=5), "cupom esgotou já")
+    run(eng.handle(text("1", MELI)), eng.handle(NewComments("example", "1", T0, (comment,))))
+    assert "== edit" in out.getvalue()
+
+
+def test_a_comment_on_a_post_with_several_coupons_ends_only_the_code_it_names() -> None:
+    eng, out, _ = engine()
+    two = "Cupons Mercado Livre\n\nR$ 30 OFF em R$ 299: AAA111\nR$ 50 OFF em R$ 499: BBB222"
+    vague = SourceComment(T0 + timedelta(minutes=5), "acabou")
+    named = SourceComment(T0 + timedelta(minutes=6), "o BBB222 esgotou")
+    run(
+        eng.handle(text("1", two)),
+        eng.handle(NewComments("example", "1", T0, (vague,))),
+    )
+    assert "== edit" not in out.getvalue()
+    run(eng.handle(NewComments("example", "1", T0, (named,))))
+    edits = out.getvalue().split("== edit")[1:]
+    assert len(edits) == 1
+    assert "Cupom: BBB222" in edits[0]
+
+
+def test_without_a_coupon_rule_nothing_goes_out() -> None:
+    eng, out, _ = engine(BASE)
+    run(eng.handle(text("1", MELI)))
+    assert out.getvalue() == ""
+    assert any("no destination" in note for note in eng.notes)
+
+
+def test_a_comment_that_does_not_say_it_ended_changes_nothing() -> None:
+    eng, out, _ = engine()
+    comment = SourceComment(T0 + timedelta(minutes=5), "comprei, funcionou!")
+    run(eng.handle(text("1", MELI)), eng.handle(NewComments("example", "1", T0, (comment,))))
+    assert "== edit" not in out.getvalue()
+
+
+def test_a_publication_whose_destination_left_the_configuration_is_not_edited() -> None:
+    coupons = InMemoryCouponRepository()
+    out = io.StringIO()
+    first = Engine(
+        CONFIG, {"terminal": TerminalPublisher(out)}, InMemoryOfferRepository(), coupons=coupons
+    )
+    run(first.handle(text("1", SHOPEE)))
+    gone = CONFIG.model_copy(
+        update={
+            "destinations": tuple(d for d in CONFIG.destinations if d.id != "public-general"),
+            "routing_rules": tuple(
+                r for r in CONFIG.routing_rules if "public-general" not in r.destinations
+            ),
+        }
+    )
+    later = Engine(
+        gone, {"terminal": TerminalPublisher(out)}, InMemoryOfferRepository(), coupons=coupons
+    )
+    assert asyncio.run(later.expire_coupons(T0 + timedelta(days=2))) == 1
+    assert any("destination public-general is gone" in note for note in later.notes)

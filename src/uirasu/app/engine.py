@@ -38,12 +38,15 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
+from uirasu.adapters.memory_coupon_repository import InMemoryCouponRepository
 from uirasu.app.retry import RetryPolicy
 from uirasu.config.loader import UirasuConfig
 from uirasu.domain.anomaly import AnomalyRules, PriceAnomaly, detect_anomaly, drop_percent
 from uirasu.domain.classification import OfferClassification, classify_offer
+from uirasu.domain.coupon import Coupon, coupon_page, parse_coupons, says_ended
 from uirasu.domain.great_deal import SourceComment
 from uirasu.domain.money import MARKET_BR, Market
+from uirasu.domain.niche import UNCATEGORIZED
 from uirasu.domain.offer import Deduplicator, Offer, OfferError, OfferNormalizer, offer_is_product
 from uirasu.domain.resale import ResaleOpportunity, find_resale_opportunities
 from uirasu.domain.routing import AlertKind, Destination
@@ -52,6 +55,7 @@ from uirasu.domain.url import CanonicalUrl
 from uirasu.domain.watch import WatchMatch, find_watch_matches
 from uirasu.formatting.formatter import Formatter
 from uirasu.ports.affiliator import Affiliator, publishable_link
+from uirasu.ports.coupon_repository import CouponRepository, StoredCoupon
 from uirasu.ports.offer_repository import OfferRepository, Publication, PublishedAlert
 from uirasu.ports.price_history import PriceHistoryRepository, PriceObservation
 from uirasu.ports.publisher import Publisher
@@ -116,6 +120,7 @@ class Engine:
     retry: RetryPolicy = field(default_factory=RetryPolicy)
     price_history: PriceHistoryRepository | None = None
     dedup: OfferDeduplicator | None = None
+    coupons: CouponRepository = field(default_factory=InMemoryCouponRepository)
     clock: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
     notes: list[str] = field(default_factory=list)
 
@@ -307,6 +312,10 @@ class Engine:
         )
 
     async def _on_comments(self, event: NewComments) -> None:
+        brought = self.coupons.by_post(event.source, event.post_id)
+        if brought:
+            await self._coupon_comments(event, brought)
+            return
         stored = self.offers.get(event.source, event.post_id)
         if stored is None:
             self._note(f"{event.source}/{event.post_id}: comments on an unknown post")
@@ -328,7 +337,91 @@ class Engine:
             await self._publish(event.source, event.post_id, stored.offer, decision, True)
 
     async def _on_text(self, event: PostText) -> None:
-        self._note(f"{event.source}/{event.post_id}: text event")
+        """Coupons of a post's text (ADR 0070, ADR 0071); a text seen again is an edited post."""
+        where = f"{event.source}/{event.post_id}"
+        found = parse_coupons(event.text, posted_at=event.posted_at)
+        brought = self.coupons.by_post(event.source, event.post_id)
+        if brought:  # the source sent the post again: it was edited
+            codes = {c.code for c in found}
+            ended = says_ended(event.text)
+            for stored in brought:
+                if stored.ended_at is None and (ended or stored.coupon.code not in codes):
+                    await self._end_coupon(where, stored)
+            known = {s.coupon.code for s in brought}
+            found = tuple(c for c in found if c.code not in known)
+        for coupon in found:
+            await self._publish_coupon(where, event, coupon)
+
+    async def _publish_coupon(self, where: str, event: PostText, coupon: Coupon) -> None:
+        live = self.coupons.find_live(coupon.store, coupon.code, event.posted_at)
+        if live is not None:
+            self._note(f"{where}: coupon {coupon.code} already published, skipped")
+            return
+        destinations = self._router.route(
+            market=self.market,
+            niche=UNCATEGORIZED,
+            kind=AlertKind.COUPON,
+            source=event.source,
+            store=coupon.store,
+        )
+        if not destinations:
+            self._note(f"{where}: coupon {coupon.code} has no destination")
+            return
+        stored = self.coupons.save(
+            coupon, source=event.source, post_id=event.post_id, seen_at=event.posted_at
+        )
+        # The store's own page, never the post's link (ADR 0071); None: the code goes out alone.
+        message = self.formatter.coupon(coupon, link=coupon_page(coupon.store), market=self.market)
+        for destination in destinations:
+            publisher = self.publishers[destination.publisher]
+            publication_id = await self.retry.call(
+                lambda: publisher.publish(destination, message),  # noqa: B023
+                what=f"publish to {destination.id}",
+            )
+            self.coupons.add_publication(
+                stored.id, Publication(destination.id, publication_id, self.clock())
+            )
+
+    async def _coupon_comments(self, event: NewComments, brought: tuple[StoredCoupon, ...]) -> None:
+        """A comment that says a coupon ended ends the coupon it names, or the post's only one."""
+        where = f"{event.source}/{event.post_id}"
+        live = [c for c in brought if c.ended_at is None]
+        for comment in event.comments:
+            if not says_ended(comment.text):
+                continue
+            named = [c for c in live if c.coupon.code in comment.text.upper()]
+            for stored in named or (live if len(live) == 1 else []):
+                await self._end_coupon(where, stored)
+                live.remove(stored)
+
+    async def _end_coupon(self, where: str, stored: StoredCoupon) -> None:
+        """Mark the Coupon ended and edit every message of it (Phase 2, ADR 0036)."""
+        self.coupons.end(stored.id, self.clock())
+        message = self.formatter.coupon(
+            stored.coupon, link=coupon_page(stored.coupon.store), market=self.market, ended=True
+        )
+        destinations = {d.id: d for d in self._router.destinations}
+        for publication in stored.publications:
+            destination = destinations.get(publication.destination_id)
+            if destination is None:
+                self._note(
+                    f"{where}: publication {publication.publication_id} not edited, "
+                    f"destination {publication.destination_id} is gone"
+                )
+                continue
+            publisher = self.publishers[destination.publisher]
+            await self.retry.call(
+                lambda: publisher.edit(publication.publication_id, message),  # noqa: B023
+                what=f"edit {publication.publication_id}",
+            )
+        self._note(f"{where}: coupon {stored.coupon.code} ended")
+
+    async def expire_coupons(self, now: datetime) -> int:
+        """End every Coupon whose validity passed at ``now`` (the clock task, ADR 0071)."""
+        expired = self.coupons.expired(now)
+        for stored in expired:
+            await self._end_coupon(f"{stored.source}/{stored.post_id}", stored)
+        return len(expired)
 
     async def _deliver(
         self,

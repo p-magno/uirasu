@@ -281,3 +281,22 @@ class TestCouponChecks:
             coupon_domain.parse_coupons(None, posted_at=T0)  # type: ignore[arg-type]
         with pytest.raises(ValueError, match="posted_at"):
             coupon_domain.parse_coupons("x", posted_at=datetime(2026, 12, 15))
+
+
+class TestSaysEnded:
+    @pytest.mark.parametrize(
+        "text",
+        ["❌ ESGOTADO", "cupom esgotou já", "Expirou", "Não funciona mais", "encerrada", "acabou"],
+    )
+    def test_end_signals(self, text: str) -> None:
+        assert coupon_domain.says_ended(text)
+
+    @pytest.mark.parametrize(
+        "text", ["Resgate até 23h59", "corre antes que acabe", "funcionou aqui!", "comprei"]
+    )
+    def test_not_end_signals(self, text: str) -> None:
+        assert not coupon_domain.says_ended(text)
+
+    def test_only_text(self) -> None:
+        with pytest.raises(TypeError, match="text"):
+            coupon_domain.says_ended(None)  # type: ignore[arg-type]
