@@ -143,7 +143,9 @@ def _seller(text: str | None) -> SellerInfo | None:
     )
 
 
-def _alert_row(alert: PublishedAlert) -> tuple[str, str | None, str | None, str | None, int | None]:
+def _alert_row(
+    alert: PublishedAlert,
+) -> tuple[str, str | None, str | None, str | None, int | None, str | None]:
     median = alert.anomaly_median
     return (
         alert.kind.value,
@@ -151,6 +153,7 @@ def _alert_row(alert: PublishedAlert) -> tuple[str, str | None, str | None, str 
         None if median is None else str(median.amount),
         None if median is None else median.currency,
         alert.anomaly_samples,
+        alert.watch_rule_id,
     )
 
 
@@ -160,11 +163,12 @@ def _alert(
     amount: str | None,
     currency: str | None,
     samples: int | None,
+    watch_rule_id: str | None = None,
 ) -> PublishedAlert | None:
     if kind is None:
         return None  # a publication recorded before migration 0002
     median = None if amount is None or currency is None else Money(Decimal(amount), currency)
-    return PublishedAlert(AlertKind(kind), curated_item_id, median, samples)
+    return PublishedAlert(AlertKind(kind), curated_item_id, median, samples, watch_rule_id)
 
 
 def _transaction(connection: sqlite3.Connection) -> _Transaction:
@@ -337,7 +341,8 @@ class SqliteOfferRepository:
             Publication(destination, publication, _moment(at), _alert(*alert))
             for destination, publication, at, *alert in self.connection.execute(
                 "SELECT p.destination_id, p.publication_id, p.published_at, a.kind, "
-                "a.curated_item_id, a.anomaly_amount, a.anomaly_currency, a.anomaly_samples "
+                "a.curated_item_id, a.anomaly_amount, a.anomaly_currency, a.anomaly_samples, "
+                "a.watch_rule_id "
                 "FROM publications AS p LEFT JOIN publication_alerts AS a ON a.publication = p.id "
                 "WHERE p.source = ? AND p.post_id = ? ORDER BY p.id",
                 (source, post_id),
@@ -411,7 +416,8 @@ class SqliteOfferRepository:
             if added and publication.alert is not None:
                 db.execute(
                     "INSERT INTO publication_alerts (publication, kind, curated_item_id, "
-                    "anomaly_amount, anomaly_currency, anomaly_samples) VALUES (?, ?, ?, ?, ?, ?)",
+                    "anomaly_amount, anomaly_currency, anomaly_samples, watch_rule_id) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
                     (cursor.lastrowid, *_alert_row(publication.alert)),
                 )
         return added

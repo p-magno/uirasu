@@ -1,0 +1,14 @@
+# Keyword Watch Rules (ADR 0068, amending ADR 0025). Optional file; synthetic example.
+# Each rule matches Offers by whole-word / contiguous-phrase matching on the normalized title
+# (accents and case ignored). Every phrase in `required_words` must match; any phrase in
+# `excluded_words` rejects the Offer. `max_price`, `niches`, and `retailers` are optional.
+
+[[watches]]
+id = "example-running-shoe"
+name = "Example Running Shoe"
+market = "BR"
+required_words = ["example", "running shoe"]
+excluded_words = ["kids", "laces"]
+max_price = "450.00"
+niches = ["fashion"]
+destinations = ["personal-resale"]

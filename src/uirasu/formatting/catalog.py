@@ -36,6 +36,8 @@ TEXT_KEYS = frozenset(
         "anomaly_drop",
         "anomaly_median",
         "resale_manual",
+        "watch_match",
+        "watch_match_max_price",
         "ended",
     }
 )

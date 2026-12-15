@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from uirasu.config import CONFIG_FILES, ConfigError, load_config
+from uirasu.config import CONFIG_FILES, OPTIONAL_CONFIG_FILES, ConfigError, load_config
 from uirasu.config.feeds import FEEDS_FILE
 from uirasu.config.loader import SellersConfig
 from uirasu.domain.money import MARKET_BR
@@ -55,7 +55,7 @@ class TestShippedExamples:
 
     def test_every_subject_has_its_own_file(self) -> None:
         # feeds.toml belongs to the rss Source plugin, which reads it on its own (ADR 0040).
-        expected = sorted((*CONFIG_FILES, FEEDS_FILE))
+        expected = sorted((*CONFIG_FILES, *OPTIONAL_CONFIG_FILES, FEEDS_FILE))
         assert sorted(p.name for p in EXAMPLES.glob("*.toml")) == expected
 
     def test_examples_hold_no_real_handles_or_secrets(self) -> None:
@@ -472,3 +472,53 @@ class TestAnomalySection:
         message = _error(config_dir)
         assert message.startswith("curated.toml: ")
         assert where in message
+
+
+@pytest.mark.unit
+class TestWatchesFile:
+    """Optional watches.toml (ADR 0068, amending ADR 0025)."""
+
+    def test_missing_watches_file_loads_empty(self, config_dir: Path) -> None:
+        (config_dir / "watches.toml").unlink()
+        loaded = load_config(config_dir)
+        assert loaded.watches == ()
+        assert loaded.watch_rules() == ()
+
+    def test_valid_watches_file_builds_domain_rules(self, config_dir: Path) -> None:
+        loaded = load_config(config_dir)
+        rules = loaded.watch_rules()
+        assert len(rules) == 1
+        assert rules[0].id == "example-running-shoe"
+        assert rules[0].required_words == ("example", "running shoe")
+        assert rules[0].excluded_words == ("kids", "laces")
+        assert rules[0].destinations == ("personal-resale",)
+
+    def test_unknown_destination_fails_at_load_time(self, config_dir: Path) -> None:
+        text = (config_dir / "watches.toml").read_text(encoding="utf-8")
+        _write(config_dir, "watches.toml", text.replace("personal-resale", "ghost-dest"))
+        message = _error(config_dir)
+        assert "watches.toml" in message
+        assert "ghost-dest" in message
+
+    def test_unknown_niche_fails_at_load_time(self, config_dir: Path) -> None:
+        text = (config_dir / "watches.toml").read_text(encoding="utf-8")
+        _write(config_dir, "watches.toml", text.replace('["fashion"]', '["mars"]'))
+        message = _error(config_dir)
+        assert "watches.toml" in message
+        assert "mars" in message
+
+    def test_duplicate_watch_ids_and_niches_fail(self, config_dir: Path) -> None:
+        text = (config_dir / "watches.toml").read_text(encoding="utf-8")
+        _write(config_dir, "watches.toml", text + "\n" + text)
+        assert "watches.toml" in _error(config_dir)
+        _write(config_dir, "watches.toml", text.replace('["fashion"]', '["fashion", "fashion"]'))
+        assert "niches" in _error(config_dir)
+        _write(config_dir, "watches.toml", text + '\nretailers = ["nike", "nike"]\n')
+        assert "retailers" in _error(config_dir)
+
+    def test_symlink_outside_config_dir_is_refused(self, config_dir: Path, tmp_path: Path) -> None:
+        outside = tmp_path / "secret.toml"
+        outside.write_text("watches = []\n", encoding="utf-8")
+        (config_dir / "watches.toml").unlink()
+        (config_dir / "watches.toml").symlink_to(outside)
+        assert "outside" in _error(config_dir)

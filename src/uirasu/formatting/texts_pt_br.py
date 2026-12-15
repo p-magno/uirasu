@@ -23,6 +23,8 @@ PT_BR = MappingProxyType(
         "anomaly_drop": "{percent}% abaixo da mediana dos preços recentes",
         "anomaly_median": "Mediana recente: {median} ({samples} preços)",
         "resale_manual": "Revenda sem alerta automático: confira o vendedor antes de comprar.",
+        "watch_match": "Alerta: {rule}",
+        "watch_match_max_price": "Alerta: {rule} (até {max_price})",
         "ended": "Encerrada: esgotou ou o preço subiu.",
     }
 )

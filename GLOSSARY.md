@@ -96,6 +96,10 @@ _Avoid_: Channel, chat, output, group
 A policy mapping an **Offer**'s **Market**, **Niche**, and classification (**Promotion**, **Possible Price Bug**, or **Resale Opportunity**) to one or more **Destinations**.
 _Avoid_: Dispatch rule, channel mapping
 
+**Watch Rule**:
+A keyword-based alert policy (required whole words/phrases, optional exclusions, optional maximum **Money** price, **Niche**, and retailer filters) that sends a dedicated watch alert to configured **Destinations** whenever an **Offer** matches, independent of **Curated Item** resale tracking.
+_Avoid_: Saved search, filter, resale item
+
 **Single-Channel Store**:
 A store whose affiliate rules forbid the same **Offer** in two channels for the same audience, so each of its **Offers** reaches one third-party **Destination** only: a **Great Deal** the general channel, any other **Offer** its niche channel.
 _Avoid_: Exclusive store, one-channel shop

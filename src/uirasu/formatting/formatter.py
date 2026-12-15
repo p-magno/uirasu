@@ -31,6 +31,7 @@ from uirasu.domain.offer import Offer
 from uirasu.domain.resale import ResaleOpportunity
 from uirasu.domain.routing import AlertKind
 from uirasu.domain.seller import ReliabilityLevel, SellerReliability
+from uirasu.domain.watch import WatchMatch
 from uirasu.formatting.catalog import (
     CATALOGS,
     NICHE_TAGS,
@@ -72,38 +73,20 @@ class Formatter:
         niche: str | None = None,
         resale: ResaleOpportunity | None = None,
         anomaly: PriceAnomaly | None = None,
+        watch: WatchMatch | None = None,
         price_bug: bool = False,
         details: Sequence[str] = (),
         ended: bool = False,
     ) -> AlertMessage:
         """The whole message for ``offer`` (Phase 1, or Phase 2 with ``details``/``ended``)."""
-        if not isinstance(offer, Offer):
-            raise TypeError(f"expected Offer, got {type(offer).__name__}.")
-        if not isinstance(kind, AlertKind):
-            raise TypeError(f"kind must be an AlertKind, got {type(kind).__name__}.")
-        if resale is not None and anomaly is not None:
-            raise ValueError("an alert is a curated opportunity or a Price Anomaly, not both.")
-        found = resale if resale is not None else anomaly
-        if (kind is AlertKind.RESALE_OPPORTUNITY) != (found is not None):
-            raise ValueError(
-                "a Resale Opportunity alert needs its ResaleOpportunity or PriceAnomaly, "
-                "and only it."
-            )
-        if found is not None and found.offer != offer:
-            raise ValueError("resale must be the opportunity of this Offer.")
-        if seller is not None and not isinstance(seller, SellerReliability):
-            raise TypeError(f"seller must be SellerReliability, got {type(seller).__name__}.")
-        if isinstance(details, str):
-            raise TypeError("details must be a collection of texts, not one string.")
-        if niche is not None and not isinstance(niche, str):
-            raise TypeError(f"niche must be a Niche id or None, got {type(niche).__name__}.")
+        self._check_inputs(offer, kind, seller, niche, resale, anomaly, watch, details)
         catalog = catalog_for(offer.market.locale, self._catalogs)
         level = ReliabilityLevel.UNREPORTED if seller is None else seller.level
         warnings: list[str] = []
         lines: list[str] = []
         if kind is AlertKind.POSSIBLE_PRICE_BUG:
             warnings += [phrase(catalog, "price_bug_warning"), phrase(catalog, "physical_receipt")]
-        elif price_bug:  # a resale alert for an Offer that is also a Possible Price Bug
+        elif price_bug:  # a resale or watch alert for an Offer that is also a Possible Price Bug
             warnings.append(phrase(catalog, "price_bug_warning"))
         if resale is not None:
             warnings.append(phrase(catalog, "physical_receipt"))
@@ -125,6 +108,8 @@ class Formatter:
                     samples=str(anomaly.samples),
                 ),
             ]
+        if watch is not None:
+            lines.append(self._watch_line(catalog, watch))
         if ended:
             lines.insert(0, phrase(catalog, "ended"))
         lines += list(details)
@@ -139,6 +124,56 @@ class Formatter:
             warnings=tuple(warnings),
             details=tuple(lines),
         )
+
+    @staticmethod
+    def _check_inputs(
+        offer: Offer,
+        kind: AlertKind,
+        seller: SellerReliability | None,
+        niche: str | None,
+        resale: ResaleOpportunity | None,
+        anomaly: PriceAnomaly | None,
+        watch: WatchMatch | None,
+        details: Sequence[str],
+    ) -> None:
+        if not isinstance(offer, Offer):
+            raise TypeError(f"expected Offer, got {type(offer).__name__}.")
+        if not isinstance(kind, AlertKind):
+            raise TypeError(f"kind must be an AlertKind, got {type(kind).__name__}.")
+        if resale is not None and anomaly is not None:
+            raise ValueError("an alert is a curated opportunity or a Price Anomaly, not both.")
+        found = resale if resale is not None else anomaly
+        if watch is not None and found is not None:
+            raise ValueError("a Watch Match alert cannot also carry resale or anomaly data.")
+        if (kind is AlertKind.RESALE_OPPORTUNITY) != (found is not None):
+            raise ValueError(
+                "a Resale Opportunity alert needs its ResaleOpportunity or PriceAnomaly, "
+                "and only it."
+            )
+        if (kind is AlertKind.WATCH_MATCH) != (watch is not None):
+            raise ValueError("a Watch Match alert needs its WatchMatch, and only it.")
+        if found is not None and found.offer != offer:
+            raise ValueError("resale must be the opportunity of this Offer.")
+        if watch is not None and watch.offer != offer:
+            raise ValueError("watch must be the match of this Offer.")
+        if seller is not None and not isinstance(seller, SellerReliability):
+            raise TypeError(f"seller must be SellerReliability, got {type(seller).__name__}.")
+        if isinstance(details, str):
+            raise TypeError("details must be a collection of texts, not one string.")
+        if niche is not None and not isinstance(niche, str):
+            raise TypeError(f"niche must be a Niche id or None, got {type(niche).__name__}.")
+
+    @staticmethod
+    def _watch_line(catalog: Mapping[str, str], watch: WatchMatch) -> str:
+        rule = watch.rule
+        if rule.max_price is not None:
+            return phrase(
+                catalog,
+                "watch_match_max_price",
+                rule=rule.name,
+                max_price=format_price(rule.max_price, watch.offer.market),
+            )
+        return phrase(catalog, "watch_match", rule=rule.name)
 
     def _niche_tag(self, locale: str, niche: str | None) -> str | None:
         if not niche or niche == UNCATEGORIZED:

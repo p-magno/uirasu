@@ -15,6 +15,7 @@ from uirasu.domain.product_key import ProductKey, ProductKeyKind
 from uirasu.domain.resale import CuratedItem, find_resale_opportunities
 from uirasu.domain.routing import AlertKind
 from uirasu.domain.seller import ReliabilityLevel, SellerReliability
+from uirasu.domain.watch import WatchMatch, WatchRule
 from uirasu.formatting.catalog import CATALOGS, TEXT_KEYS, MissingTextError, catalog_for, phrase
 from uirasu.formatting.formatter import Formatter, percent_text
 from uirasu.ports.publisher import AlertMessage
@@ -320,6 +321,58 @@ class TestPriceAnomaly:
         with pytest.raises(ValueError, match="this Offer"):
             FORMATTER.alert(
                 offer("1,00"), kind=AlertKind.RESALE_OPPORTUNITY, link=LINK, anomaly=found
+            )
+
+
+@pytest.mark.unit
+class TestWatchAlerts:
+    def _match(self, max_price: Money | None = None) -> WatchMatch:
+        rule = WatchRule(
+            id="air-force-1",
+            name="Nike Air Force 1",
+            market=MARKET_BR,
+            required_words=("nike", "air force"),
+            destinations=("roberto-dm",),
+            max_price=max_price,
+        )
+        return WatchMatch(rule, offer("369,00", coupon=None))
+
+    def test_renders_watch_match_with_and_without_max_price(self) -> None:
+        with_cap = self._match(Money(Decimal("450.00"), "BRL"))
+        msg_cap = FORMATTER.alert(
+            with_cap.offer, kind=AlertKind.WATCH_MATCH, link=LINK, watch=with_cap
+        )
+        assert msg_cap.kind is AlertKind.WATCH_MATCH
+        assert msg_cap.details == ("Alerta: Nike Air Force 1 (até R$ 450,00)",)
+
+        without_cap = self._match(None)
+        msg_no_cap = FORMATTER.alert(
+            without_cap.offer,
+            kind=AlertKind.WATCH_MATCH,
+            link=LINK,
+            watch=without_cap,
+            price_bug=True,
+        )
+        assert msg_no_cap.details == ("Alerta: Nike Air Force 1",)
+        assert msg_no_cap.warnings == ("Possível bug de preço: a loja pode cancelar o pedido.",)
+
+    def test_rejects_mismatched_watch_arguments(self) -> None:
+        matched = self._match()
+        other = offer("199,90", coupon=None)
+        (opportunity,) = find_resale_opportunities(offer("300,00"), [ITEM], VERIFIED)
+        with pytest.raises(ValueError, match="WatchMatch"):
+            FORMATTER.alert(matched.offer, kind=AlertKind.WATCH_MATCH, link=LINK)
+        with pytest.raises(ValueError, match="WatchMatch"):
+            FORMATTER.alert(matched.offer, kind=AlertKind.PROMOTION, link=LINK, watch=matched)
+        with pytest.raises(ValueError, match="match of this Offer"):
+            FORMATTER.alert(other, kind=AlertKind.WATCH_MATCH, link=LINK, watch=matched)
+        with pytest.raises(ValueError, match="resale or anomaly"):
+            FORMATTER.alert(
+                matched.offer,
+                kind=AlertKind.WATCH_MATCH,
+                link=LINK,
+                resale=opportunity,
+                watch=matched,
             )
 
 

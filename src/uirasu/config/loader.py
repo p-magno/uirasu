@@ -45,9 +45,11 @@ from uirasu.domain.product_key import ProductKey, ProductKeyKind
 from uirasu.domain.resale import CuratedItem
 from uirasu.domain.routing import AlertKind, Destination, DestinationKind, Router, RoutingRule
 from uirasu.domain.seller import SellerThresholds
+from uirasu.domain.watch import WatchRule
 
 __all__ = [
     "CONFIG_FILES",
+    "OPTIONAL_CONFIG_FILES",
     "ConfigError",
     "CuratedItemConfig",
     "DestinationConfig",
@@ -59,6 +61,7 @@ __all__ = [
     "SellersConfig",
     "SourcePolicyConfig",
     "UirasuConfig",
+    "WatchRuleConfig",
     "load_config",
 ]
 
@@ -70,6 +73,7 @@ CONFIG_FILES = (
     "sources.toml",
     "classification.toml",
 )
+OPTIONAL_CONFIG_FILES = ("watches.toml",)
 ANY_NICHE = "*"
 
 
@@ -451,6 +455,53 @@ class _ClassificationFile(_Model):
     price_bug: PriceBugConfig
 
 
+class WatchRuleConfig(_Model):
+    """A keyword Watch Rule in optional ``watches.toml`` (ADR 0068)."""
+
+    id: Identifier
+    name: Text
+    market: MarketField
+    required_words: tuple[Text, ...] = Field(min_length=1)
+    excluded_words: tuple[Text, ...] = ()
+    destinations: tuple[Identifier, ...] = Field(min_length=1)
+    max_price: PositiveDecimal | None = None
+    niches: tuple[Identifier, ...] = ()
+    retailers: tuple[Identifier, ...] = ()
+
+    @model_validator(mode="after")
+    def _is_valid_for_the_domain(self) -> WatchRuleConfig:
+        if len(set(self.niches)) != len(self.niches):
+            raise ValueError("niches: a niche is listed twice")
+        if len(set(self.retailers)) != len(self.retailers):
+            raise ValueError("retailers: a retailer is listed twice")
+        self.to_rule()
+        return self
+
+    def to_rule(self) -> WatchRule:
+        return WatchRule(
+            id=self.id,
+            name=self.name,
+            market=self.market,
+            required_words=self.required_words,
+            excluded_words=self.excluded_words,
+            destinations=self.destinations,
+            max_price=(
+                None if self.max_price is None else Money(self.max_price, self.market.currency)
+            ),
+            niches=frozenset(self.niches),
+            retailers=frozenset(self.retailers),
+        )
+
+
+class _WatchesFile(_Model):
+    watches: tuple[WatchRuleConfig, ...] = ()
+
+    @model_validator(mode="after")
+    def _unique(self) -> _WatchesFile:
+        _require_unique((w.id for w in self.watches), "watches", "watch")
+        return self
+
+
 class UirasuConfig(_Model):
     """The validated configuration of one directory (ADR 0025)."""
 
@@ -464,6 +515,7 @@ class UirasuConfig(_Model):
     price_bug: PriceBugConfig
     great_deals: GreatDealsConfig | None = None
     single_channel_stores: tuple[Identifier, ...] = ()
+    watches: tuple[WatchRuleConfig, ...] = ()
 
     def price_bug_rules(self) -> PriceBugRules:
         """The domain rules for Promotion vs. Possible Price Bug (#22)."""
@@ -510,6 +562,10 @@ class UirasuConfig(_Model):
     def curated_items_for_radar(self) -> tuple[CuratedItem, ...]:
         """The domain Curated Items for the resale radar (#23)."""
         return tuple(item.to_item() for item in self.curated_items)
+
+    def watch_rules(self) -> tuple[WatchRule, ...]:
+        """The domain keyword Watch Rules from optional ``watches.toml`` (ADR 0068)."""
+        return tuple(watch.to_rule() for watch in self.watches)
 
     def niche_classifier(self) -> RuleNicheClassifier:
         """The Stage 1 rule classifier built from ``niches.toml`` (#20)."""
@@ -589,12 +645,38 @@ def _validate(model: type[_ModelT], data: dict[str, Any], file_name: str) -> _Mo
         raise ConfigError(_describe(exc, file_name)) from None
 
 
+def _read_optional(directory: Path, file_name: str) -> dict[str, Any] | None:
+    """Read an optional TOML file inside ``directory``; symlinks still go through ``_read``."""
+    entry = directory.resolve() / file_name
+    if not entry.is_symlink() and not entry.exists():
+        return None
+    return _read(directory, file_name)
+
+
+def _check_watch_references(
+    watches: tuple[WatchRuleConfig, ...], destination_ids: set[str], niche_ids: set[str]
+) -> None:
+    for number, watch in enumerate(watches):
+        for destination in watch.destinations:
+            if destination not in destination_ids:
+                raise ConfigError(
+                    f"watches.toml: watches[{number}].destinations: unknown destination "
+                    f"{destination!r} (not in routing.toml)"
+                )
+        for niche in watch.niches:
+            if niche not in niche_ids:
+                raise ConfigError(
+                    f"watches.toml: watches[{number}].niches: unknown niche {niche!r} "
+                    "(not in niches.toml)"
+                )
+
+
 def load_config(directory: str | Path) -> UirasuConfig:
     """Load and validate the configuration files of ``directory`` (``CONFIG_FILES``).
 
     Raises:
         ConfigError: naming the file and the key of the first file with problems, or a rule
-            that names a niche missing from ``niches.toml``.
+            that names a niche or destination missing from its defining file.
     """
     folder = Path(directory)
     niches = _validate(_NichesFile, _read(folder, "niches.toml"), "niches.toml")
@@ -605,13 +687,21 @@ def load_config(directory: str | Path) -> UirasuConfig:
     classification = _validate(
         _ClassificationFile, _read(folder, "classification.toml"), "classification.toml"
     )
+    watches_data = _read_optional(folder, "watches.toml")
+    watches_file = (
+        _WatchesFile()
+        if watches_data is None
+        else _validate(_WatchesFile, watches_data, "watches.toml")
+    )
     niche_ids = {n.id for n in niches.niches}
+    destination_ids = {d.id for d in routing.destinations}
     for number, rule in enumerate(routing.rules):
         if rule.niche != ANY_NICHE and rule.niche not in niche_ids:
             raise ConfigError(
                 f"routing.toml: rules[{number}].niche: unknown niche {rule.niche!r}"
                 " (not in niches.toml)"
             )
+    _check_watch_references(watches_file.watches, destination_ids, niche_ids)
     return UirasuConfig(
         niches=niches.niches,
         sellers=sellers,
@@ -623,4 +713,5 @@ def load_config(directory: str | Path) -> UirasuConfig:
         price_bug=classification.price_bug,
         great_deals=routing.great_deals,
         single_channel_stores=routing.single_channel_stores,
+        watches=watches_file.watches,
     )

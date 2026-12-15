@@ -30,7 +30,8 @@ from uirasu.adapters.sqlite_repository import (
 )
 from uirasu.domain.money import MARKET_BR, MARKET_US, Money
 from uirasu.domain.offer import Deduplicator, Offer, OfferNormalizer, RawOffer
-from uirasu.ports.offer_repository import Publication
+from uirasu.domain.routing import AlertKind
+from uirasu.ports.offer_repository import Publication, PublishedAlert
 from uirasu.ports.price_history import PriceObservation
 
 pytestmark = pytest.mark.integration
@@ -76,8 +77,8 @@ def offer(title: str = "SSD Kingston NV2 1TB", price: str = "299,90", minutes: i
 class TestMigrations:
     def test_a_fresh_database_reaches_the_last_version_once(self) -> None:
         connection = connect(":memory:")
-        assert migrate(connection) == len(bundled_migrations()) == 2
-        assert migrate(connection) == 2  # nothing left to apply
+        assert migrate(connection) == len(bundled_migrations()) == 3
+        assert migrate(connection) == 3  # nothing left to apply
         tables = {
             r[0] for r in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")
         }
@@ -114,7 +115,7 @@ class TestMigrations:
             "published_at) VALUES ('example', '1', 'public-hardware', 'msg-1', ?)",
             (T0.isoformat(timespec="microseconds"),),
         )
-        assert migrate(connection) == 2
+        assert migrate(connection) == 3
         stored = SqliteOfferRepository(connection).get("example", "1")
         assert stored is not None
         assert (stored.offer, stored.admitted, stored.seller, stored.comments) == (
@@ -125,6 +126,24 @@ class TestMigrations:
         )
         assert stored.publications == (Publication("public-hardware", "msg-1", T0),)
         assert stored.publications[0].alert is None
+
+    def test_version_2_upgrades_to_3_and_persists_watch_rule_id(self) -> None:
+        connection = connect(":memory:")
+        assert migrate(connection, bundled_migrations()[:2]) == 2
+        assert migrate(connection) == 3
+        repo = SqliteOfferRepository(connection)
+        item = offer(title="Tênis Nike Air Force 1", price="369,00")
+        assert repo.save("example", "watch-1", T0, item) is True
+        pub = Publication(
+            "roberto-dm",
+            "dm:42",
+            T0,
+            PublishedAlert(AlertKind.WATCH_MATCH, watch_rule_id="air-force-1"),
+        )
+        assert repo.add_publication("example", "watch-1", pub) is True
+        stored = repo.get("example", "watch-1")
+        assert stored is not None
+        assert stored.publications == (pub,)
 
     def test_a_failing_migration_leaves_schema_and_version_unchanged(self) -> None:
         good = Migration(1, "0001_a.sql", "CREATE TABLE a (x INTEGER);")
