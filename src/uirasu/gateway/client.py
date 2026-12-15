@@ -42,7 +42,7 @@ import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
 import aiohttp
 from aiohttp.abc import AbstractResolver, ResolveResult
@@ -334,6 +334,12 @@ class EgressHttpGateway:
         return b"".join(chunks)
 
 
+_AFFILIATE_REDIRECT_WRAPPERS: tuple[tuple[str, str, str], ...] = (
+    ("awin1.com", "/cread.php", "ued"),
+    ("click.linksynergy.com", "/deeplink", "murl"),
+)
+
+
 class EgressUrlResolver:
     """UrlResolver adapter: follows a link through the gateway to its CanonicalUrl."""
 
@@ -341,26 +347,28 @@ class EgressUrlResolver:
         self._client = client
 
     async def resolve(self, url: str) -> CanonicalUrl:
-        if _is_store_product_link(url):
-            return CanonicalUrl.parse(url)
-        stop = _is_store_product_link
+        direct = _unwrap_store_product_link(url)
+        if direct is not None:
+            return CanonicalUrl.parse(direct)
+        stop = _has_store_product_link
         response = await self._client.fetch(HttpRequest(url=url, method="HEAD"), stop_before=stop)
         if not _arrived(response):  # some shorteners answer HEAD with 404/405, GET with a redirect
             response = await self._client.fetch(HttpRequest(url=url), stop_before=stop)
         if not _arrived(response):
             # the given link would be handed back, with another affiliate's tag in it
             raise UnresolvedLinkError(f"link answered {response.status}", url=url)
-        return response.canonical_url
+        unwrapped = _unwrap_store_product_link(response.final_url)
+        return CanonicalUrl.parse(unwrapped) if unwrapped is not None else response.canonical_url
 
 
 def _arrived(response: HttpResponse) -> bool:
-    """A redirect the resolver stopped at because it is a product link, or a 2xx page of a store.
+    """A redirect the resolver stopped at because it holds a product link, or a 2xx store page.
 
     A 2xx anywhere else is not a destination: a shortener can answer 200 and send the browser on
     with JavaScript, and its own address carries another affiliate's id (ADR 0065).
     """
     if response.status in _REDIRECTS:
-        return _is_store_product_link(response.final_url)
+        return _has_store_product_link(response.final_url)
     return response.ok and _is_store_link(response.final_url)
 
 
@@ -380,3 +388,29 @@ def _is_store_product_link(url: str) -> bool:
         return CanonicalUrl.parse(url).native_id is not None
     except ValueError:
         return False
+
+
+def _unwrap_store_product_link(url: str) -> str | None:
+    """Return ``url`` or an embedded store product URL carried by an affiliate redirect wrapper.
+
+    Awin (``awin1.com/cread.php?ued=...``) and Rakuten LinkSynergy
+    (``click.linksynergy.com/deeplink?murl=...``) disallow automated visits in ``robots.txt``,
+    yet embed the target store product link in their query string (ADR 0067, amending ADR 0065).
+    Only a recognized store product link (``native_id is not None``) is accepted.
+    """
+    if _is_store_product_link(url):
+        return url
+    parsed = urlsplit(url)
+    host = (parsed.hostname or "").lower()
+    path = parsed.path.lower()
+    for domain, expected_path, param in _AFFILIATE_REDIRECT_WRAPPERS:
+        if (host == domain or host.endswith(f".{domain}")) and path == expected_path:
+            for key, value in parse_qsl(parsed.query, keep_blank_values=False):
+                if key.lower() == param and _is_store_product_link(value):
+                    return value
+    return None
+
+
+def _has_store_product_link(url: str) -> bool:
+    """Whether ``url`` is, or wraps, a recognized store product link."""
+    return _unwrap_store_product_link(url) is not None

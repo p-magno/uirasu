@@ -423,6 +423,83 @@ class TestRetailerNativeIdExtraction:
         assert canonical.value == "https://www.terabyteshop.com.br/produto/38270/rx-9060"
 
     @pytest.mark.parametrize(
+        ("raw_url", "expected_retailer", "expected_id"),
+        [
+            (
+                "https://www.nike.com.br/tenis-nike-air-force-1-07-se-025814.html?cor=55&utm_source=tg",
+                "nike",
+                "025814",
+            ),
+            (
+                "https://www.nike.com.br/air-force-1-07-lv8-097902.html",
+                "nike",
+                "097902",
+            ),
+            (
+                "https://www.adidas.com.br/tenis-superstar/EG4958.html?utm_medium=aff",
+                "adidas",
+                "EG4958",
+            ),
+            (
+                "https://www.adidas.com.br/tenis-samba-og/b75806.html",
+                "adidas",
+                "B75806",
+            ),
+            (
+                "https://www.netshoes.com.br/p/tenis-nike-air-max-nuaxis-masculino-preto-JD8-8411-006"
+                "?a=&utm_source=lapromotion&campaign=afil_rakuten",
+                "netshoes",
+                "JD8-8411-006",
+            ),
+            (
+                "https://www.netshoes.com.br/p/tenis-adidas-latin-run-3-0-unissex-vinho+bege-FBA-86EX-946"
+                "?campaign=afil_rakuten",
+                "netshoes",
+                "FBA-86EX-946",
+            ),
+            (
+                "https://www.zattini.com.br/p/tenis-casual-couro-branco-D22-4501-014?campaign=afil&a=1",
+                "zattini",
+                "D22-4501-014",
+            ),
+            (
+                "https://www.centauro.com.br/tenis-nike-air-force-1-07-masculino-957636.html?utm_source=ig",
+                "centauro",
+                "957636",
+            ),
+            (
+                "https://www.centauro.com.br/tenis-corrida-masculino-M0X9B2.html",
+                "centauro",
+                "m0x9b2",
+            ),
+            (
+                "https://www.dafiti.com.br/Tenis-Nike-Air-Force-1-Branco-12345678.html?utm_campaign=aff",
+                "dafiti",
+                "12345678",
+            ),
+        ],
+    )
+    def test_extracts_fashion_retailer_native_ids(
+        self, raw_url: str, expected_retailer: str, expected_id: str
+    ) -> None:
+        canonical = CanonicalUrl.parse(raw_url)
+        assert canonical.retailer == expected_retailer
+        assert canonical.native_id == expected_id
+        assert canonical.native_key == f"{expected_retailer}:{expected_id}"
+        assert "utm_" not in canonical.value
+        assert "campaign=" not in canonical.value
+        assert "a=" not in canonical.value
+
+    def test_nike_keeps_color_variant_param(self) -> None:
+        canonical = CanonicalUrl.parse(
+            "https://www.nike.com.br/tenis-nike-air-force-1-07-se-025814.html?cor=55&utm_source=tg"
+        )
+        assert (
+            canonical.value
+            == "https://www.nike.com.br/tenis-nike-air-force-1-07-se-025814.html?cor=55"
+        )
+
+    @pytest.mark.parametrize(
         ("raw_url", "expected_retailer"),
         [
             ("https://www.mercadolivre.com.br/ofertas?utm_source=web", "mercado_livre"),
@@ -431,6 +508,19 @@ class TestRetailerNativeIdExtraction:
             ("https://www.kabum.com.br/hardware?utm_medium=cpc", "kabum"),
             ("https://www.magazineluiza.com.br/celulares-e-smartphones/l/te/", "magalu"),
             ("https://www.terabyteshop.com.br/hardware/placas-de-video", "terabyte"),
+            ("https://www.nike.com.br/calcados/tenis", "nike"),
+            ("https://www.nike.com.br/promocao.html", "nike"),
+            ("https://www.nike.com.br/promocao-de-natal.html", "nike"),
+            ("https://www.adidas.com.br/calcados-homens", "adidas"),
+            ("https://www.adidas.com.br/calcados/homens.html", "adidas"),
+            ("https://www.netshoes.com.br/lst/tenis-nike", "netshoes"),
+            ("https://www.netshoes.com.br/p/tenis-nike-air-force-1-masculino", "netshoes"),
+            ("https://www.netshoes.com.br/p/tenis-nike-ab+-1234-006", "netshoes"),
+            ("https://www.netshoes.com.br/p/tenis-casual-sem-codigo-abc-defg-hij", "netshoes"),
+            ("https://www.zattini.com.br/f/nike/tenis", "zattini"),
+            ("https://www.centauro.com.br/esportes/corrida", "centauro"),
+            ("https://www.centauro.com.br/tenis-masculino-abcdef.html", "centauro"),
+            ("https://www.dafiti.com.br/calcados-masculinos/tenis/", "dafiti"),
         ],
     )
     def test_recognized_retailer_non_product_pages_have_no_native_id(
