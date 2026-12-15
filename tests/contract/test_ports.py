@@ -9,6 +9,7 @@ programs) run the same checks.
 from __future__ import annotations
 
 import asyncio
+import typing
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta, timezone
@@ -402,3 +403,60 @@ def test_a_source_that_is_a_plain_async_iterator_passes_without_aclose() -> None
 def test_publishable_link_checks_the_destination_type() -> None:
     with pytest.raises(TypeError, match="Destination"):
         asyncio.run(publishable_link("resale", URL, StubAffiliator()))  # type: ignore[arg-type]
+
+
+@pytest.mark.contract
+class TestPostText:
+    """The text event a Source sends for a post that is not an Offer (ADR 0071)."""
+
+    def test_accepts_valid_data(self) -> None:
+        from uirasu.ports.source import PostText
+
+        event = PostText("example", "42", T0, "Cupom Mercado Livre: ABC123")
+        assert (event.source, event.post_id, event.posted_at, event.text) == (
+            "example",
+            "42",
+            T0,
+            "Cupom Mercado Livre: ABC123",
+        )
+
+    def test_posted_at_is_converted_to_utc_like_aware_utc(self) -> None:
+        from uirasu.ports.price_history import aware_utc
+        from uirasu.ports.source import PostText
+
+        brasilia = datetime(2026, 12, 12, 9, 0, tzinfo=timezone(timedelta(hours=-3)))
+        event = PostText("example", "42", brasilia, "Cupom Mercado Livre: ABC123")
+        assert event.posted_at == aware_utc(brasilia, "posted_at")
+        assert event.posted_at == T0
+        assert event.posted_at.utcoffset() == timedelta(0)
+
+    def test_invalid_source_is_refused(self) -> None:
+        from uirasu.ports.source import PostText
+
+        with pytest.raises(ValueError, match="source"):
+            PostText("Not A Source", "42", T0, "Cupom Mercado Livre: ABC123")
+
+    @pytest.mark.parametrize("text", ["", "   ", "\n\t "])
+    def test_empty_or_blank_text_is_refused(self, text: str) -> None:
+        from uirasu.ports.source import PostText
+
+        with pytest.raises(ValueError, match="text"):
+            PostText("example", "42", T0, text)
+
+    def test_text_must_be_a_string(self) -> None:
+        from uirasu.ports.source import PostText
+
+        with pytest.raises(ValueError, match="text"):
+            PostText("example", "42", T0, 123)  # type: ignore[arg-type]
+
+    def test_text_longer_than_4096_characters_is_refused(self) -> None:
+        from uirasu.ports.source import PostText
+
+        PostText("example", "42", T0, "a" * 4096)  # the limit itself is accepted
+        with pytest.raises(ValueError, match="text"):
+            PostText("example", "42", T0, "a" * 4097)
+
+    def test_it_is_a_source_event(self) -> None:
+        from uirasu.ports.source import PostText
+
+        assert PostText in typing.get_args(SourceEvent)

@@ -6,7 +6,9 @@ iterator of events as they happen:
 - ``SourcePost``: a new post carrying a raw Offer (``RawOffer``, normalized later by the engine)
   and, when the Source knows it, the seller data for Seller Reliability (ADR 0005);
 - ``NewComments``: comments written under an earlier post, with that post's time, for the community
-  signal of the general channel (ADR 0030).
+  signal of the general channel (ADR 0030);
+- ``PostText``: the text of a post that did not become an Offer, for the engine to read it itself
+  (ADR 0071).
 
 A Source that can only be asked (feeds, store APIs) asks on its own schedule inside ``events()``.
 Leaving the ``async for`` loop ends the stream. A Source that holds resources (a connection, a
@@ -27,10 +29,11 @@ from uirasu.domain.offer import RawOffer
 from uirasu.domain.seller import SellerInfo
 from uirasu.ports.price_history import aware_utc
 
-__all__ = ["NewComments", "Source", "SourceEvent", "SourcePost", "check_ids"]
+__all__ = ["NewComments", "PostText", "Source", "SourceEvent", "SourcePost", "check_ids"]
 
 _ID_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 _MAX_POST_ID = 200
+_MAX_TEXT = 4096
 
 
 def check_ids(
@@ -94,7 +97,27 @@ class NewComments:
         object.__setattr__(self, "comments", comments)
 
 
-SourceEvent = SourcePost | NewComments
+@dataclass(frozen=True, slots=True)
+class PostText:
+    """The text of a post that did not become an Offer (ADR 0071)."""
+
+    source: str
+    post_id: str
+    posted_at: datetime
+    text: str
+
+    def __post_init__(self) -> None:
+        check_ids(self.source, self.post_id)
+        object.__setattr__(self, "posted_at", aware_utc(self.posted_at, "posted_at"))
+        if not isinstance(self.text, str):
+            raise ValueError(f"text must be a string, got {type(self.text).__name__}.")
+        if not self.text.strip():
+            raise ValueError("text must not be empty or blank.")
+        if len(self.text) > _MAX_TEXT:
+            raise ValueError(f"text must be at most {_MAX_TEXT} characters, got {len(self.text)}.")
+
+
+SourceEvent = SourcePost | NewComments | PostText
 
 
 @runtime_checkable

@@ -55,7 +55,7 @@ from uirasu.ports.affiliator import Affiliator, publishable_link
 from uirasu.ports.offer_repository import OfferRepository, Publication, PublishedAlert
 from uirasu.ports.price_history import PriceHistoryRepository, PriceObservation
 from uirasu.ports.publisher import Publisher
-from uirasu.ports.source import NewComments, SourceEvent, SourcePost
+from uirasu.ports.source import NewComments, PostText, SourceEvent, SourcePost
 
 __all__ = ["Engine", "MalformedPostError"]
 
@@ -159,6 +159,8 @@ class Engine:
             await self._on_post(event)
         elif isinstance(event, NewComments):
             await self._on_comments(event)
+        elif isinstance(event, PostText):
+            await self._on_text(event)
         else:
             raise TypeError(f"expected a Source event, got {type(event).__name__}.")
 
@@ -324,6 +326,9 @@ class Engine:
         )
         if verdict.is_great_deal:
             await self._publish(event.source, event.post_id, stored.offer, decision, True)
+
+    async def _on_text(self, event: PostText) -> None:
+        self._note(f"{event.source}/{event.post_id}: text event")
 
     async def _deliver(
         self,
