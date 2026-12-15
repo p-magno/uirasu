@@ -64,7 +64,7 @@ from uirasu.ports.affiliator import Affiliator, publishable_link
 from uirasu.ports.coupon_repository import CouponRepository, StoredCoupon
 from uirasu.ports.offer_repository import OfferRepository, Publication, PublishedAlert
 from uirasu.ports.price_history import PriceHistoryRepository, PriceObservation
-from uirasu.ports.publisher import MessageRejectedError, Publisher
+from uirasu.ports.publisher import AlertMessage, MessageRejectedError, Publisher
 from uirasu.ports.source import NewComments, PostText, SourceEvent, SourcePost
 
 __all__ = ["Engine", "MalformedPostError"]
@@ -430,6 +430,32 @@ class Engine:
                 await self._end_coupon(where, stored)
                 live.remove(stored)
 
+    async def _edit_publication(
+        self, where: str, destination: Destination, publication_id: str, message: AlertMessage
+    ) -> bool:
+        """Edit one published message; return False if the destination rejected it (ADR 0072)."""
+        publisher = self.publishers[destination.publisher]
+        try:
+            await self.retry.call(
+                lambda: publisher.edit(publication_id, message),
+                what=f"edit {publication_id}",
+            )
+        except MessageRejectedError as error:
+            _log.warning(
+                "edit rejected by destination",
+                extra={
+                    "publication_id": publication_id,
+                    "destination": destination.id,
+                    "reason": error.reason,
+                },
+            )
+            self._note(
+                f"{where}: destination {destination.id} rejected edit"
+                f" of {publication_id} ({error.reason})"
+            )
+            return False
+        return True
+
     async def _end_coupon(self, where: str, stored: StoredCoupon) -> None:
         """Mark the Coupon ended and edit every message of it (Phase 2, ADR 0036)."""
         self.coupons.end(stored.id, self.clock())
@@ -445,26 +471,7 @@ class Engine:
                     f"destination {publication.destination_id} is gone"
                 )
                 continue
-            publisher = self.publishers[destination.publisher]
-            try:
-                await self.retry.call(
-                    lambda: publisher.edit(publication.publication_id, message),  # noqa: B023
-                    what=f"edit {publication.publication_id}",
-                )
-            except MessageRejectedError as error:
-                _log.warning(
-                    "edit rejected by destination",
-                    extra={
-                        "publication_id": publication.publication_id,
-                        "destination": destination.id,
-                        "reason": error.reason,
-                    },
-                )
-                self._note(
-                    f"{where}: destination {destination.id} rejected edit"
-                    f" of {publication.publication_id} ({error.reason})"
-                )
-                continue
+            await self._edit_publication(where, destination, publication.publication_id, message)
         self._note(f"{where}: coupon {stored.coupon.code} ended")
 
     async def expire_coupons(self, now: datetime) -> int:
@@ -615,27 +622,10 @@ class Engine:
                 details=details,
                 ended=ended,
             )
-            publisher = self.publishers[destination.publisher]
-            try:
-                await self.retry.call(
-                    lambda: publisher.edit(publication.publication_id, message),  # noqa: B023
-                    what=f"edit {publication.publication_id}",
-                )
-            except MessageRejectedError as error:
-                _log.warning(
-                    "edit rejected by destination",
-                    extra={
-                        "publication_id": publication.publication_id,
-                        "destination": destination.id,
-                        "reason": error.reason,
-                    },
-                )
-                self._note(
-                    f"{where}: destination {destination.id} rejected edit"
-                    f" of {publication.publication_id} ({error.reason})"
-                )
-                continue
-            edited += 1
+            if await self._edit_publication(
+                where, destination, publication.publication_id, message
+            ):
+                edited += 1
         return edited
 
     def _alert_of(
