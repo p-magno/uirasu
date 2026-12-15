@@ -56,9 +56,39 @@ class Defect:
 
 
 _RESALE_TESTS = ("tests/unit/test_resale.py", "tests/property/test_resale_properties.py")
+_COUPON_TESTS = ("tests/unit/test_coupon.py", "tests/property/test_coupon_properties.py")
 _MONEY_TESTS = ("tests/unit/test_money.py", "tests/property/test_money_properties.py")
 
 CATALOG = [
+    Defect(
+        "a coupon of an unrecognized store (a raffle, a group invitation) is published",
+        "src/uirasu/domain/coupon.py",
+        "    if store is None:\n        return ()",
+        '    if store is None:\n        store = "shopee"',
+        _COUPON_TESTS,
+    ),
+    Defect(
+        "a coupon without a discount is accepted",
+        "src/uirasu/domain/coupon.py",
+        '    discount = _discount(found.group("disc"))\n'
+        "    if discount is None:\n        return None",
+        '    discount = _discount(found.group("disc"))',
+        _COUPON_TESTS,
+    ),
+    Defect(
+        "a store name becomes a coupon code",
+        "src/uirasu/domain/coupon.py",
+        "    return [c for c in codes if c not in _CODE_STOPWORDS]",
+        "    return codes",
+        _COUPON_TESTS,
+    ),
+    Defect(
+        "a piece of a link becomes a coupon code",
+        "src/uirasu/domain/coupon.py",
+        '_CODE = r"(?=[A-Z0-9]*[A-Z])[A-Z0-9]{4,30}"',
+        '_CODE = r"(?=[A-Z0-9/]*[A-Z])[A-Z0-9/]{4,30}"',
+        _COUPON_TESTS,
+    ),
     Defect(
         "net margin computes fees in float",
         "src/uirasu/domain/resale.py",

@@ -216,10 +216,12 @@ class TestRealFormats:
             "cupom de 20% esgotou",
             "Cupom Mercado Livre\n\nhttps://www.mercadopago.com.br/campanha/x",
             "🔥 Cupom Shopee\n\n🎟️ R$ 30 OFF acima de R$ 299\n🎟️ R$ 90 OFF acima de R$ 899",
-            "🔥 Cupom KABUM\n\n10% OFF\n\nCupom Mercado Livre",  # store names are never codes
+            "Cupom Kabum 10% OFF em Selecionados: KABUM",  # a store name is never a code
+            "🔥 Cupom Kabum\n\n10% OFF\n\n-CUPOM: KABUM",
             "Cupom Shopee\n\nR$ 0 OFF em R$ 60: ABCD12",
             "Cupom Shopee\n\n0% OFF: ABCD12",
             "Cupom Shopee\n\nR$ 1.2.3 OFF: ABCD12",
+            "Cupom Shopee\n\nR$ 20 OFF em R$ 60: AB/C",  # a piece of a link is never a code
         ],
     )
     def test_without_a_code_and_a_discount_there_is_no_coupon(self, text: str) -> None:
