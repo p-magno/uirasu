@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Decided
 
+- ADR 0073: the `SonarQube Cloud` CI job fails closed when `SONAR_TOKEN` is missing (Dependabot runs use the Dependabot `SONAR_TOKEN` secret), preventing silent false greens.
+- ADR 0059 (amended): **Seller Reliability** sub-scores align with `domain/seller.py` (`verified` = 100, `caution` = 20, `unreported` omitted under the missing-data rule).
 - ADR 0072: `MessageRejectedError(destination_id, reason)` in the `Publisher` port isolates a single rejected message per Destination without retries or crashing the runner, while configuration and permission errors still stop the runner.
 - ADR 0071: the `PostText` Source event carries only a post's text; an edited post is sent again to end its Coupons; stores and coupon pages live in the domain (a store without a page publishes the code alone); `AlertKind.COUPON` with a `classification = "coupon"` rule; tables `coupons` and `coupon_publications` (migration 0004); a clock task every 10 minutes; one message per Coupon; a percentage keeps its cap (#192).
 - ADR 0070: a Coupon is its own type, recognized by the engine and published only with its facts (store, code, discount, minimum, validity), with the store's coupon page as link, edited to ended by source signal or written validity, once per validity (#192).

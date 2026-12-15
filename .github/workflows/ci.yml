@@ -108,14 +108,16 @@ jobs:
           name: coverage-xml
           path: .
 
-      - name: Skip SonarQube Cloud scan when SONAR_TOKEN is unset
+      # Dependabot runs read SONAR_TOKEN from the Dependabot secrets (ADR 0073).
+      # A missing token fails the job, so this check is never green without an analysis.
+      - name: Fail when SONAR_TOKEN is missing
         if: env.SONAR_TOKEN == ''
         run: |
-          echo "::notice::SONAR_TOKEN secret is not configured; skipping SonarQube Cloud scan until repository onboarding is complete."
+          echo "::error::SONAR_TOKEN is not available to this run. Actions runs read it from the repository secrets and Dependabot runs from the Dependabot secrets (ADR 0073)."
+          exit 1
 
       # Required on `main`: with sonar.qualitygate.wait=true this step fails when the Quality Gate fails.
       - name: Run SonarQube Cloud scan
-        if: env.SONAR_TOKEN != ''
         uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
 
   container:
