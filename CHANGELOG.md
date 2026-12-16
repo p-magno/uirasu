@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Decided
 
+- ADR 0074: external feature flags behind `FeatureFlagPort` with PostHog Cloud local evaluation and fail-safe fallback (1C / A), private Telegram admin alerts behind `OpsAlertPort` (2A), and the 3A `OpsWatcher` with 3C shadow mode to measure false positives before granting broader autonomy (#199, #200).
 - ADR 0073: the `SonarQube Cloud` CI job fails closed when `SONAR_TOKEN` is missing (Dependabot runs use the Dependabot `SONAR_TOKEN` secret), preventing silent false greens.
 - ADR 0059 (amended): **Seller Reliability** sub-scores align with `domain/seller.py` (`verified` = 100, `caution` = 20, `unreported` omitted under the missing-data rule).
 - ADR 0072: `MessageRejectedError(destination_id, reason)` in the `Publisher` port isolates a single rejected message per Destination without retries or crashing the runner, while configuration and permission errors still stop the runner.
@@ -36,10 +37,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- `uirasu.app.log.redact` now masks PostHog project (`phc_`) and personal (`phx_`) API keys before logs or operational alerts are emitted (#200).
 - The configuration loaders refuse any configuration file that resolves outside its folder (the `--config` folder, and the folder of `feeds.toml`): links to other folders, subfolders or system files, or anything that is not a regular file (#158).
 
 ### Added
 
+- `FeatureFlagPort`, `InMemoryFeatureFlags`, `PostHogFeatureFlags` (local evaluation with cache and fail-safe fallback), `OpsAlertPort`, `InMemoryOpsAlerts`, `TelegramAdminAlerts`, and `OpsWatcher` with `ShadowActionStore` (3A safe kill switches + 3C shadow mode for false-positive measurement), plus optional hooks in `Engine` (`enable_coupons`) and `runner.run_once` (#199, #200, ADR 0074).
 - Thirteen verified Brazilian vertical retailers in `domain/url.py`, `domain/coupon.py`, and `formatting/formatter.py` (`epocacosmeticos`, `amobeleza`, `paguemenos`, `drogasil`, `drogaraia`, `casasbahia`, `pontofrio`, `extra`, `vivo`, `asus`, `telhanorte`, `lojadomecanico`, `nuuvem`).
 - Copag Loja (`copagloja.com.br`: `/<slug>/p` and `/checkout/cart/add?sku=<digits>`) in `domain/url.py`, four additional affiliate shorteners in `AFFILIATE_SHORTENER_HOSTS` (`link.nike.com.br`, `mercadolivre.com`, `aoferta.net`, `divulgador.magalu.com`), and expanded `STORE_ALIASES` / `STORE_NAMES` for coupons across already-recognized stores (Nike, Adidas, Netshoes, Centauro, Dafiti, Zattini, Terabyte, Pichau, AliExpress, Copag).
 - `MessageRejectedError` in `uirasu.ports.publisher` and per-destination isolation in `Engine` and `run_once` so a single message rejected by a channel is logged and skipped instead of stopping all channels (ADR 0072).

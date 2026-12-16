@@ -36,6 +36,7 @@ from uirasu.adapters.sqlite_repository import (
 )
 from uirasu.app.engine import DEFAULT_DEDUP_WINDOW, Engine, MalformedPostError
 from uirasu.app.log import configure
+from uirasu.app.ops_watcher import OpsWatcher
 from uirasu.app.retry import TRANSIENT
 from uirasu.config.loader import load_config
 from uirasu.plugins import load_affiliator, load_publisher, load_source
@@ -57,7 +58,42 @@ class RunReport:
     rejected: int = 0
 
 
-async def run_once(source: Source, engine: Engine) -> RunReport:
+async def _notify_watcher_error(
+    watcher: OpsWatcher | None, source: str, post_id: str, error: Exception
+) -> None:
+    if watcher is None:
+        return
+    try:
+        await watcher.record_component_error(
+            "publisher",
+            f"{type(error).__name__} on {source}/{post_id}",
+        )
+    except Exception as watcher_error:  # observability must never crash delivery
+        _log.warning(
+            "ops watcher error hook failed",
+            extra={"error_type": type(watcher_error).__name__},
+        )
+
+
+def _notify_watcher_ok(watcher: OpsWatcher | None, source_id: str) -> None:
+    if watcher is None:
+        return
+    try:
+        watcher.record_activity(source_id)
+        watcher.record_component_ok("publisher")
+    except Exception as watcher_error:  # observability must never crash delivery
+        _log.warning(
+            "ops watcher ok hook failed",
+            extra={"error_type": type(watcher_error).__name__},
+        )
+
+
+async def run_once(
+    source: Source,
+    engine: Engine,
+    *,
+    watcher: OpsWatcher | None = None,
+) -> RunReport:
     """Handle every event of ``source`` until its stream ends; skip malformed payloads."""
     report = RunReport()
     stream = source.events()
@@ -98,6 +134,7 @@ async def run_once(source: Source, engine: Engine) -> RunReport:
                         "error_type": type(error).__name__,
                     },
                 )
+                await _notify_watcher_error(watcher, event.source, event.post_id, error)
                 continue
             except Exception:
                 _log.exception(
@@ -105,6 +142,7 @@ async def run_once(source: Source, engine: Engine) -> RunReport:
                 )
                 raise
             report.handled += 1
+            _notify_watcher_ok(watcher, source.id)
     finally:
         close = getattr(stream, "aclose", None)
         if close is not None:
