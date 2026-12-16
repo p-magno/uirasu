@@ -36,6 +36,7 @@ from uirasu.adapters.sqlite_repository import (
 )
 from uirasu.app.engine import DEFAULT_DEDUP_WINDOW, Engine, MalformedPostError
 from uirasu.app.log import configure
+from uirasu.app.ops_watcher import OpsWatcher
 from uirasu.app.retry import TRANSIENT
 from uirasu.config.loader import load_config
 from uirasu.plugins import load_affiliator, load_publisher, load_source
@@ -57,7 +58,12 @@ class RunReport:
     rejected: int = 0
 
 
-async def run_once(source: Source, engine: Engine) -> RunReport:
+async def run_once(
+    source: Source,
+    engine: Engine,
+    *,
+    watcher: OpsWatcher | None = None,
+) -> RunReport:
     """Handle every event of ``source`` until its stream ends; skip malformed payloads."""
     report = RunReport()
     stream = source.events()
@@ -98,6 +104,11 @@ async def run_once(source: Source, engine: Engine) -> RunReport:
                         "error_type": type(error).__name__,
                     },
                 )
+                if watcher is not None:
+                    await watcher.record_component_error(
+                        "publisher",
+                        f"{type(error).__name__} on {event.source}/{event.post_id}",
+                    )
                 continue
             except Exception:
                 _log.exception(
@@ -105,6 +116,9 @@ async def run_once(source: Source, engine: Engine) -> RunReport:
                 )
                 raise
             report.handled += 1
+            if watcher is not None:
+                watcher.record_activity(source.id)
+                watcher.record_component_ok("publisher")
     finally:
         close = getattr(stream, "aclose", None)
         if close is not None:

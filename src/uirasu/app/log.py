@@ -33,6 +33,7 @@ _SECRET_TEXT = (
     re.compile(r"(?i)\b(?:bearer|basic)\s+[A-Za-z0-9._~+/=-]+"),
     re.compile(r"(?<![0-9])\d{6,12}:[A-Za-z0-9_-]{30,}"),  # Telegram bot token, also after /bot
     re.compile(r"\b(?:sk|pk|rk)-[A-Za-z0-9_-]{16,}\b"),  # API keys such as OpenAI's
+    re.compile(r"\bph[cx]_[A-Za-z0-9_-]{16,}\b"),  # PostHog project & personal API keys
     re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}\b"),  # GitHub tokens
 )
 _SECRET_PAIR = re.compile(
