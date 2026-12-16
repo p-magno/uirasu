@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
@@ -113,8 +114,20 @@ class ShadowActionStore:
 
     def __post_init__(self) -> None:
         if self.path is not None and self.path.exists():
-            lines = self.path.read_text(encoding="utf-8").splitlines()
-            self._actions = [ShadowAction.from_dict(json.loads(line)) for line in lines if line]
+            loaded: list[ShadowAction] = []
+            for lineno, line in enumerate(
+                self.path.read_text(encoding="utf-8").splitlines(), start=1
+            ):
+                if not line.strip():
+                    continue
+                try:
+                    loaded.append(ShadowAction.from_dict(json.loads(line)))
+                except (json.JSONDecodeError, KeyError, ValueError) as error:
+                    _log.warning(
+                        "skipping corrupted shadow action line",
+                        extra={"line": lineno, "error_type": type(error).__name__},
+                    )
+            self._actions = loaded
 
     @property
     def actions(self) -> tuple[ShadowAction, ...]:
@@ -167,12 +180,20 @@ class ShadowActionStore:
     def _persist(self) -> None:
         if self.path is None:
             return
-        self.path.parent.mkdir(parents=True, exist_ok=True)
         payload = "".join(
             json.dumps(action.to_dict(), ensure_ascii=False, sort_keys=True) + "\n"
             for action in self._actions
         )
-        self.path.write_text(payload, encoding="utf-8")
+        tmp = self.path.with_suffix(self.path.suffix + ".tmp")
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp.write_text(payload, encoding="utf-8")
+            os.replace(tmp, self.path)
+        except OSError as error:
+            _log.warning(
+                "failed to persist shadow action log",
+                extra={"error_type": type(error).__name__, "reason": redact(str(error))},
+            )
 
 
 @dataclass
@@ -230,7 +251,7 @@ class OpsWatcher:
             return False
         minutes = int(elapsed.total_seconds() // 60)
         self._last_alert_at["silence"] = current
-        await self.alerts.send(
+        await self._safe_send_alert(
             OpsAlert(
                 title=f"Silêncio anormal ({minutes} min sem atividade)",
                 body=(
@@ -295,10 +316,30 @@ class OpsWatcher:
             now=current,
         )
 
+    async def _safe_send_alert(self, alert: OpsAlert) -> None:
+        try:
+            await self.alerts.send(alert)
+        except Exception as error:
+            _log.warning(
+                "ops alert delivery raised unexpectedly",
+                extra={"error_type": type(error).__name__, "reason": redact(str(error))},
+            )
+
     async def _mitigate_safe_flag(
         self, component: str, flag: str, count: int, safe_reason: str
     ) -> str:
-        disabled = await self.flags.disable(flag, reason=safe_reason)
+        try:
+            disabled = await self.flags.disable(flag, reason=safe_reason)
+        except Exception as error:
+            _log.warning(
+                "feature flag disable raised unexpectedly",
+                extra={
+                    "flag": flag,
+                    "error_type": type(error).__name__,
+                    "reason": redact(str(error)),
+                },
+            )
+            disabled = False
         if disabled:
             status_line = f"Ação 3A aplicada: flag segura '{flag}' desligada automaticamente."
             outcome = "mitigated_3a"
@@ -312,7 +353,7 @@ class OpsWatcher:
             "ops watcher safe flag mitigation",
             extra={"component": component, "flag": flag, "outcome": outcome, "count": count},
         )
-        await self.alerts.send(
+        await self._safe_send_alert(
             OpsAlert(
                 title=f"Falhas repetidas em {component} ({count}x)",
                 body=f"{status_line}\nÚltimo erro: {safe_reason}",
@@ -340,7 +381,7 @@ class OpsWatcher:
             "ops watcher 3c shadow action recorded",
             extra={"action_id": action.id, "action_kind": action_kind, "target": target},
         )
-        await self.alerts.send(
+        await self._safe_send_alert(
             OpsAlert(
                 title=f"Teria executado {action_kind} em {target} ({action.id})",
                 body=(

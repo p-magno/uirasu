@@ -70,6 +70,18 @@ def test_posthog_rejects_non_https_host() -> None:
         PostHogFeatureFlags(project_api_key="phc_1234567890123456", host="http://example.com")
 
 
+def test_posthog_repr_hides_api_keys() -> None:
+    adapter = PostHogFeatureFlags(
+        project_api_key="phc_VerySecretProjectKey1234",
+        personal_api_key="phx_VerySecretPersonalKey5678",
+        project_id="42",
+    )
+    rendered = repr(adapter)
+    assert "phc_" not in rendered
+    assert "phx_" not in rendered
+    assert "project_id='42'" in rendered
+
+
 def test_posthog_refresh_and_local_evaluation() -> None:
     calls: list[tuple[str, str, Mapping[str, str], Mapping[str, Any] | None]] = []
 
@@ -242,11 +254,17 @@ def test_posthog_disable_error_paths() -> None:
     assert asyncio.run(failing_net.disable(FLAG_COUPONS, reason="net")) is False
 
 
-def test_engine_skips_coupons_when_feature_flag_disabled() -> None:
+def test_engine_skips_new_coupons_when_flag_disabled_but_allows_ending_live() -> None:
     import io
 
+    from uirasu.config.loader import RoutingRuleConfig
+
     stream = io.StringIO()
-    config = load_config(DEFAULT_CONFIG)
+    base = load_config(DEFAULT_CONFIG)
+    coupon_rule = RoutingRuleConfig(
+        market="BR", niche="*", classification="coupon", destinations=("public-general",)
+    )
+    config = base.model_copy(update={"routing_rules": (*base.routing_rules, coupon_rule)})
     publisher = TerminalPublisher(stream=stream)
     flags = InMemoryFeatureFlags(flags={FLAG_COUPONS: False})
     engine = Engine(
@@ -256,12 +274,26 @@ def test_engine_skips_coupons_when_feature_flag_disabled() -> None:
         feature_flags=flags,
         clock=lambda: T0,
     )
-    event = PostText(
-        source="example",
-        post_id="p1",
-        posted_at=T0,
-        text="Cupom KaBuM 10% OFF: KABUM10 acima de R$ 100",
+    coupon_text = (
+        "Cupom Mercado Livre\n\nR$ 30 OFF acima de R$ 299\nCupom: AOPLFFKWFJIOQWFN\n\n"
+        "Resgate aqui\nhttps://meli.la/abc"
     )
+    event = PostText(source="example", post_id="p1", posted_at=T0, text=coupon_text)
     asyncio.run(engine.handle(event))
     assert stream.getvalue() == ""
     assert any("coupons disabled by feature flag" in note for note in engine.notes)
+
+    # Enable flag, publish one coupon, then disable flag and verify editing to ended still works.
+    flags.flags[FLAG_COUPONS] = True
+    asyncio.run(engine.handle(event))
+    assert "AOPLFFKWFJIOQWFN" in stream.getvalue()
+
+    flags.flags[FLAG_COUPONS] = False
+    ended_event = PostText(
+        source="example",
+        post_id="p1",
+        posted_at=T0,
+        text="Cupom Mercado Livre — ESGOTADO",
+    )
+    asyncio.run(engine.handle(ended_event))
+    assert engine.coupons.by_post("example", "p1")[0].ended_at is not None

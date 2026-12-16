@@ -58,6 +58,36 @@ class RunReport:
     rejected: int = 0
 
 
+async def _notify_watcher_error(
+    watcher: OpsWatcher | None, source: str, post_id: str, error: Exception
+) -> None:
+    if watcher is None:
+        return
+    try:
+        await watcher.record_component_error(
+            "publisher",
+            f"{type(error).__name__} on {source}/{post_id}",
+        )
+    except Exception as watcher_error:  # observability must never crash delivery
+        _log.warning(
+            "ops watcher error hook failed",
+            extra={"error_type": type(watcher_error).__name__},
+        )
+
+
+def _notify_watcher_ok(watcher: OpsWatcher | None, source_id: str) -> None:
+    if watcher is None:
+        return
+    try:
+        watcher.record_activity(source_id)
+        watcher.record_component_ok("publisher")
+    except Exception as watcher_error:  # observability must never crash delivery
+        _log.warning(
+            "ops watcher ok hook failed",
+            extra={"error_type": type(watcher_error).__name__},
+        )
+
+
 async def run_once(
     source: Source,
     engine: Engine,
@@ -104,11 +134,7 @@ async def run_once(
                         "error_type": type(error).__name__,
                     },
                 )
-                if watcher is not None:
-                    await watcher.record_component_error(
-                        "publisher",
-                        f"{type(error).__name__} on {event.source}/{event.post_id}",
-                    )
+                await _notify_watcher_error(watcher, event.source, event.post_id, error)
                 continue
             except Exception:
                 _log.exception(
@@ -116,9 +142,7 @@ async def run_once(
                 )
                 raise
             report.handled += 1
-            if watcher is not None:
-                watcher.record_activity(source.id)
-                watcher.record_component_ok("publisher")
+            _notify_watcher_ok(watcher, source.id)
     finally:
         close = getattr(stream, "aclose", None)
         if close is not None:

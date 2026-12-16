@@ -294,3 +294,112 @@ def test_runner_feeds_ops_watcher_on_transient_failures_and_success() -> None:
     ok_report = asyncio.run(run_once(_ScriptedSource(make_post("3")), ok_engine, watcher=watcher))
     assert ok_report.handled == 1
     assert asyncio.run(watcher.check_silence(now=DAYTIME + timedelta(minutes=35))) is True
+
+
+def test_shadow_store_handles_corrupted_lines_and_persist_oserror(tmp_path: Path) -> None:
+    log_file = tmp_path / "shadow.jsonl"
+    log_file.write_text(
+        "\n"
+        '{"id":"s3c-0001","recorded_at":"2026-12-16T15:00:00+00:00",'
+        '"action_kind":"restart","target":"bot","reason":"ok","verdict":"pending"}\n'
+        "not-valid-json\n",
+        encoding="utf-8",
+    )
+    store = ShadowActionStore(path=log_file)
+    assert len(store.actions) == 1
+    assert store.actions[0].id == "s3c-0001"
+
+    # Pointing path at an existing directory triggers OSError on atomic replace -> fail-open.
+    blocker = tmp_path / "subdir_blocker"
+    blocker.mkdir()
+    dir_store = ShadowActionStore(path=None)
+    dir_store.path = blocker
+    action = dir_store.record(
+        recorded_at=DAYTIME, action_kind="pause", target="pub", reason="disk error"
+    )
+    assert action.id == "s3c-0001"
+
+
+def test_ops_watcher_and_runner_survive_broken_ports_and_watcher() -> None:
+    import io
+
+    from uirasu.adapters.terminal_publisher import TerminalPublisher
+
+    class _ExplodingFlags:
+        def is_enabled(self, flag: str, *, default: bool = True) -> bool:
+            return default
+
+        async def disable(self, flag: str, *, reason: str) -> bool:
+            raise RuntimeError("flag provider blew up")
+
+    class _ExplodingAlerts:
+        async def send(self, alert: object) -> bool:
+            raise RuntimeError("alert sink blew up")
+
+    watcher = OpsWatcher(
+        flags=_ExplodingFlags(),
+        alerts=_ExplodingAlerts(),  # type: ignore[arg-type]
+        error_threshold=1,
+        clock=lambda: DAYTIME,
+    )
+    outcome = asyncio.run(
+        watcher.record_component_error("coupons", "err", flag=FLAG_COUPONS, now=DAYTIME)
+    )
+    assert outcome == "mitigation_failed_3a"
+
+    class _ExplodingWatcher:
+        def record_activity(self, source: str, *, now: datetime | None = None) -> None:
+            raise RuntimeError("ok hook failed")
+
+        def record_component_ok(self, component: str) -> None:
+            raise RuntimeError("ok hook failed")
+
+        async def record_component_error(
+            self,
+            component: str,
+            reason: str,
+            *,
+            flag: str | None = None,
+            now: datetime | None = None,
+        ) -> str:
+            raise RuntimeError("error hook failed")
+
+    async def no_sleep(_: float) -> None:
+        return None
+
+    config = load_config(DEFAULT_CONFIG)
+    post = SourcePost(
+        "example",
+        "10",
+        DAYTIME,
+        RawOffer(
+            title="SSD NVMe 1TB 10",
+            price="299,90",
+            source="example",
+            observed_at=DAYTIME,
+            url="https://www.kabum.com.br/produto/9910/ssd",
+            store="kabum",
+        ),
+    )
+    failing_engine = Engine(
+        config=config,
+        publishers={"terminal": _AlwaysTimeoutPublisher()},
+        offers=InMemoryOfferRepository(),
+        retry=RetryPolicy(attempts=1, sleep=no_sleep),
+        clock=lambda: DAYTIME,
+    )
+    rep_fail = asyncio.run(
+        run_once(_ScriptedSource(post), failing_engine, watcher=_ExplodingWatcher())  # type: ignore[arg-type]
+    )
+    assert rep_fail.failed == 1
+
+    ok_engine = Engine(
+        config=config,
+        publishers={"terminal": TerminalPublisher(stream=io.StringIO())},
+        offers=InMemoryOfferRepository(),
+        clock=lambda: DAYTIME,
+    )
+    rep_ok = asyncio.run(
+        run_once(_ScriptedSource(post), ok_engine, watcher=_ExplodingWatcher())  # type: ignore[arg-type]
+    )
+    assert rep_ok.handled == 1

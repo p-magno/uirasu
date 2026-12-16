@@ -30,12 +30,17 @@ async def _aiohttp_transport(
     headers: Mapping[str, str],
     payload: Mapping[str, Any] | None,
 ) -> tuple[int, dict[str, Any]]:  # pragma: no cover
+    import json
+
     timeout = aiohttp.ClientTimeout(total=_DEFAULT_TIMEOUT_SECONDS)
     async with (
         aiohttp.ClientSession(timeout=timeout) as session,
         session.request(method, url, headers=headers, json=payload) as response,
     ):
-        data = await response.json(content_type=None)
+        raw = await response.text()
+        if not raw.strip():
+            return response.status, {}
+        data = json.loads(raw)
         return response.status, data if isinstance(data, dict) else {}
 
 
@@ -57,8 +62,8 @@ class PostHogFeatureFlags:
     ``personal_api_key`` are configured.
     """
 
-    project_api_key: str
-    personal_api_key: str = ""
+    project_api_key: str = field(repr=False)
+    personal_api_key: str = field(default="", repr=False)
     project_id: str = ""
     host: str = DEFAULT_POSTHOG_HOST
     transport: HttpTransport = _aiohttp_transport

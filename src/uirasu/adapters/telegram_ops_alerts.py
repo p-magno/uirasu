@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import aiohttp
@@ -55,7 +55,7 @@ def format_alert_text(alert: OpsAlert) -> str:
 class TelegramAdminAlerts:
     """Sends operational alerts to the operator's private Telegram chat/channel (fail-open)."""
 
-    bot_token: str
+    bot_token: str = field(repr=False)
     chat_id: str | int
     transport: TelegramTransport = _aiohttp_post
 

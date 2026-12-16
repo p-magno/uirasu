@@ -58,6 +58,8 @@ def test_telegram_admin_alerts_validation() -> None:
         TelegramAdminAlerts(bot_token=blank, chat_id="123")
     with pytest.raises(ValueError, match="chat_id"):
         TelegramAdminAlerts(bot_token=sample, chat_id=blank)
+    adapter = TelegramAdminAlerts(bot_token=sample, chat_id="123")
+    assert sample not in repr(adapter)
 
 
 def test_telegram_admin_alerts_send_and_fail_open() -> None:

@@ -347,11 +347,6 @@ class Engine:
     async def _on_text(self, event: PostText) -> None:
         """Coupons of a post's text (ADR 0070, ADR 0071); a text seen again is an edited post."""
         where = f"{event.source}/{event.post_id}"
-        if self.feature_flags is not None and not self.feature_flags.is_enabled(
-            FLAG_COUPONS, default=True
-        ):
-            self._note(f"{where}: coupons disabled by feature flag")
-            return
         found = parse_coupons(event.text, posted_at=event.posted_at)
         brought = self.coupons.by_post(event.source, event.post_id)
         if brought:  # the source sent the post again: it was edited
@@ -367,6 +362,13 @@ class Engine:
             found = tuple(c for c in found if c.code not in known)
         elif found and says_ended(event.text):
             self._note(f"{where}: coupons already ended in the post, not published")
+            return
+        if (
+            found
+            and self.feature_flags is not None
+            and not self.feature_flags.is_enabled(FLAG_COUPONS, default=True)
+        ):
+            self._note(f"{where}: coupons disabled by feature flag")
             return
         for coupon in found:
             await self._publish_coupon(where, event, coupon)
