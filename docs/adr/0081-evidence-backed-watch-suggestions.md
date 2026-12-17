@@ -19,5 +19,5 @@ Manual-only setup misses relevant alternatives. Silent expansion changes the mea
 of the watch. Ranking by post volume rewards repeated ads. Start with deterministic
 aliases and a family-level watch, avoiding per-keystroke history scans and new model
 dependencies. A curated vocabulary requires maintenance. Sparse data should produce
-fewer suggestions. Exact discount and coverage thresholds require calibration before
-activation. The design does not change publication routing or authorize purchases.
+fewer suggestions. ADR 0083 specifies the observation window and qualifying discount.
+Validate the coverage thresholds during the pilot. The design does not change publication routing or authorize purchases.

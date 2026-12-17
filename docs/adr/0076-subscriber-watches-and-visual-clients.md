@@ -30,5 +30,5 @@ duplicates core rules. A chat-only client lacks visual comparison. Hosting the p
 on the operator machine adds availability and exposure concerns. An immediate standalone launch
 would require a client decision before validating the pilot.
 
-This sequence keeps the matching rules reusable. Identity, synchronization, delivery scheduling,
-and variant suggestion algorithms require separate decisions. No production data is published.
+This sequence keeps the matching rules reusable. Identity and synchronization require separate decisions. ADRs 0080–0083
+cover interactions, variant suggestions and delivery scheduling. No production data is published.

@@ -83,7 +83,10 @@ Owner-scoped watch → match future offers → deduplicate per recipient → ale
 2. Separate appearances from verified price drops. Use only earlier observations
    for the same variant, market, currency and applicable conditions. Exclude
    incomplete ads, suspected price errors and unrelated coupons. Avoid inferring
-   a promotion solely from a post. The baseline decision remains open.
+   a promotion solely from a post. Apply [ADR 0083](adr/0083-watch-price-evidence.md)
+   to each observation. Require a drop of at least 25% from the clean median
+   for the same Product Key over the preceding 90 days. Abstain when fewer
+   than the configured minimum samples qualify (three by default).
 3. Count at most one promotional day per variant and market per day. Reposts and
    repeated observations of an unchanged campaign must not create new events.
    Track coverage gaps separately. Compare candidates on common observed days,
@@ -98,7 +101,12 @@ For example, a shopper requests a white sneaker, size 42, with a price ceiling.
 Extract editable fields. A black-and-white variant of the same model can be offered
 when its identity and constraints are verified. A similarly named different model,
 an accessory or a color inferred only from a numeric URL parameter must not qualify.
-A proposed pilot compares 30 days with at least 14 shared covered days and three
+Compare variants over **45 days** initially and make this window selectable later.
+Show each equivalent item's median, minimum and observation count separately.
+Changing the window affects the summary and ranking only. Each historical drop
+still uses its own preceding 90 days, including evidence before the display window.
+
+The proposed pilot requires at least 14 shared covered days and three
 promotional days for a candidate. Show up to three candidates ordered by promotional
 days and then recency. These are calibration values, not measured results.
 
