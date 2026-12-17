@@ -57,3 +57,71 @@ Every milestone builds on deterministic automated quality controls:
 - **Linting, tests & coverage:** `Ruff` (lint + format), `pytest`, `Hypothesis` property tests, `coverage.py` XML reports, and SonarQube Cloud quality gate scoped to `src/uirasu`.
 - **Resilience & security:** `pip-audit`, Dependabot, `mutmut` mutation testing (>=70% domain / >=50% non-domain), and hand-crafted sabotage tests on critical financial and compliance invariants.
 - **Documentation & delivery metrics:** Strict MkDocs Material site (`mkdocs build --strict`) and monthly GitHub DORA metrics, published on the [DORA Metrics](metrics/dora.md) page ([ADR 0012](adr/0012-monthly-dora-metrics-from-github.md)).
+
+## Subscriber watch suggestions
+
+Design approved for #207 and #208. Implementation is pending. See
+[ADR 0080](adr/0080-guided-and-command-watch-setup.md) and
+[ADR 0081](adr/0081-evidence-backed-watch-suggestions.md).
+
+```text
+Observed offers → product identity → comparable variants → promotion-day aggregates
+                                                                   ↓
+Command / button / visual client → editable watch draft → suggestion lookup
+                                                                   ↓
+Existing filters ← preview and confirm selected alternatives ← evidence
+       ↓
+Owner-scoped watch → match future offers → deduplicate per recipient → alert
+```
+
+### Building comparable evidence
+
+1. Work from permitted observations before editorial routing. Resolve product keys
+   using ADR 0007. Keep brand, family, edition, color, size and category distinct.
+   A retailer ID may identify a listing without establishing its color. Record
+   provenance for each match. Ask for clarification when aliases are ambiguous.
+2. Separate appearances from verified price drops. Use only earlier observations
+   for the same variant, market, currency and applicable conditions. Exclude
+   incomplete ads, suspected price errors and unrelated coupons. Avoid inferring
+   a promotion solely from a post. The baseline decision remains open.
+3. Count at most one promotional day per variant and market per day. Reposts and
+   repeated observations of an unchanged campaign must not create new events.
+   Track coverage gaps separately. Compare candidates on common observed days,
+   respecting the shopper's size, ceiling and exclusions.
+4. Maintain incremental summaries with a checkpoint. Replay safely after retries,
+   rebuild affected days after corrections and expose only complete versions.
+   Lookup should read a summary, without scanning raw history on each keystroke.
+
+### Preview, consent and delivery
+
+For example, a shopper requests a white sneaker, size 42, with a price ceiling.
+Extract editable fields. A black-and-white variant of the same model can be offered
+when its identity and constraints are verified. A similarly named different model,
+an accessory or a color inferred only from a numeric URL parameter must not qualify.
+A proposed pilot compares 30 days with at least 14 shared covered days and three
+promotional days for a candidate. Show up to three candidates ordered by promotional
+days and then recency. These are calibration values, not measured results.
+
+Return the interpretation, date range, comparable days, evidence and draft revision.
+If evidence is sparse, stale or unavailable, explain why and keep manual setup usable.
+Only an explicit acceptance adds a variant. Match the original **or** the selected
+variant while applying the same shared constraints. Preserve the original when an
+alternative is removed. Count the selection as one family watch. Validate ownership,
+quota and draft revision again on save. Replaying a confirmation must not duplicate
+a watch. Overlapping matches produce one notification per recipient and offer.
+
+### Boundaries and evaluation
+
+Uirasu owns watch state. The storefront can expose public catalog summaries.
+Do not replicate private subscriber queries into public analytics. An offline
+engine must not appear to have activated a pending watch. The standalone client
+reuses the same operations. Keep suggestion failures isolated from manual setup
+and editorial delivery.
+
+Evaluate historical examples without future observations. Include different product
+families with identical color names, missing sizes, duplicated campaigns, stale
+summaries, partial collection outages, concurrent saves and cross-owner isolation.
+Measure family precision among the first three suggestions, abstentions, index lag,
+accepted additions, immediate removals and unwanted alerts. Compare reviewed
+examples before exposing suggestions to the free pilot. Keep a disable path that
+preserves existing watches.
