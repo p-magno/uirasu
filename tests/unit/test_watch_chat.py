@@ -357,10 +357,22 @@ class TestManage:
         assert "Situação: ativo" in chat.text
         assert "Aviso: padrão" in chat.text
 
+    def test_fourth_family_is_refused(self, bot) -> None:
+        chat = _Chat(bot)
+        for word in ("notebook", "fone", "monitor", "mouse"):
+            chat.say(f"/novo {word}")
+            chat.press(T.SAVE)
+        assert chat.text == T.FAMILY_LIMIT
+        assert len(bot.watches.list("owner-1001")) == 3
+
     def test_long_lists_are_cut(self, bot, service) -> None:
         for n in range(MAX_LISTED + 2):
-            service.create(
-                "owner-1001", {"name": f"w{n}", "required_words": ["x"]}, request_id=f"r{n}"
+            # Existing watches remain visible even above the free allowance.
+            service.repository.create(
+                "owner-1001",
+                service.draft({"name": f"w{n}", "required_words": ["x"]}),
+                request_id=f"r{n}",
+                now=service.clock(),
             )
         chat = _Chat(bot)
         chat.say("/alertas")

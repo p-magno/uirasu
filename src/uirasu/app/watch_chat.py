@@ -51,6 +51,7 @@ from uirasu.domain.watch_template import (
 )
 from uirasu.formatting.watch_chat_texts import PT_BR_CHAT as T
 from uirasu.ports.subscriber_watches import (
+    FamilyLimitError,
     UnknownWatchError,
     WatchRequestReusedError,
     WatchRevisionConflictError,
@@ -735,6 +736,11 @@ class WatchChat:
             return _Out((ChatReply(T.CANCELLED, (self._menu_row(),), message_id),), T.CANCELLED)
         try:
             watch_id, text = self._apply(owner, pending)
+        except FamilyLimitError:
+            self._save_session(owner, self._fresh(owner))
+            return _Out(
+                (ChatReply(T.FAMILY_LIMIT, (self._menu_row(),), message_id),), T.FAMILY_LIMIT
+            )
         except WatchRevisionConflictError:
             self._save_session(owner, self._fresh(owner))
             return self._stale_watch(self._owned_or_none(owner, pending.watch_id))

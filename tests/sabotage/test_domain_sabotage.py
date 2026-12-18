@@ -618,8 +618,15 @@ CATALOG = [
         "src/uirasu/adapters/sqlite_subscriber_watches.py",
         "            if replayed is not None:\n"
         "                return replayed\n"
-        "            watch_id = check_watch_id",
-        "            watch_id = check_watch_id",
+        "            if family_limit is not None:",
+        "            if family_limit is not None:",
+        _SUBSCRIBER_WATCH_TESTS,
+    ),
+    Defect(
+        "a free subscriber can add a fourth family",
+        "src/uirasu/adapters/sqlite_subscriber_watches.py",
+        "if count >= family_limit:",
+        "if count > family_limit:",
         _SUBSCRIBER_WATCH_TESTS,
     ),
     Defect(

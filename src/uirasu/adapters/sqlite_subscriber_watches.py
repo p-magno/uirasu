@@ -48,6 +48,7 @@ from uirasu.domain.subscriber_watch import (
 from uirasu.domain.watch import WatchCriteria
 from uirasu.domain.watch_template import WatchTemplate
 from uirasu.ports.subscriber_watches import (
+    FamilyLimitError,
     UnknownWatchError,
     WatchRequestReusedError,
     WatchRevisionConflictError,
@@ -333,7 +334,13 @@ class SqliteSubscriberWatchStore:
     # -- SubscriberWatchRepository ------------------------------------------------------------
 
     def create(
-        self, owner: str, draft: WatchDraft, *, request_id: str, now: datetime
+        self,
+        owner: str,
+        draft: WatchDraft,
+        *,
+        request_id: str,
+        now: datetime,
+        family_limit: int | None = None,
     ) -> SubscriberWatch:
         check_owner(owner)
         check_request_id(request_id)
@@ -346,6 +353,12 @@ class SqliteSubscriberWatchStore:
             replayed = self._replayed(connection, owner, request_id, fingerprint)
             if replayed is not None:
                 return replayed
+            if family_limit is not None:
+                count = connection.execute(
+                    "SELECT COUNT(*) FROM subscriber_watches WHERE owner_id = ?", (owner,)
+                ).fetchone()[0]
+                if count >= family_limit:
+                    raise FamilyLimitError(family_limit)
             watch_id = check_watch_id(uuid.uuid4().hex)
             connection.execute(
                 f"INSERT INTO subscriber_watches ({_INSERT_COLUMNS}) "  # noqa: S608 - fixed column list

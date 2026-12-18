@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from uirasu.adapters.sqlite_subscriber_watches import SqliteSubscriberWatchStore
 from uirasu.app.subscriber_watches import SubscriberWatches, SubscriberWatchMatcher
+from uirasu.app.watch_suggestions import Selection
 from uirasu.domain.money import MARKET_BR
 from uirasu.domain.offer import Offer, OfferNormalizer, RawOffer
 from uirasu.domain.subscriber_watch import SubscriberWatch, WatchStatus
 from uirasu.ports.subscriber_watches import (
+    FamilyLimitError,
     UnknownWatchError,
     WatchStoreBusyError,
     WatchStoreError,
@@ -53,6 +56,22 @@ class _Clock:
 
 
 class TestSubscriberWatches:
+    def test_free_slots_are_owner_scoped_and_released_on_delete(self, store) -> None:
+        service = SubscriberWatches(store, MARKET_BR)
+        draft = service.draft(FIELDS)
+        selected = Selection("owner-a", draft, replace(draft, variants=(("nike", "white"),)))
+        first = service.create("owner-a", FIELDS, request_id="one", selection=selected)
+        for word in ("phone", "camera"):
+            service.create("owner-a", {**FIELDS, "required_words": [word]}, request_id=word)
+        assert service.create("owner-a", FIELDS, request_id="one", selection=selected) == first
+        paused = service.pause("owner-a", first.id, expected_revision=1)
+        with pytest.raises(FamilyLimitError):
+            service.create("owner-a", FIELDS, request_id="four")
+        service.create("owner-b", FIELDS, request_id="four")
+        assert service.delete("owner-a", first.id, expected_revision=paused.revision)
+        service.create("owner-a", FIELDS, request_id="four")
+        assert len(service.list("owner-a")) == 3
+
     def test_every_operation_goes_through_the_owner_scope(self, store) -> None:
         clock = _Clock()
         service = SubscriberWatches(store, MARKET_BR, clock=clock)
