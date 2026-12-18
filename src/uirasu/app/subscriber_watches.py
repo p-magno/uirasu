@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 
 from uirasu.app.watch_suggestions import Selection
@@ -87,10 +87,17 @@ class SubscriberWatches:
         selection: Selection | None = None,
     ) -> SubscriberWatch:
         draft = self.draft(fields)
+        if selection:
+            draft = selection.apply(owner, draft)
+        else:
+            # Editing the ceiling, name or exclusions keeps the family; new words drop it.
+            current = self.repository.get(owner, watch_id)
+            if current.draft.criteria.required_words == draft.criteria.required_words:
+                draft = replace(draft, variants=current.draft.variants)
         return self.repository.edit(
             owner,
             watch_id,
-            selection.apply(owner, draft) if selection else draft,
+            draft,
             expected_revision=expected_revision,
             request_id=request_id,
             now=self.clock(),

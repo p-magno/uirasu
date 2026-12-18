@@ -703,11 +703,29 @@ def test_family_selection_round_trip_and_recipient_dedup(db):
             )
         matches = SubscriberWatchMatcher(reopened).matches(black, niche="fashion")
         assert sorted(m.recipient for m in matches) == [A, B]
+        # Editing only the ceiling keeps the family; new words drop it.
+        cheaper = service.edit(
+            A,
+            watch.id,
+            {**fields, "max_price": "390"},
+            expected_revision=watch.revision,
+            request_id="ceiling",
+        )
+        assert cheaper.draft.variants == watch.draft.variants
+        assert cheaper.matches(_offer("runner black 42", "389,00"), niche="fashion")
+        renamed = service.edit(
+            A,
+            watch.id,
+            {**fields, "required_words": ["runner", "white", "43"]},
+            expected_revision=cheaper.revision,
+            request_id="words",
+        )
+        assert renamed.draft.variants == ()
         edited = service.edit(
             A,
             watch.id,
             fields,
-            expected_revision=watch.revision,
+            expected_revision=renamed.revision,
             request_id="remove",
             selection=preview.accept(A, draft, 1, choices=()),
         )

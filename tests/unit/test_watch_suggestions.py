@@ -135,6 +135,13 @@ def test_reposts_and_campaign_returns():
     ).options
 
 
+def test_a_campaign_seen_at_full_price_still_counts_when_it_drops():
+    black = rows(BLACK, range(3))
+    # Days 3-5 are regular prices of the campaigns that drop on days 0-2.
+    black[3:6] = [replace(row, campaign=str(i)) for i, row in enumerate(black[3:6])]
+    assert [o.words for o in preview({WHITE: rows(WHITE), BLACK: black}).options] == [BLACK.words]
+
+
 def test_refresh_requires_complete_rollover():
     data = {WHITE: rows(WHITE)}
     snapshot = refresh(DRAFT.criteria, data, as_of=NOW, checkpoint=1)

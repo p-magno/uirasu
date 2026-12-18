@@ -125,12 +125,14 @@ def _aggregate(
             covered.add(slot)
         if row.campaign in seen:
             continue
-        seen.add(row.campaign)
         if moment < summary.window_start or (
             criteria.max_price and row.offer.price > criteria.max_price
         ):
             continue
         if evaluate_price_drop(item, history):
+            # Only a counted promotion consumes its campaign: an earlier sighting outside the
+            # window, above the ceiling or at full price must not hide it.
+            seen.add(row.campaign)
             promotions[slot] = moment
     return Aggregate(summary, frozenset(covered), tuple(promotions.items()))
 
