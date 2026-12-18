@@ -108,6 +108,15 @@ _PREVIEW_PRICE = Decimal("199.90")
 _log = logging.getLogger("uirasu.watch_chat")
 
 
+class SuggestionsUnavailableError(Exception):
+    """The suggestion provider failed while applying the variants the owner confirmed."""
+
+
+def _is_number(text: str) -> bool:
+    """ASCII digits only: ``str.isdigit`` also accepts ``²``, which ``int`` refuses."""
+    return text.isascii() and text.isdigit()
+
+
 class ChatInputError(ValueError):
     """Subscriber text that cannot be used; the message is ready to show (pt-BR)."""
 
@@ -299,8 +308,8 @@ class WatchChat:
         return _say(T.UNKNOWN_COMMAND + "\n\n" + T.HELP, self._menu_row())
 
     def _positional(self, owner: str, name: str, args: str) -> _Out:
-        position_text, _, rest = args.partition(" ")
-        if not position_text.isdigit():
+        position_text, rest = (*args.split(None, 1), "", "")[:2]
+        if not _is_number(position_text):
             return _say(T.NEEDS_POSITION.format(command=name))
         watches = self.watches.list(owner)
         position = int(position_text)
@@ -637,7 +646,7 @@ class WatchChat:
             return simple[verb]()
         if verb in {"ok", "no"} and len(args) == 1:
             return self._confirm(owner, args[0], message_id, accept=verb == "ok")
-        if verb == "sg" and len(args) == 2 and args[1].isdigit():
+        if verb == "sg" and len(args) == 2 and _is_number(args[1]):
             return self._toggle(owner, args[0], int(args[1]), message_id)
         return self._watch_tap(owner, verb, args, message_id)
 
@@ -657,7 +666,7 @@ class WatchChat:
             check_watch_id(watch_id)
         except ValueError:
             return self._expired()
-        if not revision.isdigit() or int(revision) < 1:
+        if not _is_number(revision) or int(revision) < 1:
             return self._expired()
         expected = int(revision)
         if verb == "pause":
@@ -727,9 +736,18 @@ class WatchChat:
         except WatchRevisionConflictError:
             self._save_session(owner, self._fresh(owner))
             return self._stale_watch(self._owned_or_none(owner, pending.watch_id))
-        except (UnknownWatchError, WatchRequestReusedError):
+        except UnknownWatchError:
             self._save_session(owner, self._fresh(owner))
             return _Out((ChatReply(T.NOT_FOUND, (self._menu_row(),), message_id),), T.NOT_FOUND)
+        except WatchRequestReusedError:
+            self._save_session(owner, self._fresh(owner))
+            return _Out((ChatReply(T.EXPIRED, (self._menu_row(),), message_id),), T.EXPIRED)
+        except SuggestionsUnavailableError:
+            self._save_session(owner, self._fresh(owner))
+            return _Out(
+                (ChatReply(T.SUGGESTIONS_FAILED, (self._menu_row(),), message_id),),
+                T.SUGGESTIONS_FAILED,
+            )
         completed = (*session.completed, (token, watch_id))[-_MAX_COMPLETED:]  # type: ignore[union-attr]
         self._save_session(owner, ChatSession(expires_at=self._now(), completed=completed))
         _log.info("subscriber watch saved from chat", extra={"action": pending.action.value})
@@ -744,7 +762,15 @@ class WatchChat:
             fields: Mapping[str, object] = pending.fields or {}
             accepted = tuple(s for s in pending.suggestions if s.key in pending.accepted)
             if accepted and self.suggestions is not None:
-                fields = self.suggestions.apply(dict(fields), accepted)
+                try:
+                    fields = self.suggestions.apply(dict(fields), accepted)
+                except Exception as error:
+                    # Nothing is saved: the owner confirmed the variants, not a silent subset.
+                    _log.warning(
+                        "watch suggestions failed on confirm",
+                        extra={"error_type": type(error).__name__},
+                    )
+                    raise SuggestionsUnavailableError from error
             watch = self.watches.create(owner, fields, request_id=request_id)
             return watch.id, T.SAVED
         # PendingConfirmation guarantees both for every action on an existing watch.

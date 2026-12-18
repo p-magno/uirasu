@@ -106,6 +106,10 @@ class PT_BR_CHAT:  # noqa: N801 - a namespace of constants, named like the alert
     NOT_FOUND = "Não achei esse alerta. Veja a lista atual em /alertas."
     BAD_POSITION = "Não há alerta número {position}. Veja os números em /alertas."
     NEEDS_POSITION = "Diga o número do alerta, por exemplo: /{command} 1. Veja em /alertas."
+    SUGGESTIONS_FAILED = (
+        "Não consegui aplicar as variantes escolhidas. Nada foi salvo; "
+        "tente de novo ou crie o alerta sem as sugestões."
+    )
     BUSY = "Não consegui salvar agora. Nada mudou; tente de novo em alguns segundos."
     UNKNOWN_COMMAND = "Não conheço esse comando."
 

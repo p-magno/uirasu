@@ -25,7 +25,7 @@ from uirasu.app.watch_chat import (
     parse_words,
 )
 from uirasu.domain.money import MARKET_BR, Money
-from uirasu.domain.subscriber_watch import SubscriberWatch, WatchStatus
+from uirasu.domain.subscriber_watch import MAX_PHRASES, SubscriberWatch, WatchStatus
 from uirasu.formatting.watch_chat_texts import PT_BR_CHAT as T
 from uirasu.ports.subscriber_watches import WatchStoreBusyError
 from uirasu.ports.watch_chat import (
@@ -740,6 +740,25 @@ class TestSuggestions:
         chat.press(T.SAVE)
         assert len(service.list("owner-1001")) == 1
 
+    def test_a_failing_apply_saves_nothing_and_says_so(self, service, caplog) -> None:
+        provider = self.Provider(self.FOUND)
+
+        def broken(fields, accepted):
+            raise RuntimeError("aggregate unavailable")
+
+        provider.apply = broken
+        chat = _Chat(self._bot(service, provider))
+        chat.say(QUICK)
+        chat.press("+ Air Force 1 bege")
+        with caplog.at_level(logging.WARNING, logger="uirasu.watch_chat"):
+            chat.press(T.SAVE)
+        assert chat.text == T.SUGGESTIONS_FAILED
+        assert "suggestions failed on confirm" in caplog.text
+        assert service.list("owner-1001") == ()
+        chat.say(QUICK)
+        chat.press(T.SAVE)
+        assert len(service.list("owner-1001")) == 1
+
     def test_edits_get_no_suggestions_and_stale_toggles_expire(self, service) -> None:
         provider = self.Provider(self.FOUND)
         chat = _Chat(self._bot(service, provider))
@@ -802,9 +821,34 @@ class TestErrors:
 
     def test_more_than_the_store_limits_is_refused_before_the_summary(self, bot, service) -> None:
         chat = _Chat(bot)
-        chat.say("/novo notebook; sem: " + " ".join(f"x{n}" for n in range(10)))
+        chat.say("/novo notebook; sem: " + ", ".join(f"x{n}" for n in range(MAX_PHRASES)))
         assert T.SUMMARY_CREATE in chat.text
-        bot.watches.draft  # noqa: B018 - the summary validated through the service
+        chat.say("/cancelar")
+        chat.say("/novo notebook; sem: " + ", ".join(f"x{n}" for n in range(MAX_PHRASES + 1)))
+        assert T.SUMMARY_CREATE not in chat.text
+        assert not [b for b in buttons(chat.last) if b.label == T.SAVE]
+        assert service.list("owner-1001") == ()
+
+    @pytest.mark.parametrize("position", ["²", "\u0661"])
+    def test_non_ascii_digits_are_not_a_position(self, bot, position) -> None:
+        chat = _Chat(bot)
+        _create(chat)
+        chat.say(f"/pausar {position}")
+        assert chat.text == T.NEEDS_POSITION.format(command="pausar")
+
+    def test_non_ascii_digits_in_buttons_expire(self, bot) -> None:
+        chat = _Chat(bot)
+        watch = _create(chat)
+        chat.tap(f"w1:pause:{watch.id}:²")
+        assert chat.text == T.EXPIRED
+        chat.tap("w1:sg:tok001:²")
+        assert chat.text == T.EXPIRED
+
+    def test_a_position_can_be_followed_by_a_new_line(self, bot) -> None:
+        chat = _Chat(bot)
+        _create(chat)
+        chat.say("/mensagem 1\nAchei {product}\npor {price}")
+        assert "Achei tênis air force branco\npor R$ 450,00" in chat.text
 
 
 class TestCoverageOfRareBranches:
