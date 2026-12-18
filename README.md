@@ -127,6 +127,35 @@ summaries of new and edited watches offer evidence-backed variants (`EvidenceWat
 Run `uv run pytest tests/integration/test_watch_chat_intake.py tests/integration/test_telegram_watch_chat.py`
 for the offline end-to-end flow with synthetic Telegram traffic.
 
+### Offer Score
+
+For outlets that take only a few Offers a day, `score_offer` gives each Offer a total from
+0 to 100 and explains it criterion by criterion: the sub-score, its weight and its points
+(ADR 0048). Each criterion has a fixed scale from `scoring.toml` (ADR 0059), and a criterion
+without data is left out with the other weights renormalized, so little data is never a
+penalty. The general channel still uses Great Deal.
+
+```python
+from decimal import Decimal
+from uirasu.config.scoring import load_score_rules
+from uirasu.domain.offer_score import Criterion, ScoreInputs, score_offer
+from uirasu.domain.seller import ReliabilityLevel
+
+rules = load_score_rules("config/examples")
+inputs = ScoreInputs(
+    discount_percent=Decimal(25),  # below the Product's usual price
+    seller_reliability=ReliabilityLevel.VERIFIED,
+    commission_percent=Decimal(5),
+    purchase_comments=1,
+    store="amazon",
+)
+score = score_offer(inputs, rules)
+assert score.total == Decimal("64.75")
+assert score.of(Criterion.DISCOUNT).points == 20
+```
+
+Run `uv run pytest tests/unit/test_offer_score.py` to check the scales and the properties.
+
 ## Release Roadmap
 
 Uirasu is organized into five incremental milestones ([ADR 0010](./docs/adr/0010-incremental-release-cuts-and-international-expansion.md)):

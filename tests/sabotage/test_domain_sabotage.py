@@ -20,8 +20,10 @@ state a restart must keep, its comments, seller, and published alerts (ADR 0038)
 DTD is always refused and a title gives a price only when it holds exactly one, not an installment
 (ADR 0039, ADR 0041); and the pilot's door, where only the invite code lets a newcomer in, the
 intake stays closed without the flag or while PostHog fails, ``/parar`` and a block stop delivery,
-and a replayed Telegram update has one effect (ADR 0086, ADR 0087); and Source Provenance, where
-only a sole first poster votes for an upstream and a tie names none (ADR 0044).
+and a replayed Telegram update has one effect (ADR 0086, ADR 0087); Source Provenance, where
+only a sole first poster votes for an upstream and a tie names none (ADR 0044); and the Offer
+Score, where a missing criterion is left out instead of counting as zero and every sub-score
+stays from 0 to 100 (ADR 0059).
 
 The child pytest runs isolated from the parent: ``PYTEST_ADDOPTS`` and coverage variables are
 removed, the coverage plugin is disabled, and ``PYTHONPATH`` points at the copy.
@@ -83,9 +85,38 @@ _WATCH_CHAT_TESTS = (
     "tests/unit/test_watch_chat.py",
     "tests/property/test_watch_chat_properties.py",
 )
+_SCORE_TESTS = ("tests/unit/test_offer_score.py",)
 _MONEY_TESTS = ("tests/unit/test_money.py", "tests/property/test_money_properties.py")
 
 CATALOG = [
+    Defect(
+        "a missing Offer Score criterion counts as zero instead of being left out",
+        "src/uirasu/domain/offer_score.py",
+        "    share = sum((rules.weights.of(c) for c in known), _ZERO)",
+        "    share = MAX_POINTS",
+        _SCORE_TESTS,
+    ),
+    Defect(
+        "an unreported seller penalizes the Offer Score",
+        "src/uirasu/domain/offer_score.py",
+        "    seller: Decimal | None = None\n",
+        "    seller: Decimal | None = _ZERO\n",
+        _SCORE_TESTS,
+    ),
+    Defect(
+        "the discount scale is not capped at 100",
+        "src/uirasu/domain/offer_score.py",
+        "    if value >= full_at:\n        return MAX_POINTS\n",
+        "",
+        _SCORE_TESTS,
+    ),
+    Defect(
+        "a price above the usual price lowers the Offer Score below zero",
+        "src/uirasu/domain/offer_score.py",
+        "    if value <= 0:\n        return _ZERO\n",
+        "",
+        _SCORE_TESTS,
+    ),
     Defect(
         "a stale offer still opens the cart",
         "src/uirasu/domain/shopper_action.py",
