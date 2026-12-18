@@ -598,6 +598,38 @@ class TestAlertFacts:
         )
         assert message.facts == AlertFacts(store="amazon", price=brl("299.90"))
 
+    def test_a_store_too_long_for_the_facts_is_left_out(self) -> None:
+        long_store = "s" * 1001  # the normalizer accepts it; AlertFacts takes up to 1000
+        offer_with_store = OfferNormalizer(MARKET_BR).normalize(
+            RawOffer(
+                title="SSD Kingston NV2 1TB",
+                price="299,90",
+                source="example",
+                observed_at=T0,
+                url=LINK,
+                store=long_store,
+            )
+        )
+        assert offer_with_store.store == long_store
+        message = FORMATTER.alert(offer_with_store, kind=AlertKind.PROMOTION, link=LINK)
+        assert message.price == "R$ 299,90"
+        assert message.facts == AlertFacts(price=brl("299.90"))
+
+    def test_a_store_of_1000_characters_is_kept(self) -> None:
+        store = "s" * 1000
+        offer_with_store = OfferNormalizer(MARKET_BR).normalize(
+            RawOffer(
+                title="SSD Kingston NV2 1TB",
+                price="299,90",
+                source="example",
+                observed_at=T0,
+                url=LINK,
+                store=store,
+            )
+        )
+        message = FORMATTER.alert(offer_with_store, kind=AlertKind.PROMOTION, link=LINK)
+        assert message.facts == AlertFacts(store=store, price=brl("299.90"))
+
     def test_a_message_refuses_facts_of_another_type(self) -> None:
         with pytest.raises(TypeError, match="facts"):
             AlertMessage(

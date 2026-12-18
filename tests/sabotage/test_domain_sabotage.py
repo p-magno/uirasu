@@ -25,8 +25,8 @@ only a sole first poster votes for an upstream and a tie names none (ADR 0044); 
 Score, where a missing criterion is left out instead of counting as zero and every sub-score
 stays from 0 to 100 (ADR 0059); and the Offer Outbox, where an edit adds the next revision of the
 same publication, a cut line is never written after, a publication id is checked before the line
-is written, and every amount is at least one whole minor unit, while a smaller Offer price is
-left out of the facts instead of stopping the alert (ADR 0091).
+is written, and every amount is at least one whole minor unit, while a smaller Offer price or an
+overlong store id is left out of the facts instead of stopping the alert (ADR 0091).
 
 The child pytest runs isolated from the parent: ``PYTEST_ADDOPTS`` and coverage variables are
 removed, the coverage plugin is disabled, and ``PYTHONPATH`` points at the copy.
@@ -944,6 +944,13 @@ CATALOG = [
         "src/uirasu/formatting/formatter.py",
         "                price=_fact(offer.price),",
         "                price=offer.price,",
+        _OUTBOX_TESTS,
+    ),
+    Defect(
+        "a store id too long for the facts stops the alert for every Destination",
+        "src/uirasu/formatting/formatter.py",
+        "                store=_store_fact(offer.store),",
+        "                store=offer.store,",
         _OUTBOX_TESTS,
     ),
     Defect(

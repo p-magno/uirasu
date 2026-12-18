@@ -419,13 +419,16 @@ destinations = ["video-outbox"]
     return config
 
 
-class TinyPriceSource:
-    """A Source whose first post costs R$ 0,005, which the Offer normalizer accepts."""
+class TwoPostSource:
+    """A Source of two posts; the first carries what AlertFacts refuses but the normalizer takes."""
 
     id = "example"
 
+    def __init__(self, first_price: str = "0,005", first_store: str = "kabum") -> None:
+        self.posts = (("1", first_price, first_store), ("2", "199,90", "kabum"))
+
     async def events(self) -> AsyncIterator[SourcePost]:
-        for post_id, price in (("1", "0,005"), ("2", "199,90")):
+        for post_id, price, store in self.posts:
             yield SourcePost(
                 "example",
                 post_id,
@@ -436,7 +439,7 @@ class TinyPriceSource:
                     source="example",
                     observed_at=T0,
                     url=f"https://www.kabum.com.br/produto/90000{post_id}/water-cooler-240mm",
-                    store="kabum",
+                    store=store,
                 ),
             )
 
@@ -453,7 +456,7 @@ def test_a_price_below_one_centavo_keeps_the_source_pass_going(
     if with_outbox:
         publishers["offer_outbox"] = OfferOutboxPublisher(clock=lambda: T0)
     engine = Engine(config, publishers, InMemoryOfferRepository())
-    report = asyncio.run(run_once(TinyPriceSource(), engine))
+    report = asyncio.run(run_once(TwoPostSource(), engine))
     assert (report.handled, report.malformed, report.failed, report.rejected) == (2, 0, 0, 0)
     shown = out.getvalue()
     assert "Water Cooler 240mm ARGB | R$ 0,01" in shown
@@ -463,6 +466,33 @@ def test_a_price_below_one_centavo_keeps_the_source_pass_going(
         assert (tiny["price_text"], tiny["facts"]["price"]) == ("R$ 0,01", None)
         assert tiny["facts"]["store"] == "kabum"
         assert regular["facts"]["price"] == {"amount_minor": 19990, "currency": "BRL"}
+    else:
+        assert not outbox.exists()
+
+
+@pytest.mark.parametrize("with_outbox", [False, True], ids=["without-outbox", "with-outbox"])
+def test_a_store_too_long_for_the_facts_keeps_the_source_pass_going(
+    tmp_path: Path, with_outbox: bool
+) -> None:
+    """Review of 0033ef4: a store id over 1000 characters is left out of the facts only."""
+    outbox = tmp_path / "outbox" / "offers.jsonl"
+    config = load_config(sample_config(tmp_path, outbox if with_outbox else None))
+    out = io.StringIO()
+    publishers: dict[str, Publisher] = {"terminal": TerminalPublisher(out)}
+    if with_outbox:
+        publishers["offer_outbox"] = OfferOutboxPublisher(clock=lambda: T0)
+    engine = Engine(config, publishers, InMemoryOfferRepository())
+    source = TwoPostSource(first_price="99,90", first_store="s" * 1001)
+    report = asyncio.run(run_once(source, engine))
+    assert (report.handled, report.malformed, report.failed, report.rejected) == (2, 0, 0, 0)
+    shown = out.getvalue()
+    assert "Water Cooler 240mm ARGB | R$ 99,90" in shown
+    assert "Water Cooler 240mm ARGB | R$ 199,90" in shown
+    if with_outbox:
+        long_store, regular = assert_valid(outbox)
+        assert long_store["facts"]["store"] is None
+        assert long_store["facts"]["price"] == {"amount_minor": 9990, "currency": "BRL"}
+        assert regular["facts"]["store"] == "kabum"
     else:
         assert not outbox.exists()
 

@@ -123,3 +123,23 @@ def test_any_price_the_normalizer_accepts_gives_an_alert_and_a_valid_line(amount
             written_at=moment,
         )
     )
+
+
+@pytest.mark.property
+@given(store=st.text(alphabet="abcdefghij-", min_size=1, max_size=1200))
+def test_any_store_the_normalizer_accepts_gives_an_alert(store: str) -> None:
+    link = "https://www.kabum.com.br/produto/900001/water-cooler"
+    moment = datetime(2026, 12, 18, 12, 0, tzinfo=UTC)
+    offer = OfferNormalizer(MARKET_BR).normalize(
+        RawOffer(
+            title="Water Cooler",
+            price="99,90",
+            source="example",
+            observed_at=moment,
+            url=link,
+            store=store,
+        )
+    )
+    message = Formatter().alert(offer, kind=AlertKind.PROMOTION, link=link)
+    assert message.facts is not None
+    assert message.facts.store == (store if len(store) <= 1000 else None)
