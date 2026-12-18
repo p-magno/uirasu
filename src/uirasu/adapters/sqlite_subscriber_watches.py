@@ -46,6 +46,7 @@ from uirasu.domain.subscriber_watch import (
     check_watch_id,
 )
 from uirasu.domain.watch import WatchCriteria
+from uirasu.domain.watch_template import WatchTemplate
 from uirasu.ports.subscriber_watches import (
     UnknownWatchError,
     WatchRequestReusedError,
@@ -64,10 +65,11 @@ __all__ = [
 
 WATCH_STORE_APPLICATION_ID = 1430868567  # "UIRW"
 DEFAULT_BUSY_TIMEOUT = timedelta(seconds=5)
-_COLUMNS = (
+_INSERT_COLUMNS = (
     "id, owner_id, name, market_country, market_currency, market_locale, required_words, "
     "excluded_words, max_price, niches, retailers, status, revision, created_at, updated_at"
 )
+_COLUMNS = f"{_INSERT_COLUMNS}, message_template"
 _T = TypeVar("_T")
 
 
@@ -137,6 +139,7 @@ def _decode_watch(row: tuple[Any, ...]) -> SubscriberWatch:
         revision,
         created_at,
         updated_at,
+        template,
     ) = row
     market = Market(country=country, currency=currency, locale=locale)
     criteria = WatchCriteria(
@@ -155,6 +158,7 @@ def _decode_watch(row: tuple[Any, ...]) -> SubscriberWatch:
         revision=revision,
         created_at=datetime.fromisoformat(created_at),
         updated_at=datetime.fromisoformat(updated_at),
+        template=None if template is None else WatchTemplate(template),
     )
 
 
@@ -329,7 +333,7 @@ class SqliteSubscriberWatchStore:
                 return replayed
             watch_id = check_watch_id(uuid.uuid4().hex)
             connection.execute(
-                f"INSERT INTO subscriber_watches ({_COLUMNS}) "  # noqa: S608 - fixed column list
+                f"INSERT INTO subscriber_watches ({_INSERT_COLUMNS}) "  # noqa: S608 - fixed column list
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     watch_id,
@@ -412,6 +416,46 @@ class SqliteSubscriberWatchStore:
                     owner,
                     expected_revision,
                 ),
+            )
+            self._remember(connection, owner, request_id, fingerprint, watch_id, moment)
+            return self._owned(connection, owner, watch_id)
+
+    def set_template(
+        self,
+        owner: str,
+        watch_id: str,
+        template: WatchTemplate | None,
+        *,
+        expected_revision: int,
+        request_id: str,
+        now: datetime,
+    ) -> SubscriberWatch:
+        """Save the owner's alert text, or restore the default alert line with ``None``."""
+        check_owner(owner)
+        check_watch_id(watch_id)
+        check_request_id(request_id)
+        _check_revision(expected_revision)
+        if template is not None and not isinstance(template, WatchTemplate):
+            raise TypeError(
+                f"template must be a WatchTemplate or None, got {type(template).__name__}."
+            )
+        moment = _time(now)
+        text = None if template is None else template.text
+        fingerprint = _fingerprint(
+            "template",
+            {"watch_id": watch_id, "expected_revision": expected_revision, "template": text},
+        )
+        with self._write() as connection:
+            replayed = self._replayed(connection, owner, request_id, fingerprint)
+            if replayed is not None:
+                return replayed
+            current = self._owned(connection, owner, watch_id)
+            if current.revision != expected_revision:
+                raise WatchRevisionConflictError(watch_id, expected_revision, current.revision)
+            connection.execute(
+                "UPDATE subscriber_watches SET message_template = ?, revision = revision + 1, "
+                "updated_at = ? WHERE id = ? AND owner_id = ? AND revision = ?",
+                (text, moment, watch_id, owner, expected_revision),
             )
             self._remember(connection, owner, request_id, fingerprint, watch_id, moment)
             return self._owned(connection, owner, watch_id)

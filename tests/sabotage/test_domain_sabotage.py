@@ -63,6 +63,11 @@ _SUBSCRIBER_WATCH_TESTS = (
     "tests/integration/test_subscriber_watch_store.py",
     "tests/property/test_subscriber_watch_properties.py",
 )
+_WATCH_TEMPLATE_TESTS = (
+    "tests/unit/test_watch_template.py",
+    "tests/integration/test_watch_templates.py",
+    "tests/property/test_watch_template_properties.py",
+)
 _MONEY_TESTS = ("tests/unit/test_money.py", "tests/property/test_money_properties.py")
 
 CATALOG = [
@@ -552,13 +557,12 @@ CATALOG = [
     Defect(
         "a stale subscriber watch edit overwrites a newer change",
         "src/uirasu/adapters/sqlite_subscriber_watches.py",
-        "                return replayed\n"
-        "            current = self._owned(connection, owner, watch_id)\n"
         "            if current.revision != expected_revision:\n"
-        "                raise WatchRevisionConflictError",
-        "                return replayed\n"
-        "            current = self._owned(connection, owner, watch_id)\n"
-        "            if False:\n                raise WatchRevisionConflictError",
+        "                raise WatchRevisionConflictError("
+        "watch_id, expected_revision, current.revision)\n"
+        "            connection.execute(\n"
+        '                "UPDATE subscriber_watches SET name = ?',
+        '            connection.execute(\n                "UPDATE subscriber_watches SET name = ?',
         _SUBSCRIBER_WATCH_TESTS,
     ),
     Defect(
@@ -583,6 +587,34 @@ CATALOG = [
         "        if targets:\n            raise WatchTargetError(",
         "        if False:\n            raise WatchTargetError(",
         _SUBSCRIBER_WATCH_TESTS,
+    ),
+    Defect(
+        "a watch template accepts a field outside the allow-list",
+        "src/uirasu/domain/watch_template.py",
+        "        if name not in TEMPLATE_FIELDS:\n            raise TemplateError(",
+        "        if False:\n            raise TemplateError(",
+        _WATCH_TEMPLATE_TESTS,
+    ),
+    Defect(
+        "a watch template names a recipient",
+        "src/uirasu/domain/watch_template.py",
+        "        if name in _TARGET_NAMES:\n            raise TemplateError(",
+        "        if False:\n            raise TemplateError(",
+        _WATCH_TEMPLATE_TESTS,
+    ),
+    Defect(
+        "a watch template keeps control characters from an offer title",
+        "src/uirasu/domain/watch_template.py",
+        '    flat = "".join(" " if _is_control(char) or char == "\\n" else char for char in value)',
+        "    flat = value",
+        _WATCH_TEMPLATE_TESTS,
+    ),
+    Defect(
+        "a template that renders nothing sends an empty alert line",
+        "src/uirasu/formatting/formatter.py",
+        "            if rendered:\n                return rendered",
+        "            return rendered",
+        _WATCH_TEMPLATE_TESTS,
     ),
 ]
 
