@@ -43,6 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `FeatureFlagPort`, `InMemoryFeatureFlags`, `PostHogFeatureFlags` (local evaluation with cache and fail-safe fallback), `OpsAlertPort`, `InMemoryOpsAlerts`, `TelegramAdminAlerts`, and `OpsWatcher` with `ShadowActionStore` (3A safe kill switches + 3C shadow mode for false-positive measurement), plus optional hooks in `Engine` (`enable_coupons`) and `runner.run_once` (#199, #200, ADR 0074).
+- Telegram long polling with one local reader per token, restart-safe cursor and private sender checks (#209).
 - Thirteen verified Brazilian vertical retailers in `domain/url.py`, `domain/coupon.py`, and `formatting/formatter.py` (`epocacosmeticos`, `amobeleza`, `paguemenos`, `drogasil`, `drogaraia`, `casasbahia`, `pontofrio`, `extra`, `vivo`, `asus`, `telhanorte`, `lojadomecanico`, `nuuvem`).
 - Copag Loja (`copagloja.com.br`: `/<slug>/p` and `/checkout/cart/add?sku=<digits>`) in `domain/url.py`, four additional affiliate shorteners in `AFFILIATE_SHORTENER_HOSTS` (`link.nike.com.br`, `mercadolivre.com`, `aoferta.net`, `divulgador.magalu.com`), and expanded `STORE_ALIASES` / `STORE_NAMES` for coupons across already-recognized stores (Nike, Adidas, Netshoes, Centauro, Dafiti, Zattini, Terabyte, Pichau, AliExpress, Copag).
 - `MessageRejectedError` in `uirasu.ports.publisher` and per-destination isolation in `Engine` and `run_once` so a single message rejected by a channel is logged and skipped instead of stopping all channels (ADR 0072).
