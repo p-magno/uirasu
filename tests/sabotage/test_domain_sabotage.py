@@ -76,6 +76,27 @@ _MONEY_TESTS = ("tests/unit/test_money.py", "tests/property/test_money_propertie
 
 CATALOG = [
     Defect(
+        "a stale offer still opens the cart",
+        "src/uirasu/domain/shopper_action.py",
+        "    stale = now - offer.observed_at > STALE_AFTER",
+        "    stale = False",
+        ("tests/unit/test_shopper_action.py",),
+    ),
+    Defect(
+        "an alert link differs from its shopper action",
+        "src/uirasu/ports/publisher.py",
+        "            if self.link != self.action.url:",
+        "            if False:",
+        ("tests/unit/test_shopper_action.py",),
+    ),
+    Defect(
+        "a stale offer is not warned",
+        "src/uirasu/formatting/formatter.py",
+        "        if action is not None and action.is_stale:",
+        "        if False:",
+        ("tests/unit/test_formatter.py",),
+    ),
+    Defect(
         "the same coupon is published again inside its validity",
         "src/uirasu/app/engine.py",
         "        live = self.coupons.find_live(coupon.store, coupon.code, event.posted_at)",

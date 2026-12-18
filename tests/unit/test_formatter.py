@@ -17,6 +17,11 @@ from uirasu.domain.product_key import ProductKey, ProductKeyKind
 from uirasu.domain.resale import CuratedItem, find_resale_opportunities
 from uirasu.domain.routing import AlertKind
 from uirasu.domain.seller import ReliabilityLevel, SellerReliability
+from uirasu.domain.shopper_action import (
+    ShopperAction,
+    ShopperActionKind,
+    ShopperActionReason,
+)
 from uirasu.domain.watch import WatchMatch, WatchRule
 from uirasu.formatting.catalog import CATALOGS, TEXT_KEYS, MissingTextError, catalog_for, phrase
 from uirasu.formatting.formatter import Formatter, percent_text
@@ -478,3 +483,43 @@ class TestCouponMessageEdges:
     def test_only_a_coupon_is_accepted(self) -> None:
         with pytest.raises(TypeError, match="Coupon"):
             FORMATTER.coupon("ABCD12", link=None)  # type: ignore[arg-type]
+
+
+class TestShopperAction:
+    """ADR 0088: the action becomes the link, and a stale offer warns."""
+
+    OFFER = Offer(
+        "Tênis exemplo",
+        Money(Decimal("199.90"), "BRL"),
+        MARKET_BR,
+        ProductKey(ProductKeyKind.NATIVE, "example:123"),
+        "synthetic",
+        datetime(2026, 12, 17, 12, 0, tzinfo=UTC),
+    )
+    LINK = "https://www.example-store.com.br/p/123"
+
+    def test_a_stale_action_adds_one_warning(self) -> None:
+        stale = ShopperAction(self.LINK, ShopperActionKind.PRODUCT, ShopperActionReason.STALE)
+        message = Formatter().alert(
+            self.OFFER, kind=AlertKind.PROMOTION, link=self.LINK, action=stale
+        )
+        assert message.action == stale
+        assert message.warnings.count(phrase(CATALOGS["pt-BR"], "stale_offer")) == 1
+
+    def test_a_fresh_action_adds_no_warning(self) -> None:
+        fresh = ShopperAction(
+            self.LINK, ShopperActionKind.PRODUCT, ShopperActionReason.NO_OFFICIAL_CART
+        )
+        message = Formatter().alert(
+            self.OFFER, kind=AlertKind.PROMOTION, link=self.LINK, action=fresh
+        )
+        assert message.warnings == ()
+        assert message.link == self.LINK
+
+    def test_a_cart_action_replaces_the_link(self) -> None:
+        cart = "https://www.example-store.com.br/cart/add?id=123"
+        action = ShopperAction(cart, ShopperActionKind.CART, ShopperActionReason.OFFICIAL_CART)
+        message = Formatter().alert(
+            self.OFFER, kind=AlertKind.PROMOTION, link=self.LINK, action=action
+        )
+        assert message.link == cart

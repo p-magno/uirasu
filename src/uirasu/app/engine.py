@@ -62,6 +62,7 @@ from uirasu.domain.offer import Deduplicator, Offer, OfferError, OfferNormalizer
 from uirasu.domain.resale import ResaleOpportunity, find_resale_opportunities
 from uirasu.domain.routing import AlertKind, Destination
 from uirasu.domain.seller import SellerInfo, SellerReliability, evaluate_seller
+from uirasu.domain.shopper_action import shopper_action
 from uirasu.domain.url import CanonicalUrl
 from uirasu.domain.watch import WatchMatch, find_watch_matches
 from uirasu.domain.watch_evidence import VariantIdentity, VariantObservation
@@ -535,24 +536,31 @@ class Engine:
     ) -> bool:
         """Format, publish, and record one alert to ``destination``; False if rejected."""
         link = await publishable_link(destination, url, self.affiliator)
-        message = self.formatter.alert(
-            offer,
-            kind=kind,
-            link=link,
-            seller=decision.seller,
-            niche=decision.niche,
-            resale=found if isinstance(found, ResaleOpportunity) else None,
-            anomaly=found if isinstance(found, PriceAnomaly) else None,
-            watch=found if isinstance(found, WatchMatch) else None,
-            price_bug=decision.classification.is_possible_price_bug,
-            details=self._watch_details(offer, kind, decision),
-        )
+        details = self._watch_details(offer, kind, decision)
+
+        def build() -> AlertMessage:
+            # Built again for every attempt: a long queue wait can make the offer stale.
+            return self.formatter.alert(
+                offer,
+                kind=kind,
+                link=link,
+                action=shopper_action(offer, link, now=self.clock()),
+                seller=decision.seller,
+                niche=decision.niche,
+                resale=found if isinstance(found, ResaleOpportunity) else None,
+                anomaly=found if isinstance(found, PriceAnomaly) else None,
+                watch=found if isinstance(found, WatchMatch) else None,
+                price_bug=decision.classification.is_possible_price_bug,
+                details=details,
+            )
+
+        build()  # a message that cannot be built never publishes
         alert = _published_alert(kind, found)  # built first: a bad one never publishes
         publisher = self.publishers[destination.publisher]
         try:
             publication_id = await self._send(
                 destination,
-                lambda: publisher.publish(destination, message),
+                lambda: publisher.publish(destination, build()),
                 what=f"publish to {destination.id}",
             )
         except MessageRejectedError as error:
@@ -701,6 +709,7 @@ class Engine:
                 stored.offer,
                 kind=kind,
                 link=link,
+                action=shopper_action(stored.offer, link, now=self.clock()),
                 seller=decision.seller,
                 niche=decision.niche,
                 resale=found if isinstance(found, ResaleOpportunity) else None,

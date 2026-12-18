@@ -36,6 +36,7 @@ from uirasu.domain.offer import Offer
 from uirasu.domain.resale import ResaleOpportunity
 from uirasu.domain.routing import AlertKind
 from uirasu.domain.seller import ReliabilityLevel, SellerReliability
+from uirasu.domain.shopper_action import ShopperAction
 from uirasu.domain.subscriber_watch import SubscriberWatchMatch
 from uirasu.domain.watch import WatchMatch
 from uirasu.domain.watch_template import WatchTemplate
@@ -116,8 +117,13 @@ class Formatter:
         price_bug: bool = False,
         details: Sequence[str] = (),
         ended: bool = False,
+        action: ShopperAction | None = None,
     ) -> AlertMessage:
-        """The whole message for ``offer`` (Phase 1, or Phase 2 with ``details``/``ended``)."""
+        """The whole message for ``offer`` (Phase 1, or Phase 2 with ``details``/``ended``).
+
+        With ``action`` (ADR 0088) the message links to ``action.url`` and, for an offer seen
+        too long ago, warns that the price may have changed.
+        """
         self._check_inputs(offer, kind, seller, niche, resale, anomaly, watch, details)
         catalog = catalog_for(offer.market.locale, self._catalogs)
         level = ReliabilityLevel.UNREPORTED if seller is None else seller.level
@@ -147,6 +153,8 @@ class Formatter:
                     samples=str(anomaly.samples),
                 ),
             ]
+        if action is not None and action.is_stale:
+            warnings.append(phrase(catalog, "stale_offer"))
         if watch is not None:
             lines.append(self._watch_line(catalog, watch))
         if ended:
@@ -156,12 +164,13 @@ class Formatter:
             kind=kind,
             title=offer.title,
             price=format_price(offer.price, offer.market),
-            link=link,
+            link=link if action is None else action.url,
             coupon=phrase(catalog, "coupon", coupon=offer.coupon) if offer.coupon else None,
             niche=self._niche_tag(offer.market.locale, niche),
             seller=phrase(catalog, _SELLER_KEYS[level]),
             warnings=tuple(warnings),
             details=tuple(lines),
+            action=action,
         )
 
     def coupon(

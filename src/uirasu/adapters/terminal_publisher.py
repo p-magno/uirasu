@@ -11,9 +11,13 @@ import sys
 from typing import TextIO
 
 from uirasu.domain.routing import Destination
+from uirasu.domain.shopper_action import ShopperActionKind
 from uirasu.ports.publisher import AlertMessage, PublicationNotFoundError
 
 __all__ = ["TerminalPublisher", "render"]
+
+# The shopper opens the store; Uirasu never orders or pays (ADR 0088).
+_LABELS = {ShopperActionKind.PRODUCT: "Abrir na loja", ShopperActionKind.CART: "Abrir carrinho"}
 
 
 def render(message: AlertMessage) -> str:
@@ -22,7 +26,10 @@ def render(message: AlertMessage) -> str:
     lines += [part for part in (message.coupon, message.niche, message.seller) if part]
     lines += [f"! {warning}" for warning in message.warnings]
     lines += [f"- {detail}" for detail in message.details]
-    if message.link is not None:
+    if message.action is not None:
+        label = _LABELS[message.action.kind]
+        lines.append(f"{label}: {message.action.url}")
+    elif message.link is not None:
         lines.append(message.link)
     return "\n".join(lines)
 

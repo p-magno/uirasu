@@ -422,3 +422,55 @@ def test_purchase_comments_no_longer_count_without_the_community_keys() -> None:
 def test_the_price_drop_needs_a_price_history() -> None:
     with pytest.raises(ValueError, match="price_history"):
         _drop_engine(with_history=False)
+
+
+def _clocked(now: datetime) -> tuple[Engine, TerminalPublisher]:
+    publisher = TerminalPublisher(io.StringIO())
+    eng = Engine(CONFIG, {"terminal": publisher}, InMemoryOfferRepository(), clock=lambda: now)
+    return eng, publisher
+
+
+def test_an_alert_opens_the_product_and_never_orders() -> None:
+    eng, publisher = _clocked(T0)
+    run(eng.handle(post("1")))
+    shown = publisher.shown("terminal-1")
+    assert shown.endswith(
+        "Abrir na loja: https://www.kabum.com.br/produto/900002/water-cooler-240mm"
+    )
+    assert "pode ter mudado" not in shown
+
+
+def test_an_offer_seen_over_six_hours_ago_warns_and_opens_the_product() -> None:
+    eng, publisher = _clocked(T0 + timedelta(hours=6, seconds=1))
+    run(eng.handle(post("1")))
+    shown = publisher.shown("terminal-1")
+    assert "! O preço pode ter mudado; confira na loja." in shown
+    assert "Abrir na loja: " in shown
+    assert "Abrir carrinho" not in shown
+
+
+def test_a_retry_past_six_hours_sends_the_stale_warning() -> None:
+    from uirasu.app.retry import RetryPolicy
+    from uirasu.ports.http_client import TransportError
+
+    now = [T0 + timedelta(hours=6) - timedelta(seconds=1)]
+    sent: list[str] = []
+
+    class FlakyOnce(TerminalPublisher):
+        async def publish(self, destination, message):  # type: ignore[no-untyped-def]
+            if not sent:
+                sent.append("failed")
+                now[0] += timedelta(seconds=2)  # the retry happens past the 6-hour mark
+                raise TransportError("synthetic outage", url="https://example.test")
+            return await super().publish(destination, message)
+
+    publisher = FlakyOnce(io.StringIO())
+    eng = Engine(
+        CONFIG,
+        {"terminal": publisher},
+        InMemoryOfferRepository(),
+        clock=lambda: now[0],
+        retry=RetryPolicy(delays=()),
+    )
+    run(eng.handle(post("1")))
+    assert "! O preço pode ter mudado; confira na loja." in publisher.shown("terminal-1")

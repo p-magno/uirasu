@@ -46,6 +46,7 @@ TEXT_KEYS = frozenset(
         "watch_match",
         "watch_match_max_price",
         "ended",
+        "stale_offer",
     }
 )
 

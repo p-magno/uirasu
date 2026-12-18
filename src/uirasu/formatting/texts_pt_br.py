@@ -26,6 +26,7 @@ PT_BR = MappingProxyType(
         "watch_match": "Alerta: {rule}",
         "watch_match_max_price": "Alerta: {rule} (até {max_price})",
         "ended": "Encerrada: esgotou ou o preço subiu.",
+        "stale_offer": "O preço pode ter mudado; confira na loja.",
         "coupon_title": "Cupom {store}",
         "coupon_amount": "{amount} OFF",
         "coupon_percent": "{percent}% OFF",
