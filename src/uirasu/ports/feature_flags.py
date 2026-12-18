@@ -5,9 +5,11 @@ from __future__ import annotations
 from typing import Protocol, runtime_checkable
 
 __all__ = [
+    "FAIL_CLOSED_FLAGS",
     "FLAG_COUPONS",
     "FLAG_LLM_ENRICHMENT",
     "FLAG_PHOTO_PREVIEW",
+    "FLAG_WATCH_CHAT",
     "SAFE_MITIGATION_FLAGS",
     "FeatureFlagPort",
 ]
@@ -15,6 +17,8 @@ __all__ = [
 FLAG_COUPONS = "enable_coupons"
 FLAG_PHOTO_PREVIEW = "enable_photo_preview"
 FLAG_LLM_ENRICHMENT = "enable_llm_enrichment"
+# The pilot's Telegram intake (ADR 0086): off by default, and off whenever flags are unreachable.
+FLAG_WATCH_CHAT = "enable_watch_chat"
 
 # Non-destructive feature toggles the 3A ops watcher may turn off automatically (ADR 0074).
 SAFE_MITIGATION_FLAGS: frozenset[str] = frozenset(
@@ -24,6 +28,9 @@ SAFE_MITIGATION_FLAGS: frozenset[str] = frozenset(
         FLAG_LLM_ENRICHMENT,
     }
 )
+
+# Flags an adapter reads as off unless its latest refresh succeeded (they open doors to outsiders).
+FAIL_CLOSED_FLAGS: frozenset[str] = frozenset({FLAG_WATCH_CHAT})
 
 
 @runtime_checkable

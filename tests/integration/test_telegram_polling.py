@@ -39,6 +39,7 @@ def test_one_reader_discovery_restart_and_reordered_replay(tmp_path):
         "edited_channel_post",
         "message",
         "callback_query",
+        "my_chat_member",
     }
     assert TOKEN not in repr(reader)
     assert all(TOKEN not in f.name and b"private" not in f.read_bytes() for f in tmp_path.iterdir())
@@ -138,3 +139,22 @@ def test_ignore_group_forged_sender_inline_bot_and_unknown_updates(tmp_path):
     api = AsyncMock(return_value=ok(group, forged, bot, inline, {"update_id": 5}, update(6)))
     asyncio.run(TelegramPolling(TOKEN, tmp_path, handle, transport=api).run(passes=1))
     handle.assert_awaited_once_with(update(6))
+
+
+def test_a_batch_read_after_the_flag_closed_is_not_confirmed(tmp_path):
+    """Closing the flag during a long poll handles nothing and keeps the batch at Telegram."""
+    states = iter([True, False, True, True])
+    api = AsyncMock(side_effect=[ok(update(21)), ok(update(21))])
+    handle = AsyncMock()
+
+    async def no_wait(_):
+        return None
+
+    reader = TelegramPolling(
+        TOKEN, tmp_path, handle, transport=api, enabled=lambda: next(states), sleep=no_wait
+    )
+    asyncio.run(reader.run(passes=1))
+    handle.assert_not_awaited()
+    asyncio.run(reader.run(passes=1))
+    assert [c.args[1]["offset"] for c in api.await_args_list] == [0, 0]
+    assert [c.args[0]["update_id"] for c in handle.await_args_list] == [21]

@@ -18,9 +18,11 @@ from uirasu.app.log import REDACTED, redact
 from uirasu.config.loader import load_config
 from uirasu.demo import DEFAULT_CONFIG
 from uirasu.ports.feature_flags import (
+    FAIL_CLOSED_FLAGS,
     FLAG_COUPONS,
     FLAG_LLM_ENRICHMENT,
     FLAG_PHOTO_PREVIEW,
+    FLAG_WATCH_CHAT,
     SAFE_MITIGATION_FLAGS,
     FeatureFlagPort,
 )
@@ -297,3 +299,46 @@ def test_engine_skips_new_coupons_when_flag_disabled_but_allows_ending_live() ->
     )
     asyncio.run(engine.handle(ended_event))
     assert engine.coupons.by_post("example", "p1")[0].ended_at is not None
+
+
+def test_posthog_watch_chat_flag_fails_closed() -> None:
+    """The pilot intake opens only while the latest PostHog refresh succeeded (ADR 0086)."""
+    responses: list[tuple[int, dict[str, Any]] | Exception] = [
+        (
+            200,
+            {
+                "flags": [
+                    {"id": 20, "key": FLAG_WATCH_CHAT, "active": True},
+                    {"key": FLAG_COUPONS, "active": True},
+                ]
+            },
+        ),
+        OSError("offline"),
+        (200, {"flags": [{"id": 20, "key": FLAG_WATCH_CHAT, "active": True}]}),
+    ]
+
+    async def fake_transport(
+        method: str,
+        url: str,
+        headers: Mapping[str, str],
+        payload: Mapping[str, Any] | None,
+    ) -> tuple[int, dict[str, Any]]:
+        response = responses.pop(0)
+        if isinstance(response, Exception):
+            raise response
+        return response
+
+    adapter = PostHogFeatureFlags(
+        project_api_key="phc_1234567890123456",
+        personal_api_key="phx_1234567890123456",
+        transport=fake_transport,
+    )
+    assert FLAG_WATCH_CHAT in FAIL_CLOSED_FLAGS
+    assert adapter.is_enabled(FLAG_WATCH_CHAT, default=True) is False  # never refreshed
+    assert asyncio.run(adapter.refresh()) is True
+    assert adapter.is_enabled(FLAG_WATCH_CHAT, default=False) is True
+    assert asyncio.run(adapter.refresh()) is False
+    assert adapter.is_enabled(FLAG_WATCH_CHAT, default=True) is False  # PostHog failed
+    assert adapter.is_enabled(FLAG_COUPONS) is True  # other flags keep the cached value
+    assert asyncio.run(adapter.refresh()) is True
+    assert adapter.is_enabled(FLAG_WATCH_CHAT) is True

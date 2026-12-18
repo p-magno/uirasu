@@ -1,4 +1,9 @@
-"""Dispatch owner-only alerts through a trusted, injected private address book."""
+"""Dispatch owner-only alerts through a trusted private address book.
+
+The address book is either a fixed mapping given at creation or, in the pilot (ADR 0086), the
+subscriber registry: then the address is read on every dispatch and again right before sending,
+so ``/parar`` or a block stops delivery at once without deleting any watch.
+"""
 
 import asyncio
 import logging
@@ -16,8 +21,9 @@ from uirasu.domain.routing import AlertKind, Destination
 from uirasu.domain.shopper_action import shopper_action
 from uirasu.domain.subscriber_watch import SubscriberWatchMatch
 from uirasu.ports.offer_repository import Publication, PublishedAlert
-from uirasu.ports.publisher import AlertMessage
+from uirasu.ports.publisher import AlertMessage, RecipientBlockedError
 from uirasu.ports.subscriber_watches import WatchStoreBusyError
+from uirasu.ports.subscribers import SubscriberAddressBook
 
 if TYPE_CHECKING:
     from uirasu.app.engine import Engine
@@ -38,7 +44,11 @@ class SubscriberDelivery:
     """
 
     matcher: SubscriberWatchMatcher
-    recipients: Mapping[str, Destination]
+    recipients: Mapping[str, Destination] = field(default_factory=dict)
+    address_book: SubscriberAddressBook | None = None
+    reserved: frozenset[str] = frozenset()
+    # The pilot's feature flag (ADR 0087): closed, no subscriber alert is queued or sent.
+    enabled: Callable[[], bool] | None = None
     _pending: dict[tuple[str, str, str], asyncio.Task[None]] = field(
         default_factory=dict, init=False
     )
@@ -52,6 +62,28 @@ class SubscriberDelivery:
             {owner: d for owner, d in valid.items() if counts[d.target.strip()] == 1}
         )
 
+    def _open(self) -> bool:
+        if self.enabled is None:
+            return True
+        try:
+            return bool(self.enabled())
+        except Exception:
+            return False  # fail closed, like the intake
+
+    def destination(self, owner: str) -> Destination | None:
+        """The owner's private Destination now; never an operator target (``reserved``)."""
+        if self.address_book is None:
+            return self.recipients.get(owner)
+        found = self.address_book.destination(owner)
+        if (
+            found is None
+            or not found.is_personal
+            or found.id != owner
+            or found.target.strip() in self.reserved
+        ):
+            return None
+        return found
+
     def dispatch(
         self,
         engine: "Engine",
@@ -63,10 +95,19 @@ class SubscriberDelivery:
         served: set[str],
         evidence: Callable[[], tuple[str, ...]],
     ) -> None:
+        if not self._open():
+            return
         details = None
         for match in self.matcher.matches(offer, niche=niche):
             owner = match.recipient
-            destination = self.recipients.get(owner)
+            try:
+                destination = self.destination(owner)
+            except Exception as error:
+                # Never let one owner's address lookup stop editorial publication.
+                _log.warning(
+                    "Subscriber address unavailable", extra={"error_type": type(error).__name__}
+                )
+                continue
             if destination is None:
                 continue
             receipt = "subscriber-" + sha256(owner.encode()).hexdigest()[:48]
@@ -124,10 +165,15 @@ class SubscriberDelivery:
             build()  # a message that cannot be built never enters the queue
             publisher = engine.publishers[destination.publisher]
 
+            attempted = [engine.clock()]
+
             async def publish() -> str | None:
+                attempted[0] = engine.clock()
                 current = self.matcher.repository.get(destination.id, match.watch.id)
                 if current != match.watch or current.owner != destination.id:
                     return None
+                if not self._open() or self.destination(destination.id) != destination:
+                    return None  # paused, stopped or blocked while queued
                 return await publisher.publish(destination, build())
 
             # A locked watch store is momentary: retry the re-read, which runs before sending.
@@ -139,10 +185,21 @@ class SubscriberDelivery:
                     post_id,
                     Publication(
                         receipt,
-                        sent,
+                        # Receipts are never edited: keep a digest, so a Publisher id that
+                        # embeds the chat id never reaches the editorial state (ADR 0087).
+                        "sent-" + sha256(sent.encode()).hexdigest()[:24],
                         engine.clock(),
                         PublishedAlert(AlertKind.WATCH_MATCH, watch_rule_id=match.watch.id),
                     ),
                 )
+        except RecipientBlockedError:
+            _log.info("Subscriber blocked the bot; delivery stopped")
+            if self.address_book is not None:
+                try:
+                    self.address_book.blocked(destination.id, at=attempted[0])
+                except Exception as error:
+                    _log.warning(
+                        "Could not record a block", extra={"error_type": type(error).__name__}
+                    )
         except Exception as error:
             _log.warning("Subscriber delivery failed", extra={"error_type": type(error).__name__})

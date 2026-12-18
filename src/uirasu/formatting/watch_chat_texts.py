@@ -17,7 +17,8 @@ class PT_BR_CHAT:  # noqa: N801 - a namespace of constants, named like the alert
         "/alertas: ver, pausar, editar ou excluir os seus alertas\n"
         "/editar N, /pausar N, /retomar N, /excluir N: agir no alerta N da lista\n"
         "/mensagem N: mudar o texto do aviso do alerta N\n"
-        "/cancelar: descartar o que está pela metade"
+        "/cancelar: descartar o que está pela metade\n"
+        "/parar: parar de receber avisos (os alertas ficam guardados)"
     )
     MENU_NEW = "Novo alerta"
     MENU_LIST = "Meus alertas"
@@ -129,3 +130,20 @@ class PT_BR_CHAT:  # noqa: N801 - a namespace of constants, named like the alert
         "Não dá para usar esse texto. Use só os campos {fields}, sem outros nomes entre chaves; "
         "para escrever uma chave, use {{{{ ou }}}}. Até {length} caracteres em {lines} linhas."
     )
+
+    # -- pilot entry (ADR 0086) --------------------------------------------------------------
+    INVITE_NEEDED = (
+        "Os alertas do Uirasu estão em teste fechado. Para entrar, pegue o código de convite "
+        "no canal do Uirasu e mande aqui: /start seguido do código (por exemplo, /start ABC123)."
+    )
+    INVITE_INVALID = (
+        "Esse código não vale (pode ter sido trocado). Pegue o código atual no canal do Uirasu "
+        "e mande /start seguido dele. Nada foi guardado."
+    )
+    WELCOME = "Pronto, você entrou no teste dos alertas do Uirasu."
+    WELCOME_BACK = "Que bom ter você de volta: os seus alertas voltaram a valer."
+    STOPPED = (
+        "Pronto, parei de enviar avisos. Os seus alertas ficam guardados: mande /start quando "
+        "quiser voltar."
+    )
+    STOPPED_HINT = "Os avisos estão parados. Mande /start para voltar."

@@ -22,7 +22,13 @@ from typing import Protocol, runtime_checkable
 from uirasu.domain.routing import AlertKind, Destination
 from uirasu.domain.shopper_action import ShopperAction
 
-__all__ = ["AlertMessage", "MessageRejectedError", "PublicationNotFoundError", "Publisher"]
+__all__ = [
+    "AlertMessage",
+    "MessageRejectedError",
+    "PublicationNotFoundError",
+    "Publisher",
+    "RecipientBlockedError",
+]
 
 _MAX_PART = 1000
 
@@ -96,6 +102,19 @@ class MessageRejectedError(Exception):
         super().__init__(f"destination {destination_id!r} rejected message: {reason}")
         self.destination_id = destination_id
         self.reason = reason
+
+
+class RecipientBlockedError(Exception):
+    """The person behind a personal Destination blocked the bot (Telegram's HTTP 403, ADR 0087).
+
+    A Publisher raises it only for a person who refused the bot, never for a channel or group
+    without rights (that is a configuration failure). Subscriber delivery marks that subscriber
+    blocked and stops sending to them; their watches stay.
+    """
+
+    def __init__(self, destination_id: str) -> None:
+        super().__init__(f"destination {destination_id!r} blocked the bot")
+        self.destination_id = destination_id
 
 
 @runtime_checkable

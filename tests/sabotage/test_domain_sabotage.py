@@ -18,7 +18,9 @@ price drop read from clean history only (ADR 0069), and a
 Single-Channel Store reaches one channel only (ADR 0063); and the post
 state a restart must keep, its comments, seller, and published alerts (ADR 0038); and feeds, where a
 DTD is always refused and a title gives a price only when it holds exactly one, not an installment
-(ADR 0039, ADR 0041).
+(ADR 0039, ADR 0041); and the pilot's door, where only the invite code lets a newcomer in, the
+intake stays closed without the flag or while PostHog fails, ``/parar`` and a block stop delivery,
+and a replayed Telegram update has one effect (ADR 0086, ADR 0087).
 
 The child pytest runs isolated from the parent: ``PYTEST_ADDOPTS`` and coverage variables are
 removed, the coverage plugin is disabled, and ``PYTHONPATH`` points at the copy.
@@ -62,6 +64,12 @@ _SUBSCRIBER_WATCH_TESTS = (
     "tests/unit/test_subscriber_watch_service.py",
     "tests/integration/test_subscriber_watch_store.py",
     "tests/property/test_subscriber_watch_properties.py",
+)
+_PILOT_TESTS = (
+    "tests/unit/test_pilot_chat.py",
+    "tests/property/test_pilot_chat_properties.py",
+    "tests/integration/test_watch_chat_intake.py",
+    "tests/integration/test_telegram_watch_chat.py",
 )
 _WATCH_TEMPLATE_TESTS = (
     "tests/unit/test_watch_template.py",
@@ -703,6 +711,55 @@ CATALOG = [
         "            accepted = tuple(s for s in pending.suggestions if s.key in pending.accepted)",
         "            accepted = pending.suggestions",
         _WATCH_CHAT_TESTS,
+    ),
+    Defect(
+        "any invite code lets a newcomer into the pilot",
+        "src/uirasu/app/pilot_chat.py",
+        "        return hmac.compare_digest(typed, self._digest)",
+        "        return bool(typed)",
+        _PILOT_TESTS,
+    ),
+    Defect(
+        "/parar keeps the alerts coming",
+        "src/uirasu/app/pilot_chat.py",
+        "        self.registry.stop(found.owner, now=self.clock())",
+        "        self.registry.get(found.owner)",
+        _PILOT_TESTS,
+    ),
+    Defect(
+        "a stopped or blocked subscriber still gets alerts",
+        "src/uirasu/app/pilot_chat.py",
+        "        if found is None or not found.active:\n            return None",
+        "        if found is None:\n            return None",
+        _PILOT_TESTS,
+    ),
+    Defect(
+        "the pilot intake opens when the flag is missing",
+        "src/uirasu/app/pilot_chat.py",
+        "flags.is_enabled(FLAG_WATCH_CHAT, default=False)",
+        "flags.is_enabled(FLAG_WATCH_CHAT, default=True)",
+        _PILOT_TESTS,
+    ),
+    Defect(
+        "the pilot intake stays open while PostHog fails",
+        "src/uirasu/adapters/posthog_feature_flags.py",
+        "        if flag in self.fail_closed and not self._fresh:",
+        "        if flag in self.fail_closed and False:",
+        ("tests/unit/test_feature_flags.py",),
+    ),
+    Defect(
+        "a replayed Telegram update is handled twice",
+        "src/uirasu/adapters/telegram_watch_chat.py",
+        "        done = self._done.get(action.update_id)",
+        "        done = None",
+        _PILOT_TESTS,
+    ),
+    Defect(
+        "a 403 on an alert never marks the subscriber blocked",
+        "src/uirasu/app/subscriber_delivery.py",
+        "                    self.address_book.blocked(destination.id, at=attempted[0])",
+        "                    self.address_book.destination(destination.id)",
+        _PILOT_TESTS,
     ),
 ]
 

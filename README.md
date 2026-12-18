@@ -109,6 +109,23 @@ duplicate. Operator edits skip subscriber receipts.
 
 Run `uv run pytest tests/integration/test_delivery.py` for the offline burst simulation.
 
+### Watch chat on Telegram (pilot)
+
+`uirasu.app.watch_chat_intake.attach_watch_chat(engine, token=..., invite_code=...,
+watch_database=..., state_dir=..., flags=...)` connects the watch chat to the bot's single
+long-poll reader and gives the Engine owner-only delivery from the `subscribers` table of the
+watch store (ADR 0086 and
+[ADR 0087](./docs/adr/0087-pilot-intake-wiring-blocks-and-subscriber-ids.md)). The core reads no
+secret: the private motor passes the token, the invite code and the flags, then runs
+`intake.run()` next to the Sources. People join with `/start <code>` in a private chat, stop with
+`/parar` (watches stay) and come back with `/start`. The intake reads updates only while the
+`enable_watch_chat` flag is on; it is off by default and while PostHog fails. A Publisher raises
+`RecipientBlockedError` when a person blocked the bot, and `my_chat_member` updates record blocks
+and unblocks.
+
+Run `uv run pytest tests/integration/test_watch_chat_intake.py tests/integration/test_telegram_watch_chat.py`
+for the offline end-to-end flow with synthetic Telegram traffic.
+
 ## Release Roadmap
 
 Uirasu is organized into five incremental milestones ([ADR 0010](./docs/adr/0010-incremental-release-cuts-and-international-expansion.md)):

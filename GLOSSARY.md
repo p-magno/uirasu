@@ -104,6 +104,10 @@ _Avoid_: Saved search, filter, resale item
 A **Watch Rule**'s matching criteria owned by one subscriber, who is its only recipient: it names no **Destination**, cannot reach an editorial channel or another subscriber, and can be created, edited, paused, resumed and deleted only by its owner. It is kept apart from editorial configuration and survives restarts.
 _Avoid_: Subscription, personal channel, user rule
 
+**Subscriber**:
+A person who joined the free pilot with the invite code from a private chat with the bot. Their random owner id owns their **Subscriber Watches**; their Telegram id is kept only in the subscriber table. A subscriber who stopped (`/parar`) or blocked the bot gets no alert, and their watches stay.
+_Avoid_: User, member, follower
+
 **Watch Template**:
 The owner's own wording for the alert line of a **Subscriber Watch**, filled only with allow-listed facts of the matching **Offer** (product, price, store) and the watch's price ceiling. It changes what the alert says, never who receives it; without one, the alert keeps the default line.
 _Avoid_: Message script, custom format, macro

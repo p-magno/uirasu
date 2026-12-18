@@ -27,7 +27,7 @@ from uirasu.adapters.telegram_ops_alerts import TelegramTransport
 Update = Mapping[str, Any]
 Handler = Callable[[Update], Awaitable[None]]
 _log = logging.getLogger(__name__)
-_TYPES = ("message", "callback_query", "channel_post", "edited_channel_post")
+_TYPES = ("message", "callback_query", "channel_post", "edited_channel_post", "my_chat_member")
 # Telegram can choose a new random sequence after a week without updates.
 _CURSOR_LIFETIME = 6 * 24 * 3600
 
@@ -56,7 +56,8 @@ async def post(url: str, payload: Mapping[str, Any]) -> tuple[int, dict[str, Any
 def _private_action(update: Update) -> bool:
     """Only the sender in their own private chat may act on a watch."""
     tap = update.get("callback_query")
-    event = tap if tap is not None else update.get("message")
+    member = update.get("my_chat_member")  # the person blocked or unblocked the bot (ADR 0087)
+    event = tap if tap is not None else member if member is not None else update.get("message")
     if not isinstance(event, dict):
         return False
     message = event.get("message") if tap is not None else event
@@ -110,6 +111,9 @@ def _reader(path: Path) -> Iterator[sqlite3.Connection]:
 class TelegramPolling:
     """Run as a cancellable task alongside the offer runner, once per bot.
 
+    ``enabled`` (a feature flag, ADR 0074) is checked before every read: while it is False
+    nothing is read or confirmed.
+
     Discovery is a tap on this stream. Never start a second getUpdates reader.
     Handlers return after processing or durable handoff, and raise to leave an
     update unconfirmed. Explicit cancellation propagates and releases the lock.
@@ -122,6 +126,8 @@ class TelegramPolling:
     transport: TelegramTransport = post
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep
     clock: Callable[[], float] = time.time
+    enabled: Callable[[], bool] | None = None
+    idle: float = 15.0
 
     def __post_init__(self) -> None:
         self.token = self.token.strip()
@@ -141,11 +147,14 @@ class TelegramPolling:
     async def _consume(self, db: sqlite3.Connection) -> None:
         row = db.execute("SELECT offset, saved FROM cursor WHERE id=1").fetchone()
         offset = row[0] if row and self.clock() - row[1] < _CURSOR_LIFETIME else 0
-        for update in await self._fetch(offset):
+        batch = await self._fetch(offset)
+        if self.enabled is not None and not self.enabled():
+            return  # closed while long polling: confirm nothing, Telegram keeps the batch
+        for update in batch:
             uid = update["update_id"]
             if uid < offset:
                 continue
-            if self.discover and "callback_query" not in update:
+            if self.discover and "callback_query" not in update and "my_chat_member" not in update:
                 await self.discover(update)
             if _private_action(update):
                 await self.handle(update)
@@ -159,6 +168,10 @@ class TelegramPolling:
             done = 0
             while passes is None or done < passes:
                 done += 1
+                if self.enabled is not None and not self.enabled():
+                    # Closed intake: read nothing, so updates wait at Telegram (up to 24 h).
+                    await self.sleep(self.idle)
+                    continue
                 try:
                     await self._consume(db)
                 except RetryLaterError as retry:
