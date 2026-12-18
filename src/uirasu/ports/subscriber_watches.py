@@ -28,6 +28,7 @@ from uirasu.domain.watch_template import WatchTemplate
 
 __all__ = [
     "MAX_REQUEST_ID_LENGTH",
+    "FamilyLimitError",
     "SubscriberWatchRepository",
     "UnknownWatchError",
     "WatchRequestReusedError",
@@ -60,6 +61,10 @@ class WatchRevisionConflictError(WatchStoreError):
         self.current = current
 
 
+class FamilyLimitError(WatchStoreError):
+    """Creating another watch would exceed the owner's family allowance."""
+
+
 class WatchRequestReusedError(WatchStoreError):
     """A ``request_id`` already used for a different operation or different content."""
 
@@ -89,7 +94,13 @@ class SubscriberWatchRepository(Protocol):
     """Owner-scoped storage of Subscriber Watches."""
 
     def create(
-        self, owner: str, draft: WatchDraft, *, request_id: str, now: datetime
+        self,
+        owner: str,
+        draft: WatchDraft,
+        *,
+        request_id: str,
+        now: datetime,
+        family_limit: int | None = None,
     ) -> SubscriberWatch: ...
 
     def list(self, owner: str) -> tuple[SubscriberWatch, ...]: ...

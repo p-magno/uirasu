@@ -68,6 +68,7 @@ class SubscriberWatches:
             selection.apply(owner, draft) if selection else draft,
             request_id=request_id,
             now=self.clock(),
+            family_limit=3,  # ADR 0084: free pilot
         )
 
     def list(self, owner: str) -> tuple[SubscriberWatch, ...]:

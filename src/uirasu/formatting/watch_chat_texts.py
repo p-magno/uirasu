@@ -111,6 +111,9 @@ class PT_BR_CHAT:  # noqa: N801 - a namespace of constants, named like the alert
         "Não consegui aplicar as variantes escolhidas. Nada foi salvo; "
         "tente de novo ou crie o alerta sem as sugestões."
     )
+    FAMILY_LIMIT = (
+        "Você já acompanha 3 famílias. Use /lista e exclua um alerta para liberar uma vaga."
+    )
     BUSY = "Não consegui salvar agora. Nada mudou; tente de novo em alguns segundos."
     UNKNOWN_COMMAND = "Não conheço esse comando."
 
