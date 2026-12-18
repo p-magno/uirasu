@@ -517,7 +517,7 @@ class TestConcurrency:
         completed = []
 
         def before_statement(sql: str) -> None:
-            if sql.startswith("BEGIN"):
+            if not completed and sql.startswith("BEGIN"):
                 completed.append(migrate(winner, migrations))
 
         try:
