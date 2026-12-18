@@ -1,0 +1,126 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/p-magno/uirasu/blob/main/schemas/offer-outbox/v1.schema.json",
+  "title": "Offer Outbox line",
+  "description": "One line of the Offer Outbox (ADR 0054, ADR 0091): a snapshot of one published alert. Lines are only appended; an edit appends a new line with the same publication_id and the next revision, and a reader keeps the line with the highest revision. A minor version only adds optional fields, so readers must ignore fields they do not know; a breaking change bumps the major version of schema_version.",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "schema_version",
+    "publication_id",
+    "revision",
+    "destination_id",
+    "written_at",
+    "kind",
+    "title",
+    "price_text",
+    "link",
+    "coupon",
+    "niche",
+    "seller",
+    "warnings",
+    "details",
+    "facts"
+  ],
+  "properties": {
+    "schema_version": {
+      "description": "Semantic version of this schema; readers accept every 1.x.",
+      "type": "string",
+      "pattern": "^1\\.[0-9]+\\.[0-9]+$"
+    },
+    "publication_id": {
+      "description": "Stable id of the publication across its revisions.",
+      "type": "string",
+      "pattern": "^outbox-[0-9a-f]{32}$"
+    },
+    "revision": {
+      "description": "1 for the first publication, then +1 for each edit.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "destination_id": {
+      "description": "The Destination the alert was routed to.",
+      "type": "string",
+      "minLength": 1
+    },
+    "written_at": {
+      "description": "When this line was written, in UTC (RFC 3339).",
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$"
+    },
+    "kind": {
+      "description": "What the alert is about.",
+      "enum": [
+        "promotion",
+        "possible_price_bug",
+        "resale_opportunity",
+        "watch_match",
+        "coupon",
+        "perk"
+      ]
+    },
+    "title": { "$ref": "#/$defs/text" },
+    "price_text": {
+      "description": "The price as the alert shows it (\"R$ 39,90\", a coupon discount, a Perk label).",
+      "$ref": "#/$defs/text"
+    },
+    "link": {
+      "description": "The link to publish: an Affiliate Link, or the Canonical URL for a personal Destination; null for a Coupon of a store without a coupon page.",
+      "oneOf": [{ "$ref": "#/$defs/text" }, { "type": "null" }]
+    },
+    "coupon": { "oneOf": [{ "$ref": "#/$defs/text" }, { "type": "null" }] },
+    "niche": {
+      "description": "The niche tag as the alert shows it.",
+      "oneOf": [{ "$ref": "#/$defs/text" }, { "type": "null" }]
+    },
+    "seller": { "oneOf": [{ "$ref": "#/$defs/text" }, { "type": "null" }] },
+    "warnings": { "type": "array", "items": { "$ref": "#/$defs/text" } },
+    "details": { "type": "array", "items": { "$ref": "#/$defs/text" } },
+    "facts": {
+      "description": "Structured facts behind the text; null when the alert carries none.",
+      "oneOf": [{ "$ref": "#/$defs/facts" }, { "type": "null" }]
+    }
+  },
+  "$defs": {
+    "text": { "type": "string", "minLength": 1, "maxLength": 1000 },
+    "money": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["amount_minor", "currency"],
+      "properties": {
+        "amount_minor": {
+          "description": "Amount in the currency's minor units (centavos for BRL).",
+          "type": "integer",
+          "minimum": 1
+        },
+        "currency": {
+          "description": "ISO 4217 code.",
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        }
+      }
+    },
+    "optional_money": { "oneOf": [{ "$ref": "#/$defs/money" }, { "type": "null" }] },
+    "facts": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["store", "price", "reference_price", "median_price"],
+      "properties": {
+        "store": {
+          "description": "Store id, such as \"shopee\".",
+          "oneOf": [{ "$ref": "#/$defs/text" }, { "type": "null" }]
+        },
+        "price": { "$ref": "#/$defs/optional_money" },
+        "reference_price": {
+          "description": "The price the discount is measured against (a Curated Item's expected resale price), when there is one.",
+          "$ref": "#/$defs/optional_money"
+        },
+        "median_price": {
+          "description": "Clean median of the Product's recent prices (the price-history lookback, 90 days by default) behind a Price Anomaly, when there is one.",
+          "$ref": "#/$defs/optional_money"
+        }
+      }
+    }
+  }
+}

@@ -49,4 +49,4 @@ description: "Vertical-slice TDD tasks for uirasu v0.4.0"
 
 - [ ] T059 [US6] Spike: Buffer free plan with X, GraphQL post with image → #147
 - [ ] T060 [US6] BufferPublisher for Threads, Pinterest and X *(depends on T057, T059)* → #148
-- [ ] T061 [US6] Offer Outbox JSON Lines publisher with JSON Schema and contract tests → #149
+- [x] T061 [US6] Offer Outbox JSON Lines publisher with JSON Schema and contract tests → #149
