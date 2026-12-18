@@ -57,6 +57,12 @@ class Defect:
 
 _RESALE_TESTS = ("tests/unit/test_resale.py", "tests/property/test_resale_properties.py")
 _COUPON_TESTS = ("tests/unit/test_coupon.py", "tests/property/test_coupon_properties.py")
+_SUBSCRIBER_WATCH_TESTS = (
+    "tests/unit/test_subscriber_watch.py",
+    "tests/unit/test_subscriber_watch_service.py",
+    "tests/integration/test_subscriber_watch_store.py",
+    "tests/property/test_subscriber_watch_properties.py",
+)
 _MONEY_TESTS = ("tests/unit/test_money.py", "tests/property/test_money_properties.py")
 
 CATALOG = [
@@ -528,6 +534,55 @@ CATALOG = [
         "                    continue",
         "                if False:\n                    continue",
         ("tests/integration/test_engine.py",),
+    ),
+    Defect(
+        "a subscriber reads or changes another owner's watch",
+        "src/uirasu/adapters/sqlite_subscriber_watches.py",
+        'f"SELECT {_COLUMNS} FROM subscriber_watches WHERE id = ? AND owner_id = ?",',
+        'f"SELECT {_COLUMNS} FROM subscriber_watches WHERE id = ? AND ? IS NOT NULL",',
+        _SUBSCRIBER_WATCH_TESTS,
+    ),
+    Defect(
+        "a subscriber lists every owner's watches",
+        "src/uirasu/adapters/sqlite_subscriber_watches.py",
+        'f"SELECT {_COLUMNS} FROM subscriber_watches WHERE owner_id = ? "',
+        'f"SELECT {_COLUMNS} FROM subscriber_watches WHERE ? IS NOT NULL "',
+        _SUBSCRIBER_WATCH_TESTS,
+    ),
+    Defect(
+        "a stale subscriber watch edit overwrites a newer change",
+        "src/uirasu/adapters/sqlite_subscriber_watches.py",
+        "                return replayed\n"
+        "            current = self._owned(connection, owner, watch_id)\n"
+        "            if current.revision != expected_revision:\n"
+        "                raise WatchRevisionConflictError",
+        "                return replayed\n"
+        "            current = self._owned(connection, owner, watch_id)\n"
+        "            if False:\n                raise WatchRevisionConflictError",
+        _SUBSCRIBER_WATCH_TESTS,
+    ),
+    Defect(
+        "a repeated create request makes a second subscriber watch",
+        "src/uirasu/adapters/sqlite_subscriber_watches.py",
+        "            if replayed is not None:\n"
+        "                return replayed\n"
+        "            watch_id = check_watch_id",
+        "            watch_id = check_watch_id",
+        _SUBSCRIBER_WATCH_TESTS,
+    ),
+    Defect(
+        "a paused subscriber watch still matches",
+        "src/uirasu/domain/subscriber_watch.py",
+        "        return self.is_active and self.draft.criteria.matches(offer, niche=niche)",
+        "        return self.draft.criteria.matches(offer, niche=niche)",
+        _SUBSCRIBER_WATCH_TESTS,
+    ),
+    Defect(
+        "a subscriber watch names an editorial channel",
+        "src/uirasu/domain/subscriber_watch.py",
+        "        if targets:\n            raise WatchTargetError(",
+        "        if False:\n            raise WatchTargetError(",
+        _SUBSCRIBER_WATCH_TESTS,
     ),
 ]
 
