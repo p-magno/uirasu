@@ -72,10 +72,12 @@ class TestSubscriberWatches:
         assert service.pause("owner-a", created.id, expected_revision=2).status is (
             WatchStatus.PAUSED
         )
-        assert service.resume("owner-a", created.id).status is WatchStatus.ACTIVE
+        assert (
+            service.resume("owner-a", created.id, expected_revision=3).status is WatchStatus.ACTIVE
+        )
         with pytest.raises(UnknownWatchError):
             service.get("owner-b", created.id)
-        assert service.delete("owner-b", created.id) is False
+        assert service.delete("owner-b", created.id, expected_revision=4) is False
         assert service.delete("owner-a", created.id, expected_revision=4) is True
 
     def test_default_clock_is_timezone_aware(self, store) -> None:

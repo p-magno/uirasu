@@ -7,8 +7,8 @@ does not exist (``UnknownWatchError``), so ids never leak across accounts.
 - **Duplicate requests:** ``create`` and ``edit`` take a ``request_id`` chosen by the client.
   Sending the same request again returns the watch it produced instead of applying it twice;
   reusing a ``request_id`` for different content raises ``WatchRequestReusedError``.
-- **Concurrent edits:** every watch has a ``revision``. ``edit`` and, when given
-  ``expected_revision``, ``pause``, ``resume`` and ``delete`` refuse a stale revision with
+- **Concurrent edits:** every watch has a ``revision``. ``edit``, ``pause``, ``resume`` and
+  ``delete`` require ``expected_revision`` and refuse stale changes with
   ``WatchRevisionConflictError`` instead of overwriting a newer change. Pausing a paused watch or
   resuming an active one is a no-op, so a repeated tap changes nothing.
 - **Locks:** when the store stays locked longer than its wait limit, the operation raises
@@ -107,14 +107,14 @@ class SubscriberWatchRepository(Protocol):
     ) -> SubscriberWatch: ...
 
     def pause(
-        self, owner: str, watch_id: str, *, now: datetime, expected_revision: int | None = None
+        self, owner: str, watch_id: str, *, now: datetime, expected_revision: int
     ) -> SubscriberWatch: ...
 
     def resume(
-        self, owner: str, watch_id: str, *, now: datetime, expected_revision: int | None = None
+        self, owner: str, watch_id: str, *, now: datetime, expected_revision: int
     ) -> SubscriberWatch: ...
 
-    def delete(self, owner: str, watch_id: str, *, expected_revision: int | None = None) -> bool:
+    def delete(self, owner: str, watch_id: str, *, expected_revision: int) -> bool:
         """``True`` when this call deleted it; ``False`` when this owner has no such watch."""
         ...
 

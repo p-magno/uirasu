@@ -80,21 +80,17 @@ class SubscriberWatches:
             now=self.clock(),
         )
 
-    def pause(
-        self, owner: str, watch_id: str, *, expected_revision: int | None = None
-    ) -> SubscriberWatch:
+    def pause(self, owner: str, watch_id: str, *, expected_revision: int) -> SubscriberWatch:
         return self.repository.pause(
             owner, watch_id, now=self.clock(), expected_revision=expected_revision
         )
 
-    def resume(
-        self, owner: str, watch_id: str, *, expected_revision: int | None = None
-    ) -> SubscriberWatch:
+    def resume(self, owner: str, watch_id: str, *, expected_revision: int) -> SubscriberWatch:
         return self.repository.resume(
             owner, watch_id, now=self.clock(), expected_revision=expected_revision
         )
 
-    def delete(self, owner: str, watch_id: str, *, expected_revision: int | None = None) -> bool:
+    def delete(self, owner: str, watch_id: str, *, expected_revision: int) -> bool:
         return self.repository.delete(owner, watch_id, expected_revision=expected_revision)
 
 

@@ -552,8 +552,12 @@ CATALOG = [
     Defect(
         "a stale subscriber watch edit overwrites a newer change",
         "src/uirasu/adapters/sqlite_subscriber_watches.py",
+        "                return replayed\n"
+        "            current = self._owned(connection, owner, watch_id)\n"
         "            if current.revision != expected_revision:\n"
         "                raise WatchRevisionConflictError",
+        "                return replayed\n"
+        "            current = self._owned(connection, owner, watch_id)\n"
         "            if False:\n                raise WatchRevisionConflictError",
         _SUBSCRIBER_WATCH_TESTS,
     ),

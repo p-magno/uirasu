@@ -9,6 +9,7 @@ import sqlite3
 import subprocess
 import sys
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -186,7 +187,7 @@ class TestOwnerScopedOperations:
 
     def test_ids_are_random_and_never_reused(self, store) -> None:
         first = store.create(A, _draft(), request_id="r1", now=T0)
-        store.delete(A, first.id)
+        store.delete(A, first.id, expected_revision=1)
         second = store.create(A, _draft(), request_id="r2", now=T0)
         assert first.id != second.id
         assert len(first.id) == 32
@@ -227,12 +228,12 @@ class TestCrossAccountIsolation:
             lambda: store.edit(
                 B, mine.id, _draft("x"), expected_revision=1, request_id="e", now=T0
             ),
-            lambda: store.pause(B, mine.id, now=T0),
-            lambda: store.resume(B, mine.id, now=T0),
+            lambda: store.pause(B, mine.id, now=T0, expected_revision=1),
+            lambda: store.resume(B, mine.id, now=T0, expected_revision=1),
         ):
             with pytest.raises(UnknownWatchError):
                 action()
-        assert store.delete(B, mine.id) is False
+        assert store.delete(B, mine.id, expected_revision=1) is False
         assert store.get(A, mine.id) == mine
 
     def test_unknown_and_foreign_ids_raise_the_same_error(self, store) -> None:
@@ -296,7 +297,7 @@ class TestDuplicateRequests:
 
     def test_replaying_a_create_after_delete_does_not_bring_it_back(self, store) -> None:
         created = store.create(A, _draft(), request_id="r1", now=T0)
-        assert store.delete(A, created.id) is True
+        assert store.delete(A, created.id, expected_revision=1) is True
         with pytest.raises(UnknownWatchError):
             store.create(A, _draft(), request_id="r1", now=T0)
         assert store.list(A) == ()
@@ -306,10 +307,13 @@ class TestDuplicateRequests:
         paused = store.pause(A, created.id, now=T0, expected_revision=1)
         # a duplicate tap carries the revision it was shown: still a no-op, not a conflict
         assert store.pause(A, created.id, now=T0, expected_revision=1) == paused
-        resumed = store.resume(A, created.id, now=T0)
-        assert store.resume(A, created.id, now=T0) == resumed
-        assert store.delete(A, created.id) is True
-        assert store.delete(A, created.id) is False
+        resumed = store.resume(A, created.id, now=T0, expected_revision=2)
+        assert store.resume(A, created.id, now=T0, expected_revision=2) == resumed
+        with pytest.raises(WatchRevisionConflictError):
+            store.pause(A, created.id, now=T0, expected_revision=1)
+        assert store.get(A, created.id) == resumed
+        assert store.delete(A, created.id, expected_revision=3) is True
+        assert store.delete(A, created.id, expected_revision=3) is False
 
     def test_prune_requests_forgets_old_request_ids(self, store) -> None:
         store.create(A, _draft(), request_id="old", now=T0)
@@ -348,7 +352,7 @@ class TestRestartAndCompatibility:
         first = SqliteSubscriberWatchStore(db)
         kept = first.create(A, _draft(), request_id="r1", now=T0)
         paused = first.create(B, _draft("b"), request_id="r1", now=T0)
-        paused = first.pause(B, paused.id, now=T0)
+        paused = first.pause(B, paused.id, now=T0, expected_revision=1)
         first.close()
 
         second = SqliteSubscriberWatchStore(db)
@@ -389,7 +393,7 @@ class TestLocks:
                 with pytest.raises(WatchStoreBusyError):
                     store.create(A, _draft("b"), request_id="r2", now=T0)
                 with pytest.raises(WatchStoreBusyError):
-                    store.pause(A, created.id, now=T0)
+                    store.pause(A, created.id, now=T0, expected_revision=1)
                 # WAL: readers still see the last committed state while the writer holds the lock
                 assert store.list(A) == (created,)
                 assert store.active_watches() == (created,)
@@ -475,7 +479,74 @@ class TestLocks:
                     pipe.close()
 
 
+@pytest.mark.parametrize("words", ["invalid json", "[]", "null", '"nike"', '{"nike":1}'])
+def test_invalid_active_row_keeps_last_snapshot_until_repaired(store, db, words):
+    created = store.create(A, _draft(), request_id="r1", now=T0)
+    matcher = SubscriberWatchMatcher(store)
+    assert matcher.refresh() == (created,)
+    raw = connect(db)
+    try:
+        raw.execute("UPDATE subscriber_watches SET required_words = ?", (words,))
+        matches = matcher.matches(_offer("Nike Air Force"))
+        assert [match.watch for match in matches] == [created]
+        assert matcher.failures == 1
+        raw.execute("""UPDATE subscriber_watches SET required_words = '["boots"]' """)
+        assert matcher.matches(_offer("Nike Air Force")) == ()
+        assert matcher.failures == 1
+    finally:
+        raw.close()
+
+
+@pytest.mark.parametrize("operation", ["pause", "resume", "delete"])
+def test_mutations_require_a_revision(store, operation):
+    created = store.create(A, _draft(), request_id="r1", now=T0)
+    mutate = getattr(store, operation)
+    kwargs = {} if operation == "delete" else {"now": T0}
+    with pytest.raises(TypeError, match="expected_revision"):
+        mutate(A, created.id, **kwargs)
+    with pytest.raises(ValueError, match="expected_revision"):
+        mutate(A, created.id, expected_revision=None, **kwargs)
+    assert store.get(A, created.id) == created
+
+
 class TestConcurrency:
+    def test_another_opener_migrates_before_begin(self, db: Path) -> None:
+        waiting = connect(db)
+        winner = connect(db)
+        migrations = watch_store_migrations()
+        completed = []
+
+        def before_statement(sql: str) -> None:
+            if sql.startswith("BEGIN"):
+                completed.append(migrate(winner, migrations))
+
+        try:
+            waiting.set_trace_callback(before_statement)
+            assert migrate(waiting, migrations) == len(migrations)
+            assert completed == [len(migrations)]
+        finally:
+            waiting.close()
+            winner.close()
+
+    def test_parallel_first_open(self, db: Path) -> None:
+        barrier = threading.Barrier(8)
+
+        def open_store(index: int) -> None:
+            barrier.wait(timeout=10)
+            local = SqliteSubscriberWatchStore(db)
+            try:
+                local.create(A, _draft(), request_id=f"r{index}", now=T0)
+            finally:
+                local.close()
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            list(pool.map(open_store, range(8)))
+        check = SqliteSubscriberWatchStore(db)
+        try:
+            assert len(check.list(A)) == 8
+        finally:
+            check.close()
+
     def test_parallel_creates_from_many_connections_lose_nothing(self, db: Path) -> None:
         SqliteSubscriberWatchStore(db).close()
         barrier = threading.Barrier(8)

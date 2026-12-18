@@ -114,9 +114,9 @@ def test_no_sequence_of_requests_crosses_accounts(steps: list[tuple[str, str]]) 
                 target = others[number % len(others)]
                 if action == "pause":
                     with pytest.raises(UnknownWatchError):
-                        store.pause(owner, target, now=T0)
+                        store.pause(owner, target, now=T0, expected_revision=1)
                 else:
-                    assert store.delete(owner, target) is False
+                    assert store.delete(owner, target, expected_revision=1) is False
             for each in _OWNERS:
                 assert {w.id for w in store.list(each)} == owned[each]
                 assert all(w.owner == each for w in store.list(each))

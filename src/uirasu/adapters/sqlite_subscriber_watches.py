@@ -19,11 +19,12 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
+import time
 import uuid
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from importlib.resources import files
 from pathlib import Path
 from typing import Any, TypeVar
@@ -106,6 +107,20 @@ def _fingerprint(operation: str, payload: dict[str, Any]) -> str:
 
 
 def _row_to_watch(row: tuple[Any, ...]) -> SubscriberWatch:
+    try:
+        return _decode_watch(row)
+    except (ValueError, TypeError, InvalidOperation, OverflowError, RecursionError) as error:
+        raise WatchStoreError("invalid stored watch data.") from error
+
+
+def _stored_strings(raw: str) -> list[str]:
+    values = json.loads(raw)
+    if not isinstance(values, list) or not all(isinstance(value, str) for value in values):
+        raise ValueError("expected a stored array of strings.")
+    return values
+
+
+def _decode_watch(row: tuple[Any, ...]) -> SubscriberWatch:
     (
         watch_id,
         owner,
@@ -126,11 +141,11 @@ def _row_to_watch(row: tuple[Any, ...]) -> SubscriberWatch:
     market = Market(country=country, currency=currency, locale=locale)
     criteria = WatchCriteria(
         market=market,
-        required_words=tuple(json.loads(required)),
-        excluded_words=tuple(json.loads(excluded)),
+        required_words=tuple(_stored_strings(required)),
+        excluded_words=tuple(_stored_strings(excluded)),
         max_price=None if max_price is None else Money(Decimal(max_price), currency),
-        niches=frozenset(json.loads(niches)),
-        retailers=frozenset(json.loads(retailers)),
+        niches=frozenset(_stored_strings(niches)),
+        retailers=frozenset(_stored_strings(retailers)),
     )
     return SubscriberWatch(
         id=watch_id,
@@ -170,9 +185,7 @@ class SqliteSubscriberWatchStore:
             self._connection.execute(f"PRAGMA busy_timeout = {milliseconds:d}")
             self._check_file_kind()
             if path != MEMORY:
-                mode = self._connection.execute("PRAGMA journal_mode = WAL").fetchone()[0]
-                if str(mode).lower() != "wal":
-                    raise MigrationError(f"the watch store needs WAL mode, got {mode!r}.")
+                self._enable_wal(busy_timeout)
             migrate(self._connection, watch_store_migrations())
         except MigrationError as error:
             self._connection.close()
@@ -189,13 +202,29 @@ class SqliteSubscriberWatchStore:
             self._connection.close()
             raise
 
+    def _enable_wal(self, timeout: timedelta) -> None:
+        # Concurrent journal mode upgrades can return SQLITE_BUSY without waiting.
+        deadline = time.monotonic() + timeout.total_seconds()
+        while True:
+            try:
+                mode = self._connection.execute("PRAGMA journal_mode = WAL").fetchone()[0]
+                break
+            except sqlite3.OperationalError as error:
+                remaining = deadline - time.monotonic()
+                if not _is_busy(error) or remaining <= 0:
+                    raise
+                time.sleep(min(0.01, remaining))
+        if str(mode).lower() != "wal":
+            raise MigrationError(f"the watch store needs WAL mode, got {mode!r}.")
+
     def _check_file_kind(self) -> None:
-        application_id = self._connection.execute("PRAGMA application_id").fetchone()[0]
+        # Read both facts from one snapshot even if another opener commits the schema.
+        application_id, tables = self._connection.execute(
+            "SELECT application_id, EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table') "
+            "FROM pragma_application_id"
+        ).fetchone()
         if application_id == WATCH_STORE_APPLICATION_ID:
             return
-        tables = self._connection.execute(
-            "SELECT count(*) FROM sqlite_master WHERE type = 'table'"
-        ).fetchone()[0]
         if application_id != 0 or tables:
             raise MigrationError(
                 "this file is not a subscriber watch store; give the watch store its own file, "
@@ -393,18 +422,17 @@ class SqliteSubscriberWatchStore:
         watch_id: str,
         status: WatchStatus,
         now: datetime,
-        expected_revision: int | None,
+        expected_revision: int,
     ) -> SubscriberWatch:
         check_owner(owner)
         check_watch_id(watch_id)
-        if expected_revision is not None:
-            _check_revision(expected_revision)
+        _check_revision(expected_revision)
         moment = _time(now)
         with self._write() as connection:
             current = self._owned(connection, owner, watch_id)
             if current.status is status:
                 return current  # a repeated pause or resume changes nothing
-            if expected_revision is not None and current.revision != expected_revision:
+            if current.revision != expected_revision:
                 raise WatchRevisionConflictError(watch_id, expected_revision, current.revision)
             connection.execute(
                 "UPDATE subscriber_watches SET status = ?, revision = revision + 1, "
@@ -414,26 +442,25 @@ class SqliteSubscriberWatchStore:
             return self._owned(connection, owner, watch_id)
 
     def pause(
-        self, owner: str, watch_id: str, *, now: datetime, expected_revision: int | None = None
+        self, owner: str, watch_id: str, *, now: datetime, expected_revision: int
     ) -> SubscriberWatch:
         return self._set_status(owner, watch_id, WatchStatus.PAUSED, now, expected_revision)
 
     def resume(
-        self, owner: str, watch_id: str, *, now: datetime, expected_revision: int | None = None
+        self, owner: str, watch_id: str, *, now: datetime, expected_revision: int
     ) -> SubscriberWatch:
         return self._set_status(owner, watch_id, WatchStatus.ACTIVE, now, expected_revision)
 
-    def delete(self, owner: str, watch_id: str, *, expected_revision: int | None = None) -> bool:
+    def delete(self, owner: str, watch_id: str, *, expected_revision: int) -> bool:
         check_owner(owner)
         check_watch_id(watch_id)
-        if expected_revision is not None:
-            _check_revision(expected_revision)
+        _check_revision(expected_revision)
         with self._write() as connection:
             try:
                 current = self._owned(connection, owner, watch_id)
             except UnknownWatchError:
                 return False
-            if expected_revision is not None and current.revision != expected_revision:
+            if current.revision != expected_revision:
                 raise WatchRevisionConflictError(watch_id, expected_revision, current.revision)
             connection.execute(
                 "DELETE FROM subscriber_watches WHERE id = ? AND owner_id = ?", (watch_id, owner)

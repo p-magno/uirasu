@@ -117,11 +117,16 @@ def migrate(connection: sqlite3.Connection, migrations: Sequence[Migration] | No
         )
     for migration in ordered[current:]:
         statements = _statements(migration.sql)  # parsed before BEGIN: a bad file opens nothing
-        connection.execute("BEGIN")
+        connection.execute("BEGIN IMMEDIATE")
         try:
-            for statement in statements:
-                connection.execute(statement)
-            connection.execute(f"PRAGMA user_version = {migration.version:d}")
+            # Another opener may have committed this migration while we waited.
+            locked_version = connection.execute("PRAGMA user_version").fetchone()[0]
+            if locked_version > len(ordered):
+                raise MigrationError("the database was upgraded beyond this code.")
+            if locked_version < migration.version:
+                for statement in statements:
+                    connection.execute(statement)
+                connection.execute(f"PRAGMA user_version = {migration.version:d}")
             connection.execute("COMMIT")
         except BaseException as error:
             connection.execute("ROLLBACK")
