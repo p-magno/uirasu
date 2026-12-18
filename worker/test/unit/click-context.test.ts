@@ -96,6 +96,7 @@ describe("countryOf", () => {
     ["", null],
     [undefined, null],
     [55, null],
+    [["BR"], null],
   ])("reads %j as %j", (country, expected) => {
     expect(countryOf(country)).toBe(expected);
   });

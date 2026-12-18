@@ -1,4 +1,5 @@
 import type { Env } from "./env";
+import { errorMessage } from "./errors";
 import { handleTrackedLink, notFound } from "./tracked-links/handler";
 import { deleteExpiredClicks } from "./tracked-links/repository";
 import { STORE_HOSTS } from "./tracked-links/stores";
@@ -48,9 +49,7 @@ export default {
       await deleteExpiredClicks(env.DB, new Date(controller.scheduledTime), CLICK_RETENTION_DAYS);
     } catch (error) {
       // The 395-day promise of docs/privacy.md must never fail in silence.
-      log("click_cleanup_failed", {
-        error: error instanceof Error ? error.message : String(error),
-      });
+      log("click_cleanup_failed", { error: errorMessage(error) });
       throw error;
     }
   },

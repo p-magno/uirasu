@@ -24,7 +24,7 @@ Everything runs locally on Miniflare; nothing here logs in to Cloudflare or depl
 npm ci
 npm test            # unit tests (Node) and Worker tests (local Workers runtime, local D1)
 npm run coverage    # same, with LCOV coverage in coverage/
-npm run mutation    # StrykerJS on the pure modules (floor 70%)
+npm run mutation    # StrykerJS on src/ except the entry point (floor 70%)
 npm run lint && npm run format:check && npm run typecheck
 npm run dev         # wrangler dev --local
 ```

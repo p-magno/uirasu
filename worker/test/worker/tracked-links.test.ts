@@ -54,6 +54,7 @@ describe("Tracked Link", () => {
     expect(response?.status).toBe(302);
     expect(response?.headers.get("Location")).toBe(AFFILIATE_URL);
     expect(response?.headers.get("Cache-Control")).toBe("no-store");
+    expect(response?.headers.get("X-Robots-Tag")).toBe("noindex");
     expect(await clicks()).toEqual([
       {
         store: "shop",
@@ -140,17 +141,26 @@ describe("Tracked Link", () => {
   it("still redirects when the click cannot be recorded", async () => {
     await pushLink("shop", "k3T9xQ2a", AFFILIATE_URL);
     await env.DB.exec("DROP TABLE clicks");
-    const logged: string[] = [];
+    const logged: [string, Record<string, string>][] = [];
 
     const response = await handleTrackedLink(
       get("/shop/k3T9xQ2a"),
       env,
-      deps({ log: (message) => void logged.push(message) }),
+      deps({ log: (message, fields) => void logged.push([message, fields]) }),
     );
 
     expect(response?.status).toBe(302);
     await settle();
-    expect(logged).toEqual(["click_record_failed"]);
+    expect(logged).toEqual([
+      [
+        "click_record_failed",
+        {
+          store: "shop",
+          code: "k3T9xQ2a",
+          error: expect.stringContaining("no such table") as string,
+        },
+      ],
+    ]);
   });
 
   it("answers 503 and records nothing when the link cannot be read", async () => {
@@ -166,8 +176,15 @@ describe("Tracked Link", () => {
     expect(response?.status).toBe(503);
     expect(response?.headers.get("Location")).toBeNull();
     expect(response?.headers.get("Cache-Control")).toBe("no-store");
-    expect(logged.map(([message, fields]) => [message, fields.store])).toEqual([
-      ["link_lookup_failed", "shop"],
+    expect(await response?.text()).toBe("Service unavailable\n");
+    expect(response?.headers.get("Retry-After")).toBe("60");
+    expect(response?.headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
+    expect(response?.headers.get("X-Robots-Tag")).toBe("noindex");
+    expect(logged).toEqual([
+      [
+        "link_lookup_failed",
+        { store: "shop", error: expect.stringContaining("no such table") as string },
+      ],
     ]);
     expect(await clicks()).toEqual([]);
   });
@@ -177,6 +194,9 @@ describe("Tracked Link", () => {
 
     expect(response?.status).toBe(405);
     expect(response?.headers.get("Allow")).toBe("GET, HEAD");
+    expect(await response?.text()).toBe("Method not allowed\n");
+    expect(response?.headers.get("Cache-Control")).toBe("no-store");
+    expect(response?.headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
   });
 
   it("leaves paths that are not Tracked Links to the other routes", async () => {
@@ -203,6 +223,10 @@ describe("Worker entry point", () => {
 
     expect(response.status).toBe(404);
     expect(response.headers.get("Location")).toBeNull();
+    expect(await response.text()).toBe("Not found\n");
+    expect(response.headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(response.headers.get("X-Robots-Tag")).toBe("noindex");
     expect(await clicks()).toEqual([]);
   });
 });

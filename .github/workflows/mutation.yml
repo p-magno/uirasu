@@ -4,7 +4,8 @@ name: Mutation
 # re-executes the test suite once per mutant). Floors: >= 70% on src/uirasu/domain, >= 50% on the
 # remaining modules, enforced by scripts/mutation_gate.py. Surviving mutants are listed in the job
 # summary and in the report artifact so each one becomes a test or a documented note.
-# The Worker (ADR 0055) runs StrykerJS on its pure modules with the same 70% floor (break threshold).
+# The Worker (ADR 0055) runs StrykerJS on its route, repository and pure modules, with its unit and
+# Workers-runtime tests (Miniflare, local D1), and the same 70% floor (break threshold).
 
 on:
   schedule:

@@ -1,4 +1,5 @@
 import type { Env } from "../env";
+import { errorMessage } from "../errors";
 import { clickContextOf } from "./click-context";
 import { parseTrackedLinkPath } from "./path";
 import { allowedRedirectUrl, type StoreHosts } from "./redirect-policy";
@@ -12,25 +13,25 @@ export interface TrackedLinkDeps {
   readonly waitUntil: (promise: Promise<unknown>) => void;
 }
 
-const NO_STORE = { "Cache-Control": "no-store", "X-Robots-Tag": "noindex" };
+/** Headers every Tracked Link answer carries: never cached, never indexed. */
+function noStore(): Record<string, string> {
+  return { "Cache-Control": "no-store", "X-Robots-Tag": "noindex" };
+}
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+function plainText(status: number, body: string, headers: Record<string, string> = {}): Response {
+  return new Response(body, {
+    status,
+    headers: { ...noStore(), "Content-Type": "text/plain; charset=utf-8", ...headers },
+  });
 }
 
 /** Answer when the database cannot be read: nothing is recorded and nothing redirects. */
 export function unavailable(): Response {
-  return new Response("Service unavailable\n", {
-    status: 503,
-    headers: { ...NO_STORE, "Content-Type": "text/plain; charset=utf-8", "Retry-After": "60" },
-  });
+  return plainText(503, "Service unavailable\n", { "Retry-After": "60" });
 }
 
 export function notFound(): Response {
-  return new Response("Not found\n", {
-    status: 404,
-    headers: { ...NO_STORE, "Content-Type": "text/plain; charset=utf-8" },
-  });
+  return plainText(404, "Not found\n");
 }
 
 /**
@@ -50,10 +51,7 @@ export async function handleTrackedLink(
     return null;
   }
   if (request.method !== "GET" && request.method !== "HEAD") {
-    return new Response("Method not allowed\n", {
-      status: 405,
-      headers: { ...NO_STORE, Allow: "GET, HEAD" },
-    });
+    return plainText(405, "Method not allowed\n", { Allow: "GET, HEAD" });
   }
   let link;
   try {
@@ -62,9 +60,11 @@ export async function handleTrackedLink(
     deps.log("link_lookup_failed", { store: path.store, error: errorMessage(error) });
     return unavailable();
   }
-  const target =
-    link === null ? null : allowedRedirectUrl(link.store, link.affiliateUrl, deps.storeHosts);
-  if (link === null || target === null) {
+  if (link === null) {
+    return notFound();
+  }
+  const target = allowedRedirectUrl(link.store, link.affiliateUrl, deps.storeHosts);
+  if (target === null) {
     return notFound();
   }
   if (request.method === "GET") {
@@ -81,6 +81,6 @@ export async function handleTrackedLink(
   }
   return new Response(null, {
     status: 302,
-    headers: { ...NO_STORE, Location: target.href },
+    headers: { ...noStore(), Location: target.href },
   });
 }
