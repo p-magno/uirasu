@@ -17,7 +17,8 @@ This module is the pure domain side of the watch evidence display:
 
 Only usable observations enter either calculation: same comparable variant, matching
 currency, not flagged ``exclude_from_baseline``, positive price, and not in the future
-(for the display window). Exact repeated records are counted once. No data is deleted or
+(for the display window). Consecutive unchanged prices per listing and source are counted
+once. No data is deleted or
 retained differently here: the module reads observations and returns evidence.
 
 Pure and zero-I/O; standard library only (ADR 0013).
@@ -193,13 +194,18 @@ def _check_days(days: object, what: str = "days") -> int:
     return days
 
 
-def _dedup_key(observation: Observation) -> tuple[ProductKey, str, datetime, Money]:
-    return (
-        observation.product_key,
-        observation.source,
-        _aware_utc(observation.observed_at, "observed_at"),
-        observation.price,
-    )
+def _changes(rows: Iterable[Observation]) -> Iterable[Observation]:
+    """Keep the first sighting of each price run, including returns to an old price."""
+    last: dict[tuple[ProductKey, str], Money] = {}
+    for row in sorted(rows, key=lambda r: (r.observed_at.astimezone(UTC), r.price.amount)):
+        key = row.product_key, row.source
+        if last.get(key) != row.price:
+            last[key] = row.price
+            yield row
+
+
+def _incomplete(variant: VariantIdentity) -> bool:
+    return variant.condition == "unknown" or None in (variant.color, variant.size, variant.edition)
 
 
 def _is_usable(variant: VariantIdentity, observation: Observation) -> bool:
@@ -227,8 +233,9 @@ def summarize_variant(
     """The trailing ``days``-day price summary for one comparable variant.
 
     The window is the inclusive instant range ``[as_of - days, as_of]``. Only clean,
-    positive observations in the variant's currency are used; exact repeated records count
-    once. ``covered_days`` is the number of distinct trailing 24-hour slots anchored at
+    positive observations in the variant's currency are used; consecutive unchanged prices per
+    listing and source count once.
+    ``covered_days`` is the number of distinct trailing 24-hour slots anchored at
     ``as_of`` with at least one usable observation, so a history covering only part of the
     window is marked ``is_partial``.
 
@@ -241,9 +248,7 @@ def summarize_variant(
     end = _aware_utc(as_of, "as_of")
     window_days = _check_days(days)
     start = end - timedelta(days=window_days)
-    seen: set[tuple[ProductKey, str, datetime, Money]] = set()
-    amounts: list[Decimal] = []
-    slots: set[int] = set()
+    rows: list[Observation] = []
     for item in observations:
         entry = _check_variant_observation(item)
         if entry.variant != variant:
@@ -254,12 +259,13 @@ def summarize_variant(
         moment = _aware_utc(observation.observed_at, "observed_at")
         if moment < start or moment > end:
             continue
-        key = _dedup_key(observation)
-        if key in seen:
-            continue
-        seen.add(key)
-        amounts.append(observation.price.amount)
-        slots.add(_coverage_slot(end - moment, window_days))
+        rows.append(observation)
+    # A missing attribute cannot establish equivalence across listings.
+    if _incomplete(variant) and len({row.product_key for row in rows}) > 1:
+        rows.clear()
+    changes = list(_changes(rows))
+    amounts = [row.price.amount for row in changes]
+    slots = {_coverage_slot(end - row.observed_at.astimezone(UTC), window_days) for row in changes}
     if not amounts:
         return PriceSummary(
             variant=variant,
@@ -292,13 +298,14 @@ def summarize_variants(
     days: int = DEFAULT_DISPLAY_DAYS,
 ) -> tuple[PriceSummary, ...]:
     """Summarize every comparable variant present in ``observations`` separately."""
-    grouped: dict[VariantIdentity, list[VariantObservation]] = {}
+    grouped: dict[tuple[VariantIdentity, str], list[VariantObservation]] = {}
     for item in observations:
         entry = _check_variant_observation(item)
-        grouped.setdefault(entry.variant, []).append(entry)
+        listing = str(entry.observation.product_key) if _incomplete(entry.variant) else ""
+        grouped.setdefault((entry.variant, listing), []).append(entry)
     return tuple(
-        summarize_variant(variant, grouped[variant], as_of=as_of, days=days)
-        for variant in sorted(grouped, key=_variant_sort_key)
+        summarize_variant(key[0], grouped[key], as_of=as_of, days=days)
+        for key in sorted(grouped, key=lambda k: (_variant_sort_key(k[0]), k[1]))
     )
 
 
@@ -325,8 +332,9 @@ def evaluate_price_drop(
 
     The baseline uses the same Product Key, currency, and comparable variant, observations
     strictly earlier than the candidate and no older than ``rules.lookback_days`` (inclusive
-    lower bound, matching the history query), clean (never a Possible Price Bug), with exact
-    repeats counted once. Fewer than ``rules.min_samples`` earlier prices abstain. The drop
+    lower bound, matching the history query), clean (never a Possible Price Bug), with
+    consecutive unchanged prices per listing and source counted once. Fewer than
+    ``rules.min_samples`` earlier prices abstain. The drop
     is at least ``rules.min_drop_percent`` below the clean median. Changing the display
     period never changes this test.
     """
@@ -340,8 +348,7 @@ def evaluate_price_drop(
         return None
     end = _aware_utc(target.observed_at, "observed_at")
     start = end - rules.lookback
-    seen: set[tuple[ProductKey, str, datetime, Money]] = set()
-    amounts: list[Decimal] = []
+    rows: list[Observation] = []
     for item in history:
         entry = _check_variant_observation(item)
         if entry.variant != variant:
@@ -354,11 +361,8 @@ def evaluate_price_drop(
         moment = _aware_utc(observation.observed_at, "observed_at")
         if moment < start or moment >= end:
             continue
-        key = _dedup_key(observation)
-        if key in seen:
-            continue
-        seen.add(key)
-        amounts.append(observation.price.amount)
+        rows.append(observation)
+    amounts = [row.price.amount for row in _changes(rows)]
     if len(amounts) < rules.min_samples:
         return None
     middle = median(amounts)

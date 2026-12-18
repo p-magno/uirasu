@@ -40,6 +40,7 @@ from typing import Protocol
 
 from uirasu.adapters.memory_coupon_repository import InMemoryCouponRepository
 from uirasu.app.retry import RetryPolicy
+from uirasu.app.watch_evidence import WatchEvidenceService
 from uirasu.config.loader import UirasuConfig
 from uirasu.domain.anomaly import AnomalyRules, PriceAnomaly, detect_anomaly, drop_percent
 from uirasu.domain.classification import OfferClassification, classify_offer
@@ -59,7 +60,9 @@ from uirasu.domain.routing import AlertKind, Destination
 from uirasu.domain.seller import SellerInfo, SellerReliability, evaluate_seller
 from uirasu.domain.url import CanonicalUrl
 from uirasu.domain.watch import WatchMatch, find_watch_matches
+from uirasu.domain.watch_evidence import VariantIdentity, VariantObservation
 from uirasu.formatting.formatter import Formatter
+from uirasu.formatting.watch_evidence import format_watch_evidence
 from uirasu.ports.affiliator import Affiliator, publishable_link
 from uirasu.ports.coupon_repository import CouponRepository, StoredCoupon
 from uirasu.ports.feature_flags import FLAG_COUPONS, FeatureFlagPort
@@ -302,6 +305,17 @@ class Engine:
             outcome = "missing publications done" if done else "skipped"
             self._note(f"{event.source}/{event.post_id}: replayed post, {outcome}")
 
+    def _watch_details(self, offer: Offer, kind: AlertKind, decision: _Decision) -> tuple[str, ...]:
+        if kind != AlertKind.WATCH_MATCH or self.price_history is None:
+            return ()
+        # File watches have no verified attributes. Scope evidence to this listing.
+        candidate = VariantObservation(
+            VariantIdentity(str(offer.product_key), offer.market, "unknown"),
+            _price_observation(offer, decision.classification),
+        )
+        evidence = WatchEvidenceService(self.price_history).evidence(candidate)
+        return (format_watch_evidence(*evidence),)
+
     def _record_price(self, offer: Offer, classification: OfferClassification) -> None:
         """Register the Discovered Product and its price (a price bug never enters a baseline)."""
         if self.price_history is None:
@@ -309,15 +323,7 @@ class Engine:
         self.price_history.upsert_product(
             offer.product_key, offer.title, offer.market, offer.observed_at
         )
-        self.price_history.record(
-            PriceObservation(
-                offer.product_key,
-                offer.price,
-                offer.observed_at,
-                offer.source,
-                exclude_from_baseline=classification.exclude_from_baseline,
-            )
-        )
+        self.price_history.record(_price_observation(offer, classification))
 
     async def _on_comments(self, event: NewComments) -> None:
         brought = self.coupons.by_post(event.source, event.post_id)
@@ -513,6 +519,7 @@ class Engine:
             anomaly=found if isinstance(found, PriceAnomaly) else None,
             watch=found if isinstance(found, WatchMatch) else None,
             price_bug=decision.classification.is_possible_price_bug,
+            details=self._watch_details(offer, kind, decision),
         )
         alert = _published_alert(kind, found)  # built first: a bad one never publishes
         publisher = self.publishers[destination.publisher]
@@ -628,7 +635,7 @@ class Engine:
                 anomaly=found if isinstance(found, PriceAnomaly) else None,
                 watch=found if isinstance(found, WatchMatch) else None,
                 price_bug=decision.classification.is_possible_price_bug,
-                details=details,
+                details=(*self._watch_details(stored.offer, kind, decision), *details),
                 ended=ended,
             )
             if await self._edit_publication(
@@ -675,3 +682,13 @@ class Engine:
             )
             return fallback
         return alert.kind, None
+
+
+def _price_observation(offer: Offer, classification: OfferClassification) -> PriceObservation:
+    return PriceObservation(
+        offer.product_key,
+        offer.price,
+        offer.observed_at,
+        offer.source,
+        exclude_from_baseline=classification.exclude_from_baseline,
+    )

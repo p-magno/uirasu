@@ -270,7 +270,9 @@ class TestPriceSummary:
         assert summary.has_evidence is False
 
     def test_partial_window_reports_only_observed_days(self) -> None:
-        observations = [entry("100", T0 - timedelta(days=day)) for day in range(10)]
+        observations = [
+            entry("100", T0 - timedelta(days=day), source=f"shop-{day}") for day in range(10)
+        ]
         summary = summarize_variant(BR, observations, as_of=T0)
         assert summary.sample_count == 10
         assert summary.covered_days == 10
@@ -303,8 +305,8 @@ class TestPriceSummary:
     def test_flagged_price_bug_is_excluded_and_clean_outliers_do_not_skew_median(self) -> None:
         observations = [
             entry("100", hours_ago(1)),
-            entry("100", hours_ago(2)),
-            entry("100", hours_ago(3)),
+            entry("100", hours_ago(2), source="other"),
+            entry("100", hours_ago(3), source="third"),
             entry("1", hours_ago(4), bug=True),
             entry("10000", hours_ago(5)),
         ]
@@ -391,7 +393,9 @@ class TestPriceSummary:
         assert [summary.median for summary in summaries] == [brl("300"), brl("100"), brl("200")]
 
     def test_display_period_selector_changes_only_the_summary_window(self) -> None:
-        observations = [entry("100", T0 - timedelta(days=day)) for day in (0, 5, 10, 44)]
+        observations = [
+            entry("100", T0 - timedelta(days=day), source=f"shop-{day}") for day in (0, 5, 10, 44)
+        ]
         default = summarize_variant(BR, observations, as_of=T0)
         week = summarize_variant(BR, observations, as_of=T0, days=7)
         month = summarize_variant(BR, observations, as_of=T0, days=30)
@@ -433,9 +437,9 @@ class TestPriceDropEvidence:
     def test_exactly_25_percent_drop_qualifies_with_three_clean_samples(self) -> None:
         candidate = entry("75", T0)
         history = [
-            entry("100", T0 - timedelta(days=60)),
-            entry("100", T0 - timedelta(days=70)),
-            entry("100", T0 - timedelta(days=80)),
+            entry("100", T0 - timedelta(days=60), source="shop-60"),
+            entry("100", T0 - timedelta(days=70), source="shop-70"),
+            entry("100", T0 - timedelta(days=80), source="shop-80"),
         ]
         found = evaluate_price_drop(candidate, history)
         assert isinstance(found, PriceDropEvidence)
@@ -450,14 +454,19 @@ class TestPriceDropEvidence:
     )
     def test_drop_threshold_is_inclusive(self, price: str, qualifies: bool) -> None:
         candidate = entry(price, T0)
-        history = [entry("100", T0 - timedelta(days=day)) for day in (10, 20, 30)]
+        history = [
+            entry("100", T0 - timedelta(days=day), source=f"shop-{day}") for day in (10, 20, 30)
+        ]
         assert (evaluate_price_drop(candidate, history) is not None) is qualifies
 
     def test_scarcity_abstains_below_three_clean_prices(self) -> None:
         candidate = entry("50", T0)
-        two = [entry("100", T0 - timedelta(days=1)), entry("100", T0 - timedelta(days=2))]
+        two = [
+            entry("100", T0 - timedelta(days=1)),
+            entry("100", T0 - timedelta(days=2), source="second"),
+        ]
         assert evaluate_price_drop(candidate, two) is None
-        three = [*two, entry("100", T0 - timedelta(days=3))]
+        three = [*two, entry("100", T0 - timedelta(days=3), source="shop-3")]
         assert evaluate_price_drop(candidate, three) is not None
 
     def test_price_bugs_currency_mismatch_and_other_variants_do_not_enter_baseline(self) -> None:
@@ -488,11 +497,11 @@ class TestPriceDropEvidence:
         candidate = entry("50", T0)
         at_start = entry("100", T0 - timedelta(days=90))
         before_start = entry("100", T0 - timedelta(days=90, microseconds=1))
-        just_before = entry("100", T0 - timedelta(microseconds=1))
+        just_before = entry("100", T0 - timedelta(microseconds=1), source="last")
         assert evaluate_price_drop(candidate, [at_start, at_start, before_start]) is None
         found = evaluate_price_drop(
             candidate,
-            [at_start, entry("100", T0 - timedelta(days=80)), just_before],
+            [at_start, entry("100", T0 - timedelta(days=80), source="shop-80"), just_before],
         )
         assert found is not None
         assert found.samples == 3
@@ -505,12 +514,16 @@ class TestPriceDropEvidence:
 
     def test_flagged_candidate_is_never_a_promotion_signal(self) -> None:
         candidate = entry("50", T0, bug=True)
-        history = [entry("100", T0 - timedelta(days=day)) for day in (10, 20, 30)]
+        history = [
+            entry("100", T0 - timedelta(days=day), source=f"shop-{day}") for day in (10, 20, 30)
+        ]
         assert evaluate_price_drop(candidate, history) is None
 
     def test_candidate_currency_must_match_the_variant_market(self) -> None:
         candidate = entry(observation("50", T0, currency="USD"))
-        history = [entry("100", T0 - timedelta(days=day)) for day in (10, 20, 30)]
+        history = [
+            entry("100", T0 - timedelta(days=day), source=f"shop-{day}") for day in (10, 20, 30)
+        ]
         assert evaluate_price_drop(candidate, history) is None
 
     def test_baseline_currency_must_match_the_candidate(self) -> None:
@@ -522,7 +535,7 @@ class TestPriceDropEvidence:
         assert evaluate_price_drop(candidate, history) is None
 
     def test_data_between_days_46_and_90_feeds_the_drop_but_not_the_45_day_summary(self) -> None:
-        old = [entry("100", T0 - timedelta(days=day)) for day in (50, 70, 89)]
+        old = [entry("100", T0 - timedelta(days=day), source=f"shop-{day}") for day in (50, 70, 89)]
         candidate = entry("75", T0)
         summary = summarize_variant(BR, [*old, candidate], as_of=T0)
         assert summary.sample_count == 1
@@ -537,7 +550,7 @@ class TestPriceDropEvidence:
         assert found.samples == 3
 
     def test_changing_display_period_does_not_change_the_drop_test(self) -> None:
-        old = [entry("100", T0 - timedelta(days=day)) for day in (60, 70, 80)]
+        old = [entry("100", T0 - timedelta(days=day), source=f"shop-{day}") for day in (60, 70, 80)]
         candidate = entry("75", T0)
         all_observations = [*old, candidate]
         results = [
@@ -556,7 +569,9 @@ class TestPriceDropEvidence:
         too_old = entry("100", T0 - timedelta(days=30, microseconds=1))
         assert evaluate_price_drop(candidate, [at_start, too_old], rules=rules) is None
         found = evaluate_price_drop(
-            candidate, [at_start, entry("100", T0 - timedelta(days=5))], rules=rules
+            candidate,
+            [at_start, entry("100", T0 - timedelta(days=5), source="shop-5")],
+            rules=rules,
         )
         assert found is not None
         assert found.samples == 2
@@ -564,7 +579,9 @@ class TestPriceDropEvidence:
 
     def test_rejects_wrong_types_and_ignores_other_input_order(self) -> None:
         candidate = entry("75", T0)
-        history = [entry("100", T0 - timedelta(days=day)) for day in (10, 20, 30)]
+        history = [
+            entry("100", T0 - timedelta(days=day), source=f"shop-{day}") for day in (10, 20, 30)
+        ]
         with pytest.raises(TypeError, match="VariantObservation"):
             evaluate_price_drop("bad", history)  # type: ignore[arg-type]
         with pytest.raises(TypeError, match="PriceDropRules"):
@@ -574,3 +591,20 @@ class TestPriceDropEvidence:
         forward = evaluate_price_drop(candidate, history)
         backward = evaluate_price_drop(candidate, list(reversed(history)))
         assert forward == backward
+
+
+def test_reposts_across_days_do_not_create_samples_but_price_returns_do() -> None:
+    rows = [entry("100", T0 - timedelta(days=d)) for d in (1, 3, 4)]
+    assert summarize_variant(BR, rows, as_of=T0).sample_count == 1
+    assert evaluate_price_drop(entry("75", T0), rows) is None
+    rows.append(entry("110", T0 - timedelta(days=2)))
+    summary = summarize_variant(BR, rows, as_of=T0)
+    assert summary.sample_count == summary.covered_days == 3
+    assert evaluate_price_drop(entry("75", T0), rows) is not None
+
+
+def test_unknown_colors_cannot_pool_listings() -> None:
+    unknown = VariantIdentity("shoe", MARKET_BR, "new", "42", "07")
+    rows = [entry("100", T0, variant=unknown, key=k) for k in (KEY, OTHER_KEY)]
+    assert not summarize_variant(unknown, rows, as_of=T0).has_evidence
+    assert len(summarize_variants(rows, as_of=T0)) == 2

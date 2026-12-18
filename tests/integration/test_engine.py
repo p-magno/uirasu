@@ -16,7 +16,7 @@ import pytest
 from uirasu.adapters.example_source import ExampleSource
 from uirasu.adapters.memory_offer_repository import InMemoryOfferRepository
 from uirasu.adapters.sqlite_migrations import connect, migrate
-from uirasu.adapters.sqlite_repository import SqliteOfferRepository
+from uirasu.adapters.sqlite_repository import SqliteOfferRepository, SqlitePriceHistoryRepository
 from uirasu.adapters.terminal_publisher import TerminalPublisher
 from uirasu.app import engine as engine_module
 from uirasu.app.engine import Engine
@@ -264,7 +264,10 @@ def test_watch_rule_publishes_to_dm_survives_restart_and_ignores_single_channel_
     out = io.StringIO()
     publisher = TerminalPublisher(out)
     affiliator = Affiliating()
-    eng = Engine(config, {"terminal": publisher}, repo, affiliator=affiliator)
+    history = SqlitePriceHistoryRepository(connection)
+    eng = Engine(
+        config, {"terminal": publisher}, repo, affiliator=affiliator, price_history=history
+    )
 
     raw = RawOffer(
         title="Tênis Nike Air Force 1 '07 SE",
@@ -285,10 +288,14 @@ def test_watch_rule_publishes_to_dm_survives_restart_and_ignores_single_channel_
     assert "Alerta: Nike Air Force 1 (até R$ 450,00)" in rendered
     assert "?tag=mine-20" in rendered  # third_party destination gets affiliated link
 
+    assert "mediana R$ 369,00" in rendered
     # Simulate restart with SQLite: Phase 2 edit keeps the watch label
-    restarted = Engine(config, {"terminal": publisher}, repo, affiliator=affiliator)
+    restarted = Engine(
+        config, {"terminal": publisher}, repo, affiliator=affiliator, price_history=history
+    )
     assert asyncio.run(restarted.add_details("example", "af1", ended=True)) >= 1
     edited = publisher.shown(dm_pub.publication_id)
+    assert "cobertura parcial (1/45)" in edited
     assert "Encerrada: esgotou ou o preço subiu." in edited
     assert "Alerta: Nike Air Force 1 (até R$ 450,00)" in edited
 
