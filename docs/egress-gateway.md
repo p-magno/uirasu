@@ -44,7 +44,8 @@ caller ──► fetch(HttpRequest)
              │
              ▼  for the request URL and then for every redirect hop
            1. SSRF check of the URL ............ check_url
-           2. robots.txt for the hop's origin .. RobotsGuard  (fetched through steps 1, 3, 5)
+           2. robots.txt for the hop's origin .. RobotsGuard  (fetched through steps 1, 3, 4, 5
+                                                               and the redirect check)
            3. per-domain rate limit ............ RateLimiter  (wait for the slot, or refuse)
            4. conditional headers .............. HttpCache    (If-None-Match on GET)
            5. the request, redirects off ....... aiohttp + SsrfSafeResolver (DNS checked)
@@ -177,7 +178,7 @@ counted separately.
 | `latency_ms` | Time for the whole fetch, waits and redirects included |
 | `from_cache` | `True` when a `304` was answered from the cache |
 | `redirects` | Number of redirects followed |
-| `outcome` | `ok`, `http_error` (a non-2xx answer), or the name of the error raised, such as `RobotsDisallowedError` |
+| `outcome` | `ok`, `http_error` (a non-2xx answer the gateway did not stop on purpose), or the name of the error raised, such as `RobotsDisallowedError`. When a `stop_before` check ends the chain at a store redirect, the outcome is `ok` even though `status` is a 3xx |
 
 Records hold no URL path and no query string, so tokens in URLs never reach a log.
 
@@ -275,7 +276,7 @@ connection.
 ### Why local capture mode
 
 The gateway builds its own `aiohttp` session and does not read `HTTP_PROXY` or `HTTPS_PROXY`
-(`aiohttp`'s `trust_env` stays off). Pointing those variables at mitmproxy changes nothing. Use
+(the gateway does not turn on `aiohttp`'s `trust_env`, which is off by default). Pointing those variables at mitmproxy changes nothing. Use
 mitmproxy's **local capture mode** instead. It intercepts the connections of a chosen process at
 the operating-system level, with no change to Uirasu's code or configuration.
 
