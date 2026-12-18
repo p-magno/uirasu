@@ -632,3 +632,104 @@ class TestConcurrency:
             assert [m.recipient for m in matcher.matches(offer)] == [A]
         finally:
             store.close()
+
+
+def test_family_selection_round_trip_and_recipient_dedup(db):
+    from dataclasses import replace
+
+    from uirasu.app.watch_suggestions import Alias, Publication, refresh, suggest
+    from uirasu.domain.watch_evidence import VariantIdentity
+
+    fields = {
+        "name": "shoe",
+        "required_words": ["runner", "white", "42"],
+        "excluded_words": ["case"],
+        "max_price": "400",
+        "retailers": ["amazon"],
+        "niches": ["fashion"],
+    }
+    store = SqliteSubscriberWatchStore(db)
+    service = SubscriberWatches(store, MARKET_BR)
+    draft = service.draft(fields)
+    aliases = [
+        Alias(
+            ("runner", color, "42"),
+            VariantIdentity("runner", MARKET_BR, "new", color=color, size="42"),
+        )
+        for color in ("white", "black")
+    ]
+    data = {
+        alias: [
+            Publication(
+                replace(
+                    _offer(
+                        " ".join(alias.words),
+                        f"{369 + i},00" if i < 3 and alias == aliases[1] else f"{500 + i},00",
+                    ),
+                    observed_at=T0 - timedelta(days=i),
+                ),
+                str(i),
+                "fashion",
+            )
+            for i in range(14)
+        ]
+        for alias in aliases
+    }
+    snapshot = refresh(draft.criteria, data, as_of=T0, checkpoint=1)
+    preview = suggest(A, draft, 1, aliases, snapshot, as_of=T0)
+    selection = preview.accept(A, draft, 1, choices=(1,))
+    with pytest.raises(ValueError, match="owner"):
+        service.create(B, fields, request_id="wrong", selection=selection)
+    watch = service.create(A, fields, request_id="create", selection=selection)
+    assert service.create(A, fields, request_id="create", selection=selection) == watch
+    store.close()
+    reopened = SqliteSubscriberWatchStore(db)
+    try:
+        service = SubscriberWatches(reopened, MARKET_BR)
+        assert service.list(A) == (watch,)
+        assert service.list(B) == ()
+        black = _offer("runner black 42")
+        white = _offer("runner white 42")
+        assert watch.matches(black, niche="fashion")
+        assert watch.matches(white, niche="fashion")
+        assert not watch.matches(black, niche="other")
+        assert not watch.matches(replace(black, store="other"), niche="fashion")
+        for title in ["runner black 41", "runner black 42 case", "runner red 42"]:
+            assert not watch.matches(_offer(title), niche="fashion")
+        assert not watch.matches(_offer("runner black 42", "401,00"), niche="fashion")
+        for owner in (A, B):
+            service.create(
+                owner, {"name": "other", "required_words": ["runner"]}, request_id="other"
+            )
+        matches = SubscriberWatchMatcher(reopened).matches(black, niche="fashion")
+        assert sorted(m.recipient for m in matches) == [A, B]
+        # Editing only the ceiling keeps the family; new words drop it.
+        cheaper = service.edit(
+            A,
+            watch.id,
+            {**fields, "max_price": "390"},
+            expected_revision=watch.revision,
+            request_id="ceiling",
+        )
+        assert cheaper.draft.variants == watch.draft.variants
+        assert cheaper.matches(_offer("runner black 42", "389,00"), niche="fashion")
+        renamed = service.edit(
+            A,
+            watch.id,
+            {**fields, "required_words": ["runner", "white", "43"]},
+            expected_revision=cheaper.revision,
+            request_id="words",
+        )
+        assert renamed.draft.variants == ()
+        edited = service.edit(
+            A,
+            watch.id,
+            fields,
+            expected_revision=renamed.revision,
+            request_id="remove",
+            selection=preview.accept(A, draft, 1, choices=()),
+        )
+        assert not edited.matches(black, niche="fashion")
+        assert edited.matches(white, niche="fashion")
+    finally:
+        reopened.close()
