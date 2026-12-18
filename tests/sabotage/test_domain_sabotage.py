@@ -577,6 +577,20 @@ CATALOG = [
         ("tests/unit/test_url.py",),
     ),
     Defect(
+        "us retailer tracking query leaks into the canonical url",
+        "src/uirasu/markets/us.py",
+        'urlsplit(url.value)._replace(query="").geturl()',
+        "url.value",
+        ("tests/unit/test_markets_us.py",),
+    ),
+    Defect(
+        "us retailer accepts a path that only starts like a product",
+        "src/uirasu/markets/us.py",
+        "re.fullmatch(pattern, url.path",
+        "re.match(pattern, url.path",
+        ("tests/unit/test_markets_us.py",),
+    ),
+    Defect(
         "watch rule ignores excluded words",
         "src/uirasu/domain/watch.py",
         "return not any("
