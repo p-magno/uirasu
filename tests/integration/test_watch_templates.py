@@ -6,9 +6,12 @@ Synthetic owners and offers only; the store is a real WAL file in ``tmp_path``.
 from __future__ import annotations
 
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
+from threading import Barrier
 
 import pytest
 
@@ -19,7 +22,7 @@ from uirasu.adapters.sqlite_subscriber_watches import (
     watch_store_migrations,
 )
 from uirasu.app.subscriber_watches import SubscriberWatches
-from uirasu.domain.money import MARKET_BR, Money
+from uirasu.domain.money import MARKET_BR, MARKET_US, Money
 from uirasu.domain.offer import Offer, OfferNormalizer, RawOffer
 from uirasu.domain.routing import AlertKind
 from uirasu.domain.subscriber_watch import SubscriberWatchMatch
@@ -229,8 +232,26 @@ class TestOwnerScopeAndRequests:
             )
 
 
-def test_a_store_from_before_templates_upgrades_without_changes(db: Path) -> None:
-    """Watches saved before #204 keep the default line after the migration."""
+def test_unrenderable_ceiling_is_rejected_before_writing(service) -> None:
+    fields = dict(FIELDS, max_price="1e30")
+    with pytest.raises(ValueError, match="max_price"):
+        service.create(A, fields, request_id="bad")
+    assert service.list(A) == ()
+    watch = service.create(A, FIELDS, request_id="valid")
+    with pytest.raises(ValueError, match="max_price"):
+        service.edit(A, watch.id, fields, expected_revision=watch.revision, request_id="edit")
+    assert service.get(A, watch.id) == watch
+
+
+@pytest.mark.parametrize("ceiling", [None, "450"])
+def test_preview_rejects_another_market(service, ceiling) -> None:
+    watch = service.create(A, dict(FIELDS, max_price=ceiling), request_id="r1")
+    sample = replace(_offer(), market=MARKET_US, price=Money(Decimal("20"), "USD"))
+    with pytest.raises(ValueError, match="watch market"):
+        service.preview(A, watch.id, sample, text="{product}")
+
+
+def _version_one(db: Path, ceiling: str | None = None) -> None:
     connection = connect(db)
     connection.execute("PRAGMA journal_mode = WAL")
     migrate(connection, watch_store_migrations()[:1])
@@ -238,12 +259,15 @@ def test_a_store_from_before_templates_upgrades_without_changes(db: Path) -> Non
         "INSERT INTO subscriber_watches (id, owner_id, name, market_country, market_currency, "
         "market_locale, required_words, excluded_words, max_price, niches, retailers, status, "
         "revision, created_at, updated_at) VALUES ('w1', ?, 'Legacy', 'BR', 'BRL', 'pt-BR', "
-        "'[\"nike\"]', '[]', NULL, '[]', '[]', 'active', 1, ?, ?)",
-        (A, T0.isoformat(), T0.isoformat()),
+        "'[\"nike\"]', '[]', ?, '[]', '[]', 'active', 1, ?, ?)",
+        (A, ceiling, T0.isoformat(), T0.isoformat()),
     )
     assert connection.execute("PRAGMA user_version").fetchone()[0] == 1
     connection.close()
 
+
+def test_a_store_from_before_templates_upgrades_without_changes(db: Path) -> None:
+    _version_one(db)
     store = SqliteSubscriberWatchStore(db)
     try:
         watch = store.get(A, "w1")
@@ -258,3 +282,53 @@ def test_a_store_from_before_templates_upgrades_without_changes(db: Path) -> Non
         assert raw.execute("PRAGMA application_id").fetchone()[0] == WATCH_STORE_APPLICATION_ID
     finally:
         raw.close()
+
+
+def test_legacy_ceiling_remains_editable_and_is_omitted_from_alerts(db: Path) -> None:
+    _version_one(db, "1e30")
+    store = SqliteSubscriberWatchStore(db)
+    try:
+        service = SubscriberWatches(store, MARKET_BR, clock=_Clock())
+        offer = _offer()
+        assert service.preview(A, "w1", offer) == "Alerta: Legacy"
+        assert service.preview(A, "w1", offer, text="{product}") == offer.title
+        assert service.preview(A, "w1", offer, text="{ceiling}") == "Alerta: Legacy"
+        assert service.get(A, "w1").draft.criteria.max_price == Money(Decimal("1e30"), "BRL")
+        service.edit(A, "w1", FIELDS, expected_revision=1, request_id="repair")
+        assert service.preview(A, "w1", offer, text="{ceiling}") == "R$ 450,00"
+    finally:
+        store.close()
+
+
+def test_simultaneous_upgrade_from_version_one(db: Path, monkeypatch) -> None:
+    _version_one(db)
+    ready = Barrier(2)
+
+    def synchronized_connect(path):
+        connection = connect(path)
+
+        def before_statement(sql: str) -> None:
+            # Both openers reach their first transaction before either can upgrade.
+            if sql.startswith("BEGIN"):
+                connection.set_trace_callback(None)
+                ready.wait(timeout=5)
+
+        connection.set_trace_callback(before_statement)
+        return connection
+
+    monkeypatch.setattr("uirasu.adapters.sqlite_subscriber_watches.connect", synchronized_connect)
+
+    def open_store():
+        store = SqliteSubscriberWatchStore(db)
+        try:
+            return store.get(A, "w1")
+        finally:
+            store.close()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(open_store) for _ in range(2)]
+        first, second = (future.result() for future in futures)
+    assert not ready.broken
+    assert first == second
+    assert first.revision == 1
+    assert first.template is None

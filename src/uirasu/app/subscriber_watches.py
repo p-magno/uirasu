@@ -130,6 +130,8 @@ class SubscriberWatches:
         Only the owner can preview a watch.
         """
         watch = self.repository.get(owner, watch_id)
+        if offer.market != watch.draft.criteria.market:
+            raise ValueError("preview offer must belong to the watch market.")
         template = None if text is None else WatchTemplate(text)
         return self.formatter.subscriber_watch_line(
             SubscriberWatchMatch(watch, offer), template=template

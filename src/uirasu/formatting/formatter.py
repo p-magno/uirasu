@@ -26,7 +26,7 @@ sends the whole new message (ADR 0036). The same inputs always give the same mes
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from uirasu.domain.anomaly import PriceAnomaly
 from uirasu.domain.coupon import SAO_PAULO, Coupon
@@ -265,6 +265,13 @@ class Formatter:
         offer = match.offer
         draft = match.watch.draft
         ceiling = draft.criteria.max_price
+        # Version 1 accepted ceilings too large for currency formatting.
+        # Keep the original amount for matching, but omit it from the alert.
+        if ceiling is not None:
+            try:
+                ceiling.quantized()
+            except InvalidOperation:
+                ceiling = None
         chosen = template or match.watch.template
         if chosen is not None:
             rendered = chosen.render(watch_template_values(offer, ceiling))

@@ -186,7 +186,12 @@ def _ceiling(value: object, market: Market) -> Money | None:
         raise ValueError("max_price must be an amount such as '450.00'.") from error
     if not amount.is_finite():
         raise ValueError("max_price must be an amount such as '450.00'.")
-    return Money(amount, market.currency)
+    ceiling = Money(amount, market.currency)
+    try:
+        ceiling.quantized()
+    except InvalidOperation as error:
+        raise ValueError("max_price cannot be displayed in the market currency.") from error
+    return ceiling
 
 
 @dataclass(frozen=True, slots=True)
