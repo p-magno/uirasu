@@ -376,9 +376,9 @@ class WatchChat:
         if step is WatchStep.WORDS:
             return _say(T.ASK_WORDS, (cancel,))
         if step is WatchStep.EXCLUDED:
-            return _say(T.ASK_EXCLUDED, (Button(T.NONE_EXCLUDED, _cb("skip")), cancel))
+            return _say(T.ASK_EXCLUDED, (Button(T.NONE_EXCLUDED, _cb("skip", "x")), cancel))
         if step is WatchStep.CEILING:
-            return _say(T.ASK_CEILING, (Button(T.NO_CEILING, _cb("skip")), cancel))
+            return _say(T.ASK_CEILING, (Button(T.NO_CEILING, _cb("skip", "c")), cancel))
         if step is WatchStep.NAME:
             return _say(T.ASK_NAME.format(limit=MAX_NAME_LENGTH), (cancel,))
         return _say(
@@ -437,9 +437,10 @@ class WatchChat:
             revision=session.expected_revision,
         )
 
-    def _skip(self, owner: str) -> _Out:
+    def _skip(self, owner: str, step: WatchStep) -> _Out:
         session = self._session(owner)
-        if session is None or session.step not in {WatchStep.EXCLUDED, WatchStep.CEILING}:
+        # The button names its step: a double tap on "Nenhuma" never skips the ceiling.
+        if session is None or session.step is not step:
             return _Out((ChatReply(T.EXPIRED, (self._menu_row(),)),), T.EXPIRED)
         value: object = [] if session.step is WatchStep.EXCLUDED else None
         return self._advance(owner, session, session.step, value)
@@ -638,12 +639,13 @@ class WatchChat:
             "menu": self._help,
             "list": lambda: self._list(owner),
             "new": lambda: self._start_wizard(owner),
-            "skip": lambda: self._skip(owner),
             "stop": lambda: self._stop(owner),
             "dflt": lambda: self._default_from_step(owner),
         }
         if verb in simple and not args:
             return simple[verb]()
+        if verb == "skip" and len(args) == 1 and args[0] in {"x", "c"}:
+            return self._skip(owner, _STEP_CODES[args[0]])
         if verb in {"ok", "no"} and len(args) == 1:
             return self._confirm(owner, args[0], message_id, accept=verb == "ok")
         if verb == "sg" and len(args) == 2 and _is_number(args[1]):

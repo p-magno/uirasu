@@ -305,6 +305,19 @@ class TestStaleAndCancelled:
         chat.tap("w1:skip")
         assert chat.text == T.EXPIRED
 
+    def test_a_double_tap_on_none_never_skips_the_ceiling(self, bot) -> None:
+        chat = _Chat(bot)
+        chat.say("/novo")
+        chat.say("tênis")
+        skip_excluded = button(chat.last, T.NONE_EXCLUDED)
+        chat.tap(skip_excluded)
+        assert chat.text.startswith(T.ASK_CEILING)
+        chat.tap(skip_excluded)  # the second tap of a double tap
+        assert chat.text == T.EXPIRED
+        chat.say("R$ 450")
+        assert T.SUMMARY_CREATE in chat.text
+        assert "450" in chat.text
+
     @pytest.mark.parametrize(
         "data",
         [

@@ -7,5 +7,7 @@ CREATE TABLE subscribers (
     telegram_id INTEGER NOT NULL UNIQUE CHECK (telegram_id > 0),
     joined_at TEXT NOT NULL,
     stopped_at TEXT,
-    blocked_at TEXT
+    blocked_at TEXT,
+    -- When they last showed they do not block the bot; an older block report is ignored.
+    unblocked_at TEXT
 );

@@ -18,7 +18,7 @@ from uirasu.ports.subscribers import Subscriber, check_telegram_id
 
 __all__ = ["SqliteSubscriberRegistry", "new_owner_id"]
 
-_COLUMNS = "owner_id, telegram_id, joined_at, stopped_at, blocked_at"
+_COLUMNS = "owner_id, telegram_id, joined_at, stopped_at, blocked_at, unblocked_at"
 
 
 def new_owner_id() -> str:
@@ -30,12 +30,19 @@ def _when(value: str | None) -> datetime | None:
     return None if value is None else datetime.fromisoformat(value)
 
 
-def _row(row: tuple[str, int, str, str | None, str | None] | None) -> Subscriber | None:
+def _row(
+    row: tuple[str, int, str, str | None, str | None, str | None] | None,
+) -> Subscriber | None:
     if row is None:
         return None
-    owner, telegram_id, joined, stopped, blocked = row
+    owner, telegram_id, joined, stopped, blocked, unblocked = row
     return Subscriber(
-        owner, telegram_id, datetime.fromisoformat(joined), _when(stopped), _when(blocked)
+        owner,
+        telegram_id,
+        datetime.fromisoformat(joined),
+        _when(stopped),
+        _when(blocked),
+        _when(unblocked),
     )
 
 
@@ -72,15 +79,17 @@ class SqliteSubscriberRegistry:
             if found is None:
                 owner = check_owner(self._owner_factory())
                 connection.execute(
-                    f"INSERT INTO subscribers ({_COLUMNS}) VALUES (?, ?, ?, NULL, NULL)",  # noqa: S608
+                    f"INSERT INTO subscribers ({_COLUMNS}) VALUES (?, ?, ?, NULL, NULL, NULL)",  # noqa: S608
                     (owner, telegram_id, joined),
                 )
+            elif found.active:
+                return found  # a replayed /start changes nothing
             else:
                 owner = found.owner
                 connection.execute(
-                    "UPDATE subscribers SET stopped_at = NULL, blocked_at = NULL "
-                    "WHERE owner_id = ?",
-                    (owner,),
+                    "UPDATE subscribers SET stopped_at = NULL, blocked_at = NULL, "
+                    "unblocked_at = ? WHERE owner_id = ?",
+                    (joined, owner),
                 )
             return self._known(connection, owner)
 
@@ -105,7 +114,24 @@ class SqliteSubscriberRegistry:
         return self._set(owner, "stopped_at", _time(now), keep_first=True)
 
     def mark_blocked(self, owner: str, *, now: datetime) -> Subscriber:
-        return self._set(owner, "blocked_at", _time(now), keep_first=True)
+        check_owner(owner)
+        with self._store._write() as connection:
+            found = self._known(connection, owner)
+            if found.unblocked_at is not None and now < found.unblocked_at:
+                return found  # a late report from before the person came back
+            if found.blocked_at is None:
+                connection.execute(
+                    "UPDATE subscribers SET blocked_at = ? WHERE owner_id = ?",
+                    (_time(now), owner),
+                )
+            return self._known(connection, owner)
 
-    def unblock(self, owner: str) -> Subscriber:
-        return self._set(owner, "blocked_at", None, keep_first=False)
+    def unblock(self, owner: str, *, now: datetime) -> Subscriber:
+        check_owner(owner)
+        with self._store._write() as connection:
+            self._known(connection, owner)
+            connection.execute(
+                "UPDATE subscribers SET blocked_at = NULL, unblocked_at = ? WHERE owner_id = ?",
+                (_time(now), owner),
+            )
+            return self._known(connection, owner)

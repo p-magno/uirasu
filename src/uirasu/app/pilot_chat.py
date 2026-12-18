@@ -26,6 +26,7 @@ from uirasu.app.watch_chat import CALLBACK_PREFIX
 from uirasu.domain.routing import Destination, DestinationKind
 from uirasu.formatting.watch_chat_texts import PT_BR_CHAT as T
 from uirasu.ports.feature_flags import FLAG_WATCH_CHAT, FeatureFlagPort
+from uirasu.ports.subscriber_watches import WatchStoreBusyError
 from uirasu.ports.subscribers import Subscriber, SubscriberRegistry
 from uirasu.ports.watch_chat import (
     Button,
@@ -122,9 +123,9 @@ class RegistryAddressBook:
             return None
         return Destination(owner, DestinationKind.PERSONAL, self.publisher, str(found.telegram_id))
 
-    def blocked(self, owner: str) -> None:
+    def blocked(self, owner: str, *, at: datetime) -> None:
         if self.registry.get(owner) is not None:
-            self.registry.mark_blocked(owner, now=self.clock())
+            self.registry.mark_blocked(owner, now=at)
 
 
 def _reply(text: str, update: ChatUpdate) -> ChatResponse:
@@ -144,9 +145,16 @@ class PilotChat:
     def handle(self, update: ChatUpdate) -> ChatResponse:
         if not isinstance(update, ChatText | ButtonTap):
             raise TypeError(f"expected ChatText or ButtonTap, got {type(update).__name__}.")
+        try:
+            return self._handle(update)
+        except WatchStoreBusyError:
+            # A locked store is momentary: say so, like the watch chat, and keep reading.
+            return _reply(T.BUSY, update)
+
+    def _handle(self, update: ChatUpdate) -> ChatResponse:
         found = self.registry.find(update.chat.chat_id)
         if found is not None and found.blocked_at is not None:
-            found = self.registry.unblock(found.owner)
+            found = self.registry.unblock(found.owner, now=self.clock())
         command = _COMMAND.match(update.text.strip()) if isinstance(update, ChatText) else None
         name = command.group(1).casefold() if command else None
         if name == "start":
@@ -167,7 +175,7 @@ class PilotChat:
         if blocked:
             self.registry.mark_blocked(found.owner, now=self.clock())
         elif found.blocked_at is not None:
-            self.registry.unblock(found.owner)
+            self.registry.unblock(found.owner, now=self.clock())
 
     def _start(self, update: ChatUpdate, found: Subscriber | None, code: str) -> ChatResponse:
         if found is not None:

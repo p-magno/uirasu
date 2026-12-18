@@ -49,7 +49,9 @@ class InMemorySubscriberRegistry:
     def join(self, telegram_id: int, *, now: datetime) -> Subscriber:
         found = self.find(telegram_id)
         if found is not None:
-            return self._put(replace(found, stopped_at=None, blocked_at=None))
+            if found.active:
+                return found  # a replayed /start changes nothing
+            return self._put(replace(found, stopped_at=None, blocked_at=None, unblocked_at=now))
         owner = check_owner(self.owner_factory())
         if owner in self._by_owner:
             raise ValueError("owner_factory repeated an owner id.")
@@ -61,7 +63,9 @@ class InMemorySubscriberRegistry:
 
     def mark_blocked(self, owner: str, *, now: datetime) -> Subscriber:
         found = self._known(owner)
+        if found.unblocked_at is not None and now < found.unblocked_at:
+            return found  # a late report from before the person came back
         return self._put(replace(found, blocked_at=found.blocked_at or now))
 
-    def unblock(self, owner: str) -> Subscriber:
-        return self._put(replace(self._known(owner), blocked_at=None))
+    def unblock(self, owner: str, *, now: datetime) -> Subscriber:
+        return self._put(replace(self._known(owner), blocked_at=None, unblocked_at=now))

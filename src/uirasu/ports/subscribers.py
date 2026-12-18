@@ -37,11 +37,12 @@ class Subscriber:
     joined_at: datetime
     stopped_at: datetime | None = None
     blocked_at: datetime | None = None
+    unblocked_at: datetime | None = None
 
     def __post_init__(self) -> None:
         check_owner(self.owner)
         check_telegram_id(self.telegram_id)
-        for name in ("joined_at", "stopped_at", "blocked_at"):
+        for name in ("joined_at", "stopped_at", "blocked_at", "unblocked_at"):
             value = getattr(self, name)
             if value is None and name != "joined_at":
                 continue
@@ -81,11 +82,12 @@ class SubscriberRegistry(Protocol):
         ...
 
     def mark_blocked(self, owner: str, *, now: datetime) -> Subscriber:
-        """The person blocked the bot. Marking twice keeps the first time."""
+        """The person blocked the bot at ``now``. Marking twice keeps the first time, and a
+        block older than the last ``unblock`` or ``join`` (a late report) changes nothing."""
         ...
 
-    def unblock(self, owner: str) -> Subscriber:
-        """The person wrote again, so they no longer block the bot. A stop is kept."""
+    def unblock(self, owner: str, *, now: datetime) -> Subscriber:
+        """The person wrote again at ``now``, so they no longer block the bot. A stop is kept."""
         ...
 
 
@@ -95,6 +97,6 @@ class SubscriberAddressBook(Protocol):
 
     def destination(self, owner: str) -> Destination | None: ...
 
-    def blocked(self, owner: str) -> None:
-        """Sending to the owner failed because they blocked the bot."""
+    def blocked(self, owner: str, *, at: datetime) -> None:
+        """A send started at ``at`` failed because the owner blocked the bot."""
         ...

@@ -757,7 +757,7 @@ CATALOG = [
     Defect(
         "a 403 on an alert never marks the subscriber blocked",
         "src/uirasu/app/subscriber_delivery.py",
-        "                    self.address_book.blocked(destination.id)",
+        "                    self.address_book.blocked(destination.id, at=attempted[0])",
         "                    self.address_book.destination(destination.id)",
         _PILOT_TESTS,
     ),

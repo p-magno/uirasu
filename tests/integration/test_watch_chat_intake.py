@@ -58,14 +58,18 @@ def test_registry_lives_in_the_watch_store_and_survives_a_restart(tmp_path):
     assert joined.owner.startswith("s-")
     assert len(joined.owner) == 18
     assert str(ANA) not in joined.owner
-    assert registry.join(ANA, now=T0 + timedelta(days=1)) == joined
+    assert registry.join(ANA, now=T0).owner == joined.owner
     stopped = registry.stop(joined.owner, now=T0 + timedelta(hours=1))
     assert registry.stop(joined.owner, now=T0 + timedelta(hours=2)) == stopped
     blocked = registry.mark_blocked(joined.owner, now=T0 + timedelta(hours=3))
     assert registry.mark_blocked(joined.owner, now=T0 + timedelta(hours=4)) == blocked
     assert blocked.stopped_at == T0 + timedelta(hours=1)
     assert blocked.blocked_at == T0 + timedelta(hours=3)
-    assert registry.unblock(joined.owner).stopped_at == stopped.stopped_at
+    unblocked = registry.unblock(joined.owner, now=T0 + timedelta(hours=5))
+    assert unblocked.stopped_at == stopped.stopped_at
+    assert unblocked.blocked_at is None
+    # A late report of an earlier block does not undo the unblock.
+    assert registry.mark_blocked(joined.owner, now=T0 + timedelta(hours=4)).blocked_at is None
     store.close()
 
     store = SqliteSubscriberWatchStore(path)
@@ -216,6 +220,7 @@ def world(tmp_path):
         InMemoryOfferRepository(),
         price_history=InMemoryPriceHistoryRepository(),
         retry=RetryPolicy(delays=()),
+        clock=lambda: T0,  # the same clock as the pilot registry
     )
     flags = InMemoryFeatureFlags()
     api = Telegram()
@@ -383,7 +388,7 @@ class Book:
     def destination(self, owner):
         return self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
 
-    def blocked(self, owner):
+    def blocked(self, owner, *, at):
         if self.fail_block:
             raise OSError("store offline")
         self.blocks.append(owner)
@@ -468,5 +473,55 @@ def test_a_block_with_a_fixed_address_book_is_only_logged(tmp_path, caplog):
         )
         deliver(engine, "p1")
         assert "blocked the bot" in caplog.text
+    finally:
+        store.close()
+
+
+class FailingBook(Book):
+    def destination(self, owner):
+        raise OSError("registry offline")
+
+
+def test_an_address_lookup_failure_never_stops_editorial_publication(tmp_path, caplog):
+    publisher = Publisher()
+    engine, store = _subscribed_engine(tmp_path, FailingBook(_personal()), publisher)
+    try:
+        deliver(engine, "p1")
+        assert publisher.sent == []
+        stored = engine.offers.get("example", "p1")
+        assert stored is not None
+        assert stored.publications  # the channel still got it
+        assert "Subscriber address unavailable" in caplog.text
+    finally:
+        store.close()
+
+
+def test_a_closed_flag_pauses_subscriber_alerts(tmp_path):
+    publisher = Publisher()
+    engine, store = _subscribed_engine(tmp_path, Book(_personal()), publisher)
+    try:
+        engine.subscribers.enabled = lambda: False
+        deliver(engine, "p1")
+        assert publisher.sent == []
+        engine.subscribers.enabled = lambda: True
+        deliver(engine, "p2")
+        assert len(publisher.sent) == 1
+    finally:
+        store.close()
+
+
+def test_a_receipt_never_keeps_the_publisher_id(tmp_path):
+    class ChatIdPublisher(Publisher):
+        async def publish(self, destination, message):
+            await super().publish(destination, message)
+            return f"{destination.target}:77"
+
+    publisher = ChatIdPublisher()
+    engine, store = _subscribed_engine(tmp_path, Book(_personal()), publisher)
+    try:
+        deliver(engine, "p1")
+        ids = [p.publication_id for p in engine.offers.get("example", "p1").publications]
+        assert any(i.startswith("sent-") for i in ids)
+        assert all("501" not in i for i in ids)
     finally:
         store.close()

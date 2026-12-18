@@ -260,3 +260,16 @@ def test_configuration_errors():
     with pytest.raises(TypeError, match="DeliveryQueues"):
         TelegramWatchChat(TOKEN, Mock(), None)  # type: ignore[arg-type]
     assert TOKEN not in repr(TelegramWatchChat(TOKEN, Mock(), queues))
+
+
+def test_rate_limits_past_the_retries_wait_as_asked_instead_of_crashing():
+    limited = (429, {"error_code": 429, "parameters": {"retry_after": 9}})
+    handler = Mock(return_value=ChatResponse((ChatReply("um"),)))
+    api = AsyncMock(side_effect=[limited, limited, limited, OK])
+    chat = bot(handler, api)
+    with pytest.raises(RetryLaterError) as waited:
+        asyncio.run(chat.receive(message()))
+    assert waited.value.delay == 9
+    asyncio.run(chat.receive(message()))  # the replay sends only what is missing
+    handler.assert_called_once()
+    assert [c.args[1]["text"] for c in api.await_args_list] == ["um"] * 4

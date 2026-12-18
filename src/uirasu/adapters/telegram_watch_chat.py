@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import time
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Mapping
@@ -219,6 +220,9 @@ class TelegramWatchChat:
         except TRANSIENT:
             # Keep the update: the poller retries later and sends only what is missing.
             raise RetryLaterError from None
+        except RetryAfterError as error:
+            # Still rate limited after the bounded retries: wait as Telegram asked, keep it.
+            raise RetryLaterError(max(1, math.ceil(error.seconds))) from None
         except ChatRecipientBlockedError:
             done.sent = len(replies)
             _log.info("watch chat recipient blocked the bot")

@@ -110,10 +110,12 @@ def attach_watch_chat(
     try:
         registry = SqliteSubscriberRegistry(store)
         queues = engine.delivery or DeliveryQueues(TELEGRAM_BOT_INTERVAL, TELEGRAM_CHAT_INTERVAL)
+        gate = watch_chat_gate(flags)
         delivery = SubscriberDelivery(
             SubscriberWatchMatcher(store),
             address_book=RegistryAddressBook(registry, publisher, clock),
             reserved=frozenset(d.target.strip() for d in engine.config.destinations),
+            enabled=gate,  # one flag pauses the whole pilot: intake and alerts
         )
         watches = SubscriberWatches(store, market, clock)
         chat = WatchChat(watches, RegistryOwners(registry), MemoryWatchChatSessions())
@@ -121,7 +123,7 @@ def attach_watch_chat(
         bot = TelegramWatchChat(
             token, pilot.handle, queues, transport, on_membership=pilot.membership
         )
-        poller = bot.poller(state_dir, enabled=watch_chat_gate(flags))
+        poller = bot.poller(state_dir, enabled=gate)
     except BaseException:
         store.close()
         raise

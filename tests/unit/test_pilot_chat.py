@@ -226,7 +226,7 @@ def test_owner_resolver_and_address_book_follow_the_registry():
         RegistryOwners(registry).owner_of(ANA)
     book = RegistryAddressBook(registry, "telegram", clock)
     assert book.destination("s-0000000000000001") is None
-    book.blocked("s-0000000000000001")  # unknown: nothing to mark
+    book.blocked("s-0000000000000001", at=T0)  # unknown: nothing to mark
     joined = registry.join(ANA.chat_id, now=T0)
     assert RegistryOwners(registry).owner_of(ANA) == joined.owner
     destination = book.destination(joined.owner)
@@ -234,10 +234,14 @@ def test_owner_resolver_and_address_book_follow_the_registry():
     assert destination.id == joined.owner
     assert destination.kind is DestinationKind.PERSONAL
     assert (destination.publisher, destination.target) == ("telegram", str(ANA.chat_id))
-    book.blocked(joined.owner)
-    assert registry.get(joined.owner).blocked_at == T0
+    book.blocked(joined.owner, at=T0 + timedelta(minutes=1))
+    assert registry.get(joined.owner).blocked_at == T0 + timedelta(minutes=1)
     assert book.destination(joined.owner) is None
-    registry.unblock(joined.owner)
+    registry.unblock(joined.owner, now=T0 + timedelta(minutes=2))
+    # A 403 from a send that started before the person came back changes nothing.
+    book.blocked(joined.owner, at=T0 + timedelta(minutes=1, seconds=30))
+    assert registry.get(joined.owner).blocked_at is None
+    assert book.destination(joined.owner) is not None
     registry.stop(joined.owner, now=T0)
     assert book.destination(joined.owner) is None
     with pytest.raises(ValueError, match="publisher"):
@@ -293,3 +297,18 @@ def test_the_intake_is_closed_unless_the_flag_is_on():
     assert gate() is True
     flags.flags[FLAG_WATCH_CHAT] = False
     assert gate() is False
+
+
+def test_a_locked_store_answers_busy_instead_of_stopping_the_reader(pilot):
+    from uirasu.ports.subscriber_watches import WatchStoreBusyError
+
+    say(pilot, ANA, f"/start {CODE}")
+    real_stop = pilot.registry.stop
+
+    def locked(owner, *, now):
+        raise WatchStoreBusyError("locked")
+
+    pilot.registry.stop = locked  # type: ignore[method-assign]
+    assert text_of(say(pilot, ANA, "/parar")) == T.BUSY
+    pilot.registry.stop = real_stop  # type: ignore[method-assign]
+    assert text_of(say(pilot, ANA, "/parar")) == T.STOPPED

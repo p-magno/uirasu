@@ -147,7 +147,10 @@ class TelegramPolling:
     async def _consume(self, db: sqlite3.Connection) -> None:
         row = db.execute("SELECT offset, saved FROM cursor WHERE id=1").fetchone()
         offset = row[0] if row and self.clock() - row[1] < _CURSOR_LIFETIME else 0
-        for update in await self._fetch(offset):
+        batch = await self._fetch(offset)
+        if self.enabled is not None and not self.enabled():
+            return  # closed while long polling: confirm nothing, Telegram keeps the batch
+        for update in batch:
             uid = update["update_id"]
             if uid < offset:
                 continue
