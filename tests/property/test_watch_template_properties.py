@@ -47,5 +47,6 @@ def test_a_value_is_never_expanded_as_a_field(value: str) -> None:
 def test_rendering_is_deterministic(fields: list[str]) -> None:
     template = WatchTemplate(" ".join(f"{{{name}}}" for name in fields))
     values = {name: name.upper() for name in TEMPLATE_FIELDS}
-    assert template.render(values) == template.render(values)
-    assert template.render(values) == " ".join(name.upper() for name in fields)
+    first = template.render(values)
+    again = WatchTemplate(template.text).render(dict(values))
+    assert first == again == " ".join(name.upper() for name in fields)
