@@ -46,6 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Perks (#139) use TOML title rules and a dedicated message. Free games, subscriptions and app promotions reach the general and related Niche channels without entering product price history.
+- **Offer Score (#145, ADR 0048, ADR 0059):** `score_offer` gives an Offer a total from 0 to 100 as a weighted sum of discount against its own price history, Seller Reliability, commission rate, community signal and store, with a breakdown of each criterion's sub-score, weight and points. Weights and scales live in `scoring.toml`; a criterion without data (`unreported` seller, unknown commission, unlisted store) is left out and the other weights are renormalized. Not yet wired to any outlet.
 - Enforce three watch families per free subscriber. Confirmed variants share a
   slot, pausing keeps it and deletion releases it (ADR 0084, #205).
 - **Shopper action (#212, ADR 0088):** every alert carries an optional `AlertMessage.action` (URL, `product` or `cart`, reason) and `link` always equals its URL; the terminal Publisher labels it "Abrir na loja" or "Abrir carrinho". No retailer documents a usable official cart link today, so every action opens the product page (research in the README); an offer seen more than 6 hours before the alert warns that the price may have changed. Uirasu never orders, submits credentials or marks a purchase. The demo runs on its scripted timeline.
