@@ -663,6 +663,20 @@ CATALOG = [
         _WATCH_CHAT_TESTS,
     ),
     Defect(
+        "a watch chat pause or resume omits the revision",
+        "src/uirasu/app/watch_chat.py",
+        "            watch = operation(owner, watch_id, expected_revision=expected)",
+        "            watch = operation(owner, watch_id)",
+        _WATCH_CHAT_TESTS,
+    ),
+    Defect(
+        "a watch chat delete omits the revision",
+        "src/uirasu/app/watch_chat.py",
+        "        deleted = self.watches.delete(owner, watch_id, expected_revision=revision)",
+        "        deleted = self.watches.delete(owner, watch_id)",
+        _WATCH_CHAT_TESTS,
+    ),
+    Defect(
         "a suggested variant is added without the owner's tap",
         "src/uirasu/app/watch_chat.py",
         "            accepted = tuple(s for s in pending.suggestions if s.key in pending.accepted)",
