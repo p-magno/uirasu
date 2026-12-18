@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Coupons (ADR 0070, ADR 0071): two Sources posting the same code at once publish it once (a lock per store and code covers the lookup and the delivery); an ended edit is sent before the Coupon is marked ended, so an edit that exhausted its retries is tried again on the next clock tick and never twice at once; one Coupon whose edit keeps failing no longer holds back the other expired Coupons of the tick; a repeated comment about an ended code, or a bare "acabou" under a post with several codes, no longer ends a sibling code that is still live.
 - Pichau is a recognized store: its own shortener (`pruuu.me`) resolves to the product slug without requesting the page, which answers robots with 403 (otherwise every Pichau offer was refused after #184).
 - The short-link resolver tries `GET` when `HEAD` arrives nowhere (`link.amazon` answers `HEAD` with 404) and raises `UnresolvedLinkError` when the link does not reach a store page (an error status, or a 200 off any recognized store), instead of handing back the short link with another affiliate's tag.
 - Terabyte links drop `p=` (the partner id of the program, another channel's commission) and `ts=`.

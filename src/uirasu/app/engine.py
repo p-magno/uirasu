@@ -175,6 +175,9 @@ class Engine:
         self._dedup: OfferDeduplicator = (
             Deduplicator(window=self.dedup_window) if self.dedup is None else self.dedup
         )
+        self._coupon_locks: WeakValueDictionary[tuple[str, str], asyncio.Lock] = (
+            WeakValueDictionary()
+        )
         self._posts_seen = 0
         if self._policy.price_drop is not None and self.price_history is None:
             raise ValueError(
@@ -384,7 +387,7 @@ class Engine:
         if brought:  # the source sent the post again: it was edited
             codes = {c.code for c in found}
             live = [s for s in brought if s.ended_at is None]
-            said = ended_codes(event.text, [s.coupon.code for s in live])
+            said = ended_codes(event.text, [s.coupon.code for s in brought])
             if said == frozenset():  # "esgotado" naming no code: the whole post ended
                 said = frozenset(s.coupon.code for s in live)
             for stored in live:
@@ -403,7 +406,12 @@ class Engine:
             self._note(f"{where}: coupons disabled by feature flag")
             return
         for coupon in found:
-            await self._publish_coupon(where, event, coupon)
+            # Keep the lookup and first successful delivery together across Sources.
+            async with self._coupon_lock(coupon):
+                await self._publish_coupon(where, event, coupon)
+
+    def _coupon_lock(self, coupon: Coupon) -> asyncio.Lock:
+        return self._coupon_locks.setdefault((coupon.store, coupon.code), asyncio.Lock())
 
     async def _publish_coupon(self, where: str, event: PostText, coupon: Coupon) -> None:
         if coupon.valid_until is not None and coupon.valid_until <= self.clock():
@@ -462,11 +470,11 @@ class Engine:
         where = f"{event.source}/{event.post_id}"
         live = [c for c in brought if c.ended_at is None]
         for comment in event.comments:
-            said = ended_codes(comment.text, [c.coupon.code for c in live])
+            said = ended_codes(comment.text, [c.coupon.code for c in brought])
             if said is None:
                 continue
             named = [c for c in live if c.coupon.code in said]
-            if not named and len(live) == 1:  # "acabou" under the post's only coupon
+            if not said and len(brought) == 1:  # "acabou" under the post's only coupon
                 named = live[:]
             for stored in named:
                 await self._end_coupon(where, stored)
@@ -499,9 +507,19 @@ class Engine:
             return False
         return True
 
-    async def _end_coupon(self, where: str, stored: StoredCoupon) -> None:
+    async def _end_coupon(self, where: str, stored: StoredCoupon) -> bool:
         """Mark the Coupon ended and edit every message of it (Phase 2, ADR 0036)."""
-        self.coupons.end(stored.id, self.clock())
+        async with self._coupon_lock(stored.coupon):
+            # A concurrent clock tick or source event may already have finished this edit.
+            for current in self.coupons.by_post(stored.source, stored.post_id):
+                if current.id == stored.id and current.ended_at is None:
+                    await self._edit_ended_coupon(where, current)
+                    self.coupons.end(current.id, self.clock())
+                    self._note(f"{where}: coupon {current.coupon.code} ended")
+                    return True
+            return False
+
+    async def _edit_ended_coupon(self, where: str, stored: StoredCoupon) -> None:
         message = self.formatter.coupon(
             stored.coupon, link=coupon_page(stored.coupon.store), market=self.market, ended=True
         )
@@ -515,14 +533,22 @@ class Engine:
                 )
                 continue
             await self._edit_publication(where, destination, publication.publication_id, message)
-        self._note(f"{where}: coupon {stored.coupon.code} ended")
 
     async def expire_coupons(self, now: datetime) -> int:
         """End every Coupon whose validity passed at ``now`` (the clock task, ADR 0071)."""
         expired = self.coupons.expired(now)
+        ended = 0
+        failure: Exception | None = None
         for stored in expired:
-            await self._end_coupon(f"{stored.source}/{stored.post_id}", stored)
-        return len(expired)
+            # One coupon whose edit keeps failing must not hold back the others on every tick.
+            try:
+                if await self._end_coupon(f"{stored.source}/{stored.post_id}", stored):
+                    ended += 1
+            except Exception as error:
+                failure = failure or error
+        if failure is not None:  # the tick failed: the runner logs it and the next tick retries
+            raise failure
+        return ended
 
     async def _deliver(
         self,
