@@ -631,6 +631,20 @@ CATALOG = [
         ("tests/integration/test_egress_gateway.py",),
     ),
     Defect(
+        "shopee affiliate landing /opaanlp/<shop>/<item> is not a product link",
+        "src/uirasu/domain/url.py",
+        "    landing = _SHOPEE_AFFILIATE_LANDING_RE.match(path)\n    if landing:",
+        "    landing = None\n    if landing:",
+        ("tests/unit/test_url.py", "tests/integration/test_egress_gateway.py"),
+    ),
+    Defect(
+        "shopee affiliate landing keeps its affiliate query",
+        "src/uirasu/domain/url.py",
+        "        raw_query = []  # the landing's query",
+        "        pass  # the landing's query",
+        ("tests/unit/test_url.py", "tests/property/test_url_properties.py"),
+    ),
+    Defect(
         "netshoes affiliate query parameters leak into the canonical url",
         "src/uirasu/domain/url.py",
         '"netshoes": frozenset({"campaign", "a"}),',
