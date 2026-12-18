@@ -30,6 +30,24 @@ fresh evidence. Manual setup remains available without either input.
 
 Run `uv run pytest -k "watch_suggestions or subscriber_watch"` with the #211 evidence module.
 
+## Shopper action: open the store, never order
+
+Every alert carries a **shopper action** (`AlertMessage.action`, [ADR 0088](./docs/adr/0088-shopper-action-on-alerts.md), #212): the URL the button opens, its kind (`product` or `cart`) and why. `link` always equals `action.url`, so a Publisher that does not know the field keeps working; one that knows it labels the button "Abrir na loja" or "Abrir carrinho". Uirasu only builds a URL: the shopper reviews, checks out and pays in the store. It never places an order, submits credentials or marks a purchase.
+
+- **Cart links only with an official source.** A retailer enters `CART_BUILDERS` (`domain/shopper_action.py`) only with a current official document linked here and a test. Its builder must keep the attribution of the publishable link.
+- **Stale offers.** An offer seen more than 6 hours before the alert is built opens the product page and warns "O preço pode ter mudado; confira na loja."
+
+Research of 2026-12-17 over the 28 recognized retailers found **no usable official cart link**, so every action opens the product page:
+
+| Retailer(s) | Finding |
+|---|---|
+| Amazon | The PA-API 5 "Add to Cart form" page ([link](https://webservices.amazon.com/paapi5/documentation/add-to-cart-form.html)) now redirects to the PA-API 5 deprecation notice, which does not mention the form; Brazil coverage cannot be confirmed, and Amazon carries no tag ([ADR 0064](./docs/adr/0064-amazon-offers-untagged-until-the-product-api.md)). |
+| VTEX stores (Copag, Época, Amobeleza, Pague Menos, Telhanorte) | VTEX documents `/checkout/cart/add?sku=&qty=&seller=&sc=` at platform level ([link](https://newhelp.vtex.com/docs/tutorials/how-to-assemble-the-cart-url)); it needs the SKU id and each store's sales channel, which a product page does not give us. Cart URLs that already arrive this way pass through unchanged. |
+| Mercado Livre, Shopee, Magalu, AliExpress | Official developer documentation covers orders and sales only, with no cart link. |
+| Kabum, Terabyte, Pichau, Nike, Adidas, Netshoes, Centauro, Dafiti, Zattini, Drogasil, Droga Raia, Casas Bahia, Ponto, Extra, Vivo, Asus, Loja do Mecânico, Nuuvem | No public cart documentation found. |
+
+The private Telegram Publisher should read `message.action` to label its button; until then it keeps showing "Ver oferta" with the same URL.
+
 ## Core Design Principles
 
 Every concept below maps directly to [`GLOSSARY.md`](./GLOSSARY.md) and an accepted ADR in [`docs/adr/`](./docs/adr/):
