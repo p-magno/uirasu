@@ -294,6 +294,10 @@ _ML_CATALOG_RE = re.compile(r"/p/(ML[A-Z]U?\d+)(?:/|$)", re.IGNORECASE)
 _ML_LISTING_RE = re.compile(r"/(?:up/|item/)?(ML[A-Z]U?)-?(\d+)(?:[-/]|$)", re.IGNORECASE)
 _SHOPEE_SLUG_RE = re.compile(r"-i\.(\d+)\.(\d+)(?:/|$)")
 _SHOPEE_PRODUCT_RE = re.compile(r"/product/(\d+)/(\d+)(?:/|$)")
+# Shopee's affiliate landing path "/opaanlp/<shop>/<item>", where s.shopee.com.br short links point.
+# It is the same product as "/product/<shop>/<item>", so it gets that path and no query. Anchored,
+# ASCII digits only: a longer or odd path is never read as a product.
+_SHOPEE_AFFILIATE_LANDING_RE = re.compile(r"^/opaanlp/([0-9]+)/([0-9]+)$", re.IGNORECASE)
 _ALIEXPRESS_ITEM_RE = re.compile(r"/(?:item|i)/(\d+)(?:\.html)?(?:/|$)", re.IGNORECASE)
 _KABUM_PRODUCT_RE = re.compile(r"/produto/(\d+)(?:/|$)", re.IGNORECASE)
 _MAGALU_PRODUCT_RE = re.compile(r"/p/([A-Za-z0-9]+)(?:/|$)", re.IGNORECASE)
@@ -368,6 +372,10 @@ def _extract_mercado_livre(path: str) -> tuple[str | None, str]:
 
 
 def _extract_shopee(path: str) -> tuple[str | None, str]:
+    landing = _SHOPEE_AFFILIATE_LANDING_RE.match(path)
+    if landing:
+        shop, item = landing.group(1), landing.group(2)
+        return f"{shop}.{item}", f"/product/{shop}/{item}"
     for pattern in (_SHOPEE_SLUG_RE, _SHOPEE_PRODUCT_RE):
         match = pattern.search(path)
         if match:
@@ -573,6 +581,8 @@ def _canonicalize_raw(raw_url: str) -> tuple[str, str | None, str | None]:
     if retailer == "pichau" and host not in _PICHAU_PRODUCT_HOSTS:
         native_id = None  # blog.pichau.com.br, lp.pichau.com.br: never a product page
     raw_query = parse_qsl(parsed.query, keep_blank_values=True)
+    if retailer == "shopee" and _SHOPEE_AFFILIATE_LANDING_RE.match(normalized_path):
+        raw_query = []  # the landing's query is all the redirect's affiliate and app state
     if retailer == "copag" and native_id is None:
         native_id = _extract_copag_cart_sku(normalized_path, raw_query)
 
