@@ -36,7 +36,9 @@ from uirasu.domain.offer import Offer
 from uirasu.domain.resale import ResaleOpportunity
 from uirasu.domain.routing import AlertKind
 from uirasu.domain.seller import ReliabilityLevel, SellerReliability
+from uirasu.domain.subscriber_watch import SubscriberWatchMatch
 from uirasu.domain.watch import WatchMatch
+from uirasu.domain.watch_template import WatchTemplate
 from uirasu.formatting.catalog import (
     CATALOGS,
     NICHE_TAGS,
@@ -46,7 +48,7 @@ from uirasu.formatting.catalog import (
 )
 from uirasu.ports.publisher import AlertMessage
 
-__all__ = ["Formatter", "percent_text"]
+__all__ = ["Formatter", "percent_text", "watch_template_values"]
 
 _SELLER_KEYS = {
     ReliabilityLevel.VERIFIED: "seller_verified",
@@ -245,15 +247,31 @@ class Formatter:
 
     @staticmethod
     def _watch_line(catalog: Mapping[str, str], watch: WatchMatch) -> str:
-        rule = watch.rule
-        if rule.max_price is not None:
-            return phrase(
-                catalog,
-                "watch_match_max_price",
-                rule=rule.name,
-                max_price=format_price(rule.max_price, watch.offer.market),
-            )
-        return phrase(catalog, "watch_match", rule=rule.name)
+        return _default_watch_line(catalog, watch.rule.name, watch.rule.max_price, watch.offer)
+
+    def subscriber_watch_line(
+        self, match: SubscriberWatchMatch, *, template: WatchTemplate | None = None
+    ) -> str:
+        """The alert line of a Subscriber Watch match, exactly as its owner receives it.
+
+        ``template`` previews unsaved text; without it the watch's own template is used, and
+        with neither (or when a template renders to nothing) the default line of a file Watch
+        Rule ("Alerta: <name>", with its ceiling when it has one).
+        """
+        if not isinstance(match, SubscriberWatchMatch):
+            raise TypeError(f"expected SubscriberWatchMatch, got {type(match).__name__}.")
+        if template is not None and not isinstance(template, WatchTemplate):
+            raise TypeError(f"template must be a WatchTemplate, got {type(template).__name__}.")
+        offer = match.offer
+        draft = match.watch.draft
+        ceiling = draft.criteria.max_price
+        chosen = template or match.watch.template
+        if chosen is not None:
+            rendered = chosen.render(watch_template_values(offer, ceiling))
+            if rendered:
+                return rendered
+        catalog = catalog_for(offer.market.locale, self._catalogs)
+        return _default_watch_line(catalog, draft.name, ceiling, offer)
 
     def _niche_tag(self, locale: str, niche: str | None) -> str | None:
         if not niche or niche == UNCATEGORIZED:
@@ -273,6 +291,34 @@ class Formatter:
                 percent=percent_text(catalog, resale.margin.percent),
             ),
         ]
+
+
+def _default_watch_line(
+    catalog: Mapping[str, str], name: str, ceiling: Money | None, offer: Offer
+) -> str:
+    if ceiling is not None:
+        return phrase(
+            catalog,
+            "watch_match_max_price",
+            rule=name,
+            max_price=format_price(ceiling, offer.market),
+        )
+    return phrase(catalog, "watch_match", rule=name)
+
+
+def watch_template_values(offer: Offer, ceiling: Money | None) -> dict[str, str | None]:
+    """The allow-listed template fields for ``offer`` (ADR 0077); ``None`` marks a missing value.
+
+    A store without a known display name counts as missing, so internal ids never reach a message.
+    """
+    if not isinstance(offer, Offer):
+        raise TypeError(f"expected Offer, got {type(offer).__name__}.")
+    return {
+        "product": offer.title,
+        "price": format_price(offer.price, offer.market),
+        "store": STORE_NAMES.get(offer.store) if offer.store else None,
+        "ceiling": None if ceiling is None else format_price(ceiling, offer.market),
+    }
 
 
 def percent_text(catalog: Mapping[str, str], value: Decimal) -> str:

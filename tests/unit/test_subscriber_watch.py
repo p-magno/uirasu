@@ -252,6 +252,7 @@ class TestSubscriberWatch:
             ("draft", "nike", TypeError),
             ("status", "deleted", ValueError),
             ("owner", "Owner A", ValueError),
+            ("template", "{price}", TypeError),
         ],
     )
     def test_rejects_invalid_fields(self, field: str, value: object, error: type) -> None:

@@ -22,6 +22,7 @@ from enum import StrEnum
 from uirasu.domain.money import Market, Money
 from uirasu.domain.offer import Offer
 from uirasu.domain.watch import WatchCriteria
+from uirasu.domain.watch_template import WatchTemplate
 
 __all__ = [
     "DRAFT_FIELDS",
@@ -190,7 +191,10 @@ def _ceiling(value: object, market: Market) -> Money | None:
 
 @dataclass(frozen=True, slots=True)
 class SubscriberWatch:
-    """A stored watch: its owner, what it looks for, whether it is active, and its revision."""
+    """A stored watch: its owner, what it looks for, whether it is active, and its revision.
+
+    ``template`` is the owner's alert text (ADR 0077); ``None`` keeps the default alert line.
+    """
 
     id: str
     owner: str
@@ -199,6 +203,7 @@ class SubscriberWatch:
     revision: int
     created_at: datetime
     updated_at: datetime
+    template: WatchTemplate | None = None
 
     def __post_init__(self) -> None:
         check_watch_id(self.id)
@@ -213,6 +218,10 @@ class SubscriberWatch:
         for moment in (self.created_at, self.updated_at):
             if not isinstance(moment, datetime) or moment.utcoffset() is None:
                 raise ValueError("watch times must be timezone-aware datetimes.")
+        if self.template is not None and not isinstance(self.template, WatchTemplate):
+            raise TypeError(
+                f"template must be a WatchTemplate or None, got {type(self.template).__name__}."
+            )
 
     @property
     def is_active(self) -> bool:
