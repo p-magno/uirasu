@@ -73,6 +73,7 @@ nav:
       - adr/index.md
   - Project:
       - Security Policy: security.md
+      - Privacy (Tracked Links): privacy.md
       - Changelog: changelog.md
       - AI Usage: ai-usage.md
       - DORA Metrics: metrics/dora.md
