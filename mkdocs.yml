@@ -66,6 +66,7 @@ markdown_extensions:
 nav:
   - Home: index.md
   - Architecture & Roadmap: architecture.md
+  - Egress HTTP Gateway: egress-gateway.md
   - Glossary: glossary.md
   - Architecture Decisions:
       # docs/_hooks.py appends every docs/adr/NNNN-*.md here, titled by its own heading.
