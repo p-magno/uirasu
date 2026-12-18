@@ -4,12 +4,20 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { handleTrackedLink } from "../../src/tracked-links/handler";
 
+const pending: Promise<unknown>[] = [];
+
 const deps = {
   storeHosts: { shop: ["s.shop.example"] },
   now: () => new Date("2026-12-18T00:00:00Z"),
   log: () => undefined,
-  waitUntil: () => undefined,
+  waitUntil: (promise: Promise<unknown>) => void pending.push(promise),
 };
+
+async function clickCount(): Promise<number> {
+  await Promise.all(pending.splice(0));
+  const row = await env.DB.prepare("SELECT COUNT(*) AS n FROM clicks").first<{ n: number }>();
+  return row?.n ?? -1;
+}
 
 async function pushLink(store: string, code: string, affiliateUrl: string): Promise<void> {
   await env.DB.prepare(
@@ -58,5 +66,47 @@ describe("open redirect sabotage", () => {
 
     expect(response?.status).toBe(404);
     expect(response?.headers.get("Location")).toBeNull();
+  });
+
+  it("a 404 for an unknown code records no click", async () => {
+    await pushLink("shop", "k3T9xQ2a", "https://s.shop.example/p");
+
+    const response = await visit("/shop/zzzzzzzz");
+
+    expect(response?.status).toBe(404);
+    expect(await clickCount()).toBe(0);
+  });
+
+  it.each([
+    "https://EVIL.EXAMPLE/p",
+    "HTTP://s.shop.example/p",
+    "https://s.shоp.example/p", // Cyrillic "о": becomes punycode, another host
+    "https://xn--s-shop-example.example/p",
+    "https://s.shop.example./p",
+    "https://evil.s.shop.example/p",
+    "https://s.shop.example.evil.example/p",
+    "https://evil.example\\@s.shop.example/p",
+  ])("a disguised foreign host never redirects: %s", async (target) => {
+    await pushLink("shop", "k3T9xQ2a", target);
+
+    const response = await visit("/shop/k3T9xQ2a");
+
+    expect(response?.status).toBe(404);
+    expect(response?.headers.get("Location")).toBeNull();
+    expect(await clickCount()).toBe(0);
+  });
+
+  it.each([
+    ["https://S.SHOP.EXAMPLE/p", "https://s.shop.example/p"],
+    ["HTTPS://s.shop.example/p", "https://s.shop.example/p"],
+    ["https://s.shop.example\\@evil.example", "https://s.shop.example/@evil.example"],
+  ])("a spelling of the store's own host stays on it: %s", async (target, location) => {
+    await pushLink("shop", "k3T9xQ2a", target);
+
+    const response = await visit("/shop/k3T9xQ2a");
+
+    expect(response?.status).toBe(302);
+    expect(response?.headers.get("Location")).toBe(location);
+    expect(new URL(response?.headers.get("Location") ?? "").hostname).toBe("s.shop.example");
   });
 });
