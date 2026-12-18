@@ -39,6 +39,7 @@ def test_one_reader_discovery_restart_and_reordered_replay(tmp_path):
         "edited_channel_post",
         "message",
         "callback_query",
+        "my_chat_member",
     }
     assert TOKEN not in repr(reader)
     assert all(TOKEN not in f.name and b"private" not in f.read_bytes() for f in tmp_path.iterdir())

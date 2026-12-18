@@ -158,6 +158,7 @@ class Engine:
             if self.delivery is None:
                 raise ValueError("Subscriber delivery requires shared queues")
             targets = {d.target.strip() for d in self._router.destinations}
+            self.subscribers.reserved = frozenset(targets)
             if any(is_subscriber_receipt(d.id) for d in self._router.destinations) or any(
                 d.target.strip() in targets for d in self.subscribers.recipients.values()
             ):

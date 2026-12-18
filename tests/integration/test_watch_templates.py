@@ -278,7 +278,7 @@ def test_a_store_from_before_templates_upgrades_without_changes(db: Path) -> Non
         store.close()
     raw = sqlite3.connect(db)
     try:
-        assert raw.execute("PRAGMA user_version").fetchone()[0] == 2
+        assert raw.execute("PRAGMA user_version").fetchone()[0] == len(watch_store_migrations())
         assert raw.execute("PRAGMA application_id").fetchone()[0] == WATCH_STORE_APPLICATION_ID
     finally:
         raw.close()

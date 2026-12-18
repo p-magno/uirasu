@@ -1,4 +1,9 @@
-"""Dispatch owner-only alerts through a trusted, injected private address book."""
+"""Dispatch owner-only alerts through a trusted private address book.
+
+The address book is either a fixed mapping given at creation or, in the pilot (ADR 0086), the
+subscriber registry: then the address is read on every dispatch and again right before sending,
+so ``/parar`` or a block stops delivery at once without deleting any watch.
+"""
 
 import asyncio
 import logging
@@ -16,8 +21,9 @@ from uirasu.domain.routing import AlertKind, Destination
 from uirasu.domain.shopper_action import shopper_action
 from uirasu.domain.subscriber_watch import SubscriberWatchMatch
 from uirasu.ports.offer_repository import Publication, PublishedAlert
-from uirasu.ports.publisher import AlertMessage
+from uirasu.ports.publisher import AlertMessage, RecipientBlockedError
 from uirasu.ports.subscriber_watches import WatchStoreBusyError
+from uirasu.ports.subscribers import SubscriberAddressBook
 
 if TYPE_CHECKING:
     from uirasu.app.engine import Engine
@@ -38,7 +44,9 @@ class SubscriberDelivery:
     """
 
     matcher: SubscriberWatchMatcher
-    recipients: Mapping[str, Destination]
+    recipients: Mapping[str, Destination] = field(default_factory=dict)
+    address_book: SubscriberAddressBook | None = None
+    reserved: frozenset[str] = frozenset()
     _pending: dict[tuple[str, str, str], asyncio.Task[None]] = field(
         default_factory=dict, init=False
     )
@@ -51,6 +59,20 @@ class SubscriberDelivery:
         self.recipients = MappingProxyType(
             {owner: d for owner, d in valid.items() if counts[d.target.strip()] == 1}
         )
+
+    def destination(self, owner: str) -> Destination | None:
+        """The owner's private Destination now; never an operator target (``reserved``)."""
+        if self.address_book is None:
+            return self.recipients.get(owner)
+        found = self.address_book.destination(owner)
+        if (
+            found is None
+            or not found.is_personal
+            or found.id != owner
+            or found.target.strip() in self.reserved
+        ):
+            return None
+        return found
 
     def dispatch(
         self,
@@ -66,7 +88,7 @@ class SubscriberDelivery:
         details = None
         for match in self.matcher.matches(offer, niche=niche):
             owner = match.recipient
-            destination = self.recipients.get(owner)
+            destination = self.destination(owner)
             if destination is None:
                 continue
             receipt = "subscriber-" + sha256(owner.encode()).hexdigest()[:48]
@@ -128,6 +150,8 @@ class SubscriberDelivery:
                 current = self.matcher.repository.get(destination.id, match.watch.id)
                 if current != match.watch or current.owner != destination.id:
                     return None
+                if self.destination(destination.id) != destination:
+                    return None  # stopped or blocked while queued
                 return await publisher.publish(destination, build())
 
             # A locked watch store is momentary: retry the re-read, which runs before sending.
@@ -144,5 +168,14 @@ class SubscriberDelivery:
                         PublishedAlert(AlertKind.WATCH_MATCH, watch_rule_id=match.watch.id),
                     ),
                 )
+        except RecipientBlockedError:
+            _log.info("Subscriber blocked the bot; delivery stopped")
+            if self.address_book is not None:
+                try:
+                    self.address_book.blocked(destination.id)
+                except Exception as error:
+                    _log.warning(
+                        "Could not record a block", extra={"error_type": type(error).__name__}
+                    )
         except Exception as error:
             _log.warning("Subscriber delivery failed", extra={"error_type": type(error).__name__})

@@ -11,6 +11,7 @@ from urllib.parse import urlencode
 import aiohttp
 
 from uirasu.app.log import redact
+from uirasu.ports.feature_flags import FAIL_CLOSED_FLAGS
 
 __all__ = ["DEFAULT_POSTHOG_HOST", "HttpTransport", "PostHogFeatureFlags"]
 
@@ -67,6 +68,8 @@ class PostHogFeatureFlags:
     project_id: str = ""
     host: str = DEFAULT_POSTHOG_HOST
     transport: HttpTransport = _aiohttp_transport
+    fail_closed: frozenset[str] = FAIL_CLOSED_FLAGS
+    _fresh: bool = field(default=False, init=False, repr=False)
     _states: dict[str, bool] = field(default_factory=dict, init=False, repr=False)
     _flag_ids: dict[str, int] = field(default_factory=dict, init=False, repr=False)
 
@@ -77,7 +80,12 @@ class PostHogFeatureFlags:
         self.project_id = str(self.project_id).strip()
 
     def is_enabled(self, flag: str, *, default: bool = True) -> bool:
-        """Read ``flag`` from the local cache; return ``default`` when unknown."""
+        """Read ``flag`` from the local cache; return ``default`` when unknown.
+
+        A flag in ``fail_closed`` reads False until a refresh succeeds and after any failed one.
+        """
+        if flag in self.fail_closed and not self._fresh:
+            return False
         return self._states.get(flag, default)
 
     async def refresh(self) -> bool:
@@ -85,6 +93,10 @@ class PostHogFeatureFlags:
 
         Fail-safe: network or HTTP errors keep the previously cached states and return ``False``.
         """
+        self._fresh = await self._fetch()
+        return self._fresh
+
+    async def _fetch(self) -> bool:
         if not self.project_api_key or not self.personal_api_key:
             _log.warning("posthog refresh skipped: missing api keys")
             return False
