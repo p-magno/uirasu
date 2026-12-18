@@ -37,7 +37,7 @@ from pydantic import (
 )
 
 from uirasu.domain.anomaly import AnomalyRules
-from uirasu.domain.classification import PriceBugRules
+from uirasu.domain.classification import PerkKind, PriceBugRules
 from uirasu.domain.great_deal import (
     CommunitySignalRules,
     GreatDealPolicy,
@@ -333,7 +333,9 @@ class RoutingRuleConfig(_Model):
 
     market: MarketField
     niche: NicheReference
-    classification: Literal["promotion", "possible_price_bug", "resale_opportunity", "coupon"]
+    classification: Literal[
+        "promotion", "possible_price_bug", "resale_opportunity", "coupon", "perk"
+    ]
     destinations: tuple[Identifier, ...] = Field(min_length=1)
     great_deals_only: StrictBool = False
 
@@ -475,6 +477,7 @@ class PriceBugConfig(_Model):
 
 class _ClassificationFile(_Model):
     price_bug: PriceBugConfig
+    perks: dict[PerkKind, tuple[Text, ...]] = Field(default_factory=dict)
 
 
 class WatchRuleConfig(_Model):
@@ -535,6 +538,7 @@ class UirasuConfig(_Model):
     routing_rules: tuple[RoutingRuleConfig, ...]
     sources: tuple[SourcePolicyConfig, ...]
     price_bug: PriceBugConfig
+    perks: dict[PerkKind, tuple[Text, ...]] = Field(default_factory=dict)
     great_deals: GreatDealsConfig | None = None
     single_channel_stores: tuple[Identifier, ...] = ()
     watches: tuple[WatchRuleConfig, ...] = ()
@@ -734,6 +738,7 @@ def load_config(directory: str | Path) -> UirasuConfig:
         routing_rules=routing.rules,
         sources=sources.sources,
         price_bug=classification.price_bug,
+        perks=classification.perks,
         great_deals=routing.great_deals,
         single_channel_stores=routing.single_channel_stores,
         watches=watches_file.watches,

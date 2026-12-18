@@ -85,3 +85,16 @@ name = "Example console"
 market = "BR"
 product_keys = ["title:1tb console example"]
 max_price = "1500.00"
+
+# Perks share the general and related niche channels, without a price test.
+[[rules]]
+market = "BR"
+niche = "*"
+classification = "perk"
+destinations = ["public-general"]
+
+[[rules]]
+market = "BR"
+niche = "hardware"
+classification = "perk"
+destinations = ["public-hardware"]

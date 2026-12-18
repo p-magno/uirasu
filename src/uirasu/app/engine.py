@@ -47,7 +47,7 @@ from uirasu.app.subscriber_delivery import SubscriberDelivery, is_subscriber_rec
 from uirasu.app.watch_evidence import WatchEvidenceService
 from uirasu.config.loader import UirasuConfig
 from uirasu.domain.anomaly import AnomalyRules, PriceAnomaly, detect_anomaly, drop_percent
-from uirasu.domain.classification import OfferClassification, classify_offer
+from uirasu.domain.classification import OfferClassification, Perk, classify_offer, classify_perk
 from uirasu.domain.coupon import (
     Coupon,
     coupon_page,
@@ -63,7 +63,7 @@ from uirasu.domain.resale import ResaleOpportunity, find_resale_opportunities
 from uirasu.domain.routing import AlertKind, Destination
 from uirasu.domain.seller import SellerInfo, SellerReliability, evaluate_seller
 from uirasu.domain.shopper_action import shopper_action
-from uirasu.domain.url import CanonicalUrl
+from uirasu.domain.url import CanonicalUrl, canonicalize
 from uirasu.domain.watch import WatchMatch, find_watch_matches
 from uirasu.domain.watch_evidence import VariantIdentity, VariantObservation
 from uirasu.formatting.formatter import Formatter
@@ -179,6 +179,8 @@ class Engine:
             WeakValueDictionary()
         )
         self._posts_seen = 0
+        # Perks published this run, by canonical link (a Perk is not stored as an Offer).
+        self._perks_published: dict[str, datetime] = {}
         if self._policy.price_drop is not None and self.price_history is None:
             raise ValueError(
                 "[great_deals.price_drop] reads the price history: give the Engine a "
@@ -262,7 +264,55 @@ class Engine:
             offer.product_key, offer.price.currency, since=offer.observed_at - drop.lookback
         )
 
+    async def _publish_perk(self, event: SourcePost, perk: Perk) -> None:
+        now = self.clock()
+        where = f"{event.source}/{event.post_id}"
+        if perk.valid_until is not None and perk.valid_until <= now:
+            self._note(f"{where}: perk already expired, not published")
+            return
+        cutoff = now - self.dedup_window
+        self._perks_published = {k: t for k, t in self._perks_published.items() if t > cutoff}
+        key = str(perk.link)
+        if key in self._perks_published:
+            self._note(f"{where}: perk already published, skipped")
+            return
+        self._perks_published[key] = now
+        niche = self._niches.classify(perk.title).niche
+        for destination in self._router.route(
+            market=self.market,
+            niche=niche,
+            kind=AlertKind.PERK,
+            source=event.source,
+            store=perk.link.retailer or event.offer.store,
+        ):
+            link = await publishable_link(destination, perk.link, self.affiliator)
+            message = self.formatter.perk(perk, link=link, niche=niche, market=self.market)
+            publisher = self.publishers[destination.publisher]
+            try:
+                await self._send(
+                    destination,
+                    lambda: publisher.publish(destination, message),  # noqa: B023
+                    what=f"publish to {destination.id}",
+                )
+            except MessageRejectedError as error:
+                self._note(
+                    f"{event.source}/{event.post_id}: destination {destination.id} "
+                    f"rejected perk ({error.reason})"
+                )
+
     async def _on_post(self, event: SourcePost) -> None:
+        raw = event.offer
+        if isinstance(raw.title, str) and (kind := classify_perk(raw.title, self.config.perks)):
+            if raw.url is None:
+                raise MalformedPostError("a Perk requires a link")
+            try:
+                perk = Perk(
+                    " ".join(raw.title.split()), canonicalize(raw.url), kind, raw.valid_until
+                )
+            except ValueError as error:
+                raise MalformedPostError(str(error)) from error
+            await self._publish_perk(event, perk)
+            return
         try:
             offer = self._normalizer.normalize(event.offer)
         except OfferError as error:

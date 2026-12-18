@@ -193,6 +193,12 @@ docker compose up --build
 
 It prints a curated Resale Opportunity sent to the personal radar with the clean link, a Possible Price Bug, a Resale Opportunity suppressed for a `caution` seller, the reminder for an `unreported` seller, a Great Deal confirmed by purchase comments and one at its target price reaching the general channel, and a Phase 2 edit. Start with [`GLOSSARY.md`](./GLOSSARY.md) and the decisions in [`docs/adr/`](./docs/adr/).
 
+### Perks
+
+The optional `[perks]` table in [classification.toml](config/examples/classification.toml) matches whole phrases in the extracted title, ignoring case and accents. The first matching kind wins. A matching post needs a link and can leave the raw price empty. The engine skips expired benefits and any Perk whose canonical link it already published within the deduplication window of this run, and routes the rest through the `perk` rules in [routing.toml](config/examples/routing.toml). Use a wildcard for the general channel and a named Niche for each related channel. Source republication permissions still apply.
+
+Run `uv run pytest tests/unit/test_perk_routing.py` for offline examples.
+
 ---
 
 ## License

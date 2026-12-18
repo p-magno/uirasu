@@ -333,9 +333,30 @@ CATALOG = [
     Defect(
         "the general channel receives every offer, not only great deals",
         "src/uirasu/domain/routing.py",
-        "and (great_deal or not self.great_deals_only)",
+        "and (kind is AlertKind.PERK or great_deal or not self.great_deals_only)",
         "and True",
         ("tests/unit/test_routing.py",),
+    ),
+    Defect(
+        "a Perk needs a Great Deal verdict",
+        "src/uirasu/domain/routing.py",
+        "and (kind is AlertKind.PERK or great_deal or not self.great_deals_only)",
+        "and (great_deal or not self.great_deals_only)",
+        ("tests/unit/test_perk_routing.py",),
+    ),
+    Defect(
+        "a replayed Perk is published again",
+        "src/uirasu/app/engine.py",
+        "if key in self._perks_published:",
+        "if False:",
+        ("tests/unit/test_perk_routing.py",),
+    ),
+    Defect(
+        "a Perk matching no rule is still a Perk",
+        "src/uirasu/domain/classification.py",
+        "                return kind\n    return None",
+        "                return kind\n    return PerkKind.FREE_GAME",
+        ("tests/unit/test_perk_routing.py",),
     ),
     Defect(
         "the community signal needs one comment more than configured",
