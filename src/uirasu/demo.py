@@ -18,6 +18,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import TextIO
 
+from uirasu.adapters.example_source import START as EXAMPLE_START
 from uirasu.adapters.memory_offer_repository import InMemoryOfferRepository
 from uirasu.app.engine import Engine
 from uirasu.config.loader import load_config
@@ -45,14 +46,19 @@ async def run_demo(config_dir: Path, out: TextIO) -> Engine:
     config = load_config(config_dir)
     with contextlib.redirect_stdout(out):  # the terminal plugin writes to the current stdout
         publisher = load_publisher("terminal")
+    # The scripted posts carry fixed dates: the demo runs on that timeline, not the wall clock,
+    # so its alerts are never shown as stale (ADR 0088).
+    timeline = [EXAMPLE_START]
     engine = Engine(
         config,
         {"terminal": publisher},
         InMemoryOfferRepository(),
         affiliator=load_affiliator("example"),
+        clock=lambda: timeline[0],
     )
     source = load_source("example", "example")
     async for event in source.events():
+        timeline[0] = max(timeline[0], event.posted_at)
         await engine.handle(event)
     await engine.add_details("example", "4", (_SUMMARY,))
     for note in engine.notes:

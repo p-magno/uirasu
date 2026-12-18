@@ -62,6 +62,7 @@ from uirasu.domain.offer import Deduplicator, Offer, OfferError, OfferNormalizer
 from uirasu.domain.resale import ResaleOpportunity, find_resale_opportunities
 from uirasu.domain.routing import AlertKind, Destination
 from uirasu.domain.seller import SellerInfo, SellerReliability, evaluate_seller
+from uirasu.domain.shopper_action import shopper_action
 from uirasu.domain.url import CanonicalUrl
 from uirasu.domain.watch import WatchMatch, find_watch_matches
 from uirasu.domain.watch_evidence import VariantIdentity, VariantObservation
@@ -539,6 +540,7 @@ class Engine:
             offer,
             kind=kind,
             link=link,
+            action=shopper_action(offer, link, now=self.clock()),
             seller=decision.seller,
             niche=decision.niche,
             resale=found if isinstance(found, ResaleOpportunity) else None,
@@ -701,6 +703,7 @@ class Engine:
                 stored.offer,
                 kind=kind,
                 link=link,
+                action=shopper_action(stored.offer, link, now=self.clock()),
                 seller=decision.seller,
                 niche=decision.niche,
                 resale=found if isinstance(found, ResaleOpportunity) else None,

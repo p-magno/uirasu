@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 from uirasu.app.subscriber_watches import SubscriberWatchMatcher
 from uirasu.domain.offer import Offer
 from uirasu.domain.routing import AlertKind, Destination
+from uirasu.domain.shopper_action import shopper_action
 from uirasu.domain.subscriber_watch import SubscriberWatchMatch
 from uirasu.ports.offer_repository import Publication, PublishedAlert
 from uirasu.ports.subscriber_watches import WatchStoreBusyError
@@ -108,6 +109,7 @@ class SubscriberDelivery:
                 offer,
                 kind=AlertKind.PROMOTION,
                 link=offer.url.value,
+                action=shopper_action(offer, offer.url.value, now=engine.clock()),
                 niche=niche,
                 price_bug=price_bug,
                 details=(line, *details),

@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
 from uirasu.domain.routing import AlertKind, Destination
+from uirasu.domain.shopper_action import ShopperAction
 
 __all__ = ["AlertMessage", "MessageRejectedError", "PublicationNotFoundError", "Publisher"]
 
@@ -55,10 +56,18 @@ class AlertMessage:
     seller: str | None = None
     warnings: tuple[str, ...] = ()
     details: tuple[str, ...] = ()
+    # Optional (ADR 0088): a Publisher that knows it labels the button by its kind; one that
+    # does not keeps showing ``link``, which always equals ``action.url``.
+    action: ShopperAction | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.kind, AlertKind):
             raise ValueError(f"kind must be an AlertKind, got {self.kind!r}.")
+        if self.action is not None:
+            if not isinstance(self.action, ShopperAction):
+                raise TypeError(f"action must be a ShopperAction, got {self.action!r}.")
+            if self.link != self.action.url:
+                raise ValueError("link must equal action.url.")
         for name in ("title", "price"):
             _text(getattr(self, name), name)
         for name in ("link", "coupon", "niche", "seller"):
