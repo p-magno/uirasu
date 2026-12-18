@@ -77,8 +77,10 @@ describe("referrerHostOf", () => {
 describe("countryOf", () => {
   it.each([
     ["BR", "BR"],
-    ["XX", "XX"],
-    ["T1", "T1"],
+    ["US", "US"],
+    ["XX", null],
+    ["T1", null],
+    ["A1", null],
     ["br", null],
     ["BRA", null],
     ["", null],

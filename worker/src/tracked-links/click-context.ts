@@ -44,9 +44,15 @@ export function referrerHostOf(referrer: string | null): string | null {
   return url.hostname;
 }
 
-/** Keeps the two-character country code Cloudflare gives (such as `BR`, or `XX` when unknown). */
+/**
+ * Keeps the two-letter country code Cloudflare gives (such as `BR`). Codes that are not two
+ * letters, such as `T1` (Tor), become unknown (`null`); so does `XX`, Cloudflare's code for
+ * an unknown country.
+ */
 export function countryOf(country: unknown): string | null {
-  return typeof country === "string" && /^[A-Z0-9]{2}$/.test(country) ? country : null;
+  return typeof country === "string" && country !== "XX" && /^[A-Z]{2}$/.test(country)
+    ? country
+    : null;
 }
 
 /** Reads the click context from a request without keeping anything else from it. */
