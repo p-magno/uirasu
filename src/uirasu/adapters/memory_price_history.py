@@ -63,6 +63,16 @@ class InMemoryPriceHistoryRepository:
         stored.append(observation)
         return True
 
+    def first_sightings(self) -> dict[ProductKey, dict[str, datetime]]:
+        """Earliest observation per product and source, regardless of baseline eligibility."""
+        result: dict[ProductKey, dict[str, datetime]] = {}
+        for key, observations in self._observations.items():
+            sources = result.setdefault(key, {})
+            for observation in observations:
+                time = observation.observed_at
+                sources[observation.source] = min(time, sources.get(observation.source, time))
+        return result
+
     def clean_observations(
         self, product_key: ProductKey, currency: str, *, since: datetime | None = None
     ) -> tuple[PriceObservation, ...]:

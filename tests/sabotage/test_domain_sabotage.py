@@ -20,7 +20,8 @@ state a restart must keep, its comments, seller, and published alerts (ADR 0038)
 DTD is always refused and a title gives a price only when it holds exactly one, not an installment
 (ADR 0039, ADR 0041); and the pilot's door, where only the invite code lets a newcomer in, the
 intake stays closed without the flag or while PostHog fails, ``/parar`` and a block stop delivery,
-and a replayed Telegram update has one effect (ADR 0086, ADR 0087).
+and a replayed Telegram update has one effect (ADR 0086, ADR 0087); and Source Provenance, where
+only a sole first poster votes for an upstream and a tie names none (ADR 0044).
 
 The child pytest runs isolated from the parent: ``PYTEST_ADDOPTS`` and coverage variables are
 removed, the coverage plugin is disabled, and ``PYTHONPATH`` points at the copy.
@@ -72,6 +73,7 @@ _PILOT_TESTS = (
     "tests/integration/test_telegram_watch_chat.py",
 )
 _EVIDENCE_CHAT_TESTS = ("tests/integration/test_evidence_watch_chat.py",)
+_PROVENANCE_TESTS = ("tests/unit/test_source_provenance.py",)
 _WATCH_TEMPLATE_TESTS = (
     "tests/unit/test_watch_template.py",
     "tests/integration/test_watch_templates.py",
@@ -820,6 +822,27 @@ CATALOG = [
         "summary is None or not timedelta() <= self._now() - summary.window_end < _FRESH",
         "summary is None",
         _EVIDENCE_CHAT_TESTS,
+    ),
+    Defect(
+        "a shared first post votes for an upstream",
+        "src/uirasu/provenance/__init__.py",
+        "            if len(leaders) == 1:",
+        "            if leaders:",
+        _PROVENANCE_TESTS,
+    ),
+    Defect(
+        "a tie between upstream votes still names an origin",
+        "src/uirasu/provenance/__init__.py",
+        "    if not top or (len(top) == 2 and top[0][1] == top[1][1]):",
+        "    if not top:",
+        _PROVENANCE_TESTS,
+    ),
+    Defect(
+        "a replayed later post moves a source's first sighting",
+        "src/uirasu/adapters/sqlite_repository.py",
+        '"SELECT product_key, source, MIN(observed_at) FROM price_observations "',
+        '"SELECT product_key, source, MAX(observed_at) FROM price_observations "',
+        _PROVENANCE_TESTS,
     ),
 ]
 
