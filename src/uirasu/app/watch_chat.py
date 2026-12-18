@@ -747,8 +747,9 @@ class WatchChat:
                 fields = self.suggestions.apply(dict(fields), accepted)
             watch = self.watches.create(owner, fields, request_id=request_id)
             return watch.id, T.SAVED
-        watch_id = pending.watch_id or ""
-        revision = pending.expected_revision or 0
+        # PendingConfirmation guarantees both for every action on an existing watch.
+        watch_id = str(pending.watch_id)
+        revision = int(pending.expected_revision or 0)
         if action is PendingAction.EDIT:
             self.watches.edit(
                 owner,

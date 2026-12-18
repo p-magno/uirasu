@@ -34,6 +34,7 @@ from uirasu.ports.watch_chat import (
     ChatResponse,
     ChatText,
     PendingAction,
+    PendingConfirmation,
     PrivateChat,
     VariantSuggestion,
 )
@@ -494,7 +495,7 @@ class TestManage:
         watch = _create(chat)
         chat.press(T.DELETE)
         confirm = button(chat.last, T.DELETE)
-        bot.watches.delete("owner-1001", watch.id)
+        bot.watches.delete("owner-1001", watch.id, expected_revision=watch.revision)
         chat.tap(confirm)
         assert chat.text == T.ALREADY_DELETED
         chat.tap(f"w1:show:{watch.id}")
@@ -506,9 +507,71 @@ class TestManage:
         save = button(chat.last, T.SAVE)
         chat.tap(save)
         (watch,) = bot.watches.list("owner-1001")
-        bot.watches.delete("owner-1001", watch.id)
+        bot.watches.delete("owner-1001", watch.id, expected_revision=watch.revision)
         chat.tap(save)
         assert chat.text == T.NOT_FOUND
+
+
+class _RevisionSpy:
+    """A repository wrapper that records the revision every pause, resume and delete sends."""
+
+    def __init__(self, inner: SqliteSubscriberWatchStore) -> None:
+        self.inner = inner
+        self.calls: list[tuple[str, object]] = []
+
+    def __getattr__(self, name: str):
+        return getattr(self.inner, name)
+
+    def pause(self, owner, watch_id, *, now, expected_revision=None):
+        self.calls.append(("pause", expected_revision))
+        return self.inner.pause(owner, watch_id, now=now, expected_revision=expected_revision)
+
+    def resume(self, owner, watch_id, *, now, expected_revision=None):
+        self.calls.append(("resume", expected_revision))
+        return self.inner.resume(owner, watch_id, now=now, expected_revision=expected_revision)
+
+    def delete(self, owner, watch_id, *, expected_revision=None):
+        self.calls.append(("delete", expected_revision))
+        return self.inner.delete(owner, watch_id, expected_revision=expected_revision)
+
+
+class TestRevisionsAreAlwaysSent:
+    def test_every_pause_resume_and_delete_carries_a_positive_revision(self, store, clock) -> None:
+        spy = _RevisionSpy(store)
+        bot = WatchChat(
+            SubscriberWatches(spy, MARKET_BR, clock=clock), _Owners(), MemoryWatchChatSessions()
+        )
+        chat = _Chat(bot)
+        for path in ("command", "button"):
+            chat.say(QUICK)
+            chat.press(T.SAVE)
+            if path == "command":
+                chat.say("/pausar 1")
+                chat.say("/pausar 1")
+                chat.say("/retomar 1")
+                chat.say("/excluir 1")
+            else:
+                chat.press(T.PAUSE)
+                chat.press(T.RESUME)
+                chat.press(T.DELETE)
+            chat.press(T.DELETE)
+        kinds = [kind for kind, _ in spy.calls]
+        assert kinds == ["pause", "pause", "resume", "delete", "pause", "resume", "delete"]
+        revisions = [revision for _, revision in spy.calls]
+        assert all(type(r) is int and r >= 1 for r in revisions), revisions
+        assert revisions == [1, 2, 2, 3, 1, 2, 3]
+        assert spy.list("owner-1001") == ()
+
+    @pytest.mark.parametrize("action", [a for a in PendingAction if a is not PendingAction.CREATE])
+    @pytest.mark.parametrize("revision", [None, 0, -1, True])
+    def test_a_confirmation_on_a_watch_needs_its_revision(self, action, revision) -> None:
+        with pytest.raises(ValueError, match="revision"):
+            PendingConfirmation("tok", action, watch_id="abc", expected_revision=revision)
+
+    @pytest.mark.parametrize("action", [a for a in PendingAction if a is not PendingAction.CREATE])
+    def test_a_confirmation_on_a_watch_needs_its_id(self, action) -> None:
+        with pytest.raises(ValueError, match="watch id"):
+            PendingConfirmation("tok", action, expected_revision=1)
 
 
 class TestOwnerScope:
@@ -767,7 +830,7 @@ class TestCoverageOfRareBranches:
         chat = _Chat(bot)
         watch = _create(chat)
         chat.say("/editar 1 até: 100")
-        bot.watches.delete("owner-1001", watch.id)
+        bot.watches.delete("owner-1001", watch.id, expected_revision=watch.revision)
         chat.press(T.SAVE)
         assert chat.text == T.NOT_FOUND
 

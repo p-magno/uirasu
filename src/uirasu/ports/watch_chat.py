@@ -230,6 +230,18 @@ class PendingConfirmation:
     suggestions: tuple[VariantSuggestion, ...] = ()
     accepted: frozenset[str] = frozenset()
 
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "action", PendingAction(self.action))
+        if self.action is PendingAction.CREATE:
+            return
+        if not isinstance(self.watch_id, str) or not self.watch_id:
+            raise ValueError(f"a {self.action.value} confirmation needs the watch id.")
+        revision = self.expected_revision
+        if isinstance(revision, bool) or not isinstance(revision, int) or revision < 1:
+            raise ValueError(
+                f"a {self.action.value} confirmation needs the positive revision it was shown at."
+            )
+
     @property
     def request_id(self) -> str:
         """The store's idempotency key: confirming twice can never save twice."""

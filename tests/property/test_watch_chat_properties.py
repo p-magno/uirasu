@@ -28,6 +28,27 @@ class _Owners:
         return f"owner-{chat.chat_id}"
 
 
+class _StrictStore(SqliteSubscriberWatchStore):
+    """Refuses pause, resume and delete without a positive revision, as the #202 review will."""
+
+    @staticmethod
+    def _require(expected_revision: object) -> None:
+        if type(expected_revision) is not int or expected_revision < 1:
+            raise AssertionError(f"missing revision: {expected_revision!r}")
+
+    def pause(self, owner, watch_id, *, now, expected_revision=None):
+        self._require(expected_revision)
+        return super().pause(owner, watch_id, now=now, expected_revision=expected_revision)
+
+    def resume(self, owner, watch_id, *, now, expected_revision=None):
+        self._require(expected_revision)
+        return super().resume(owner, watch_id, now=now, expected_revision=expected_revision)
+
+    def delete(self, owner, watch_id, *, expected_revision=None):
+        self._require(expected_revision)
+        return super().delete(owner, watch_id, expected_revision=expected_revision)
+
+
 def _bot(store: SqliteSubscriberWatchStore) -> WatchChat:
     return WatchChat(
         SubscriberWatches(store, MARKET_BR, clock=lambda: T0), _Owners(), MemoryWatchChatSessions()
@@ -73,27 +94,51 @@ _TEXT = st.one_of(
 )
 
 
-@given(
-    st.lists(
-        st.one_of(_TEXT.map(lambda t: ("text", t)), _DATA.map(lambda d: ("tap", d))), max_size=12
-    )
+_STEP = st.one_of(
+    _TEXT.map(lambda t: ("text", t)),
+    _DATA.map(lambda d: ("tap", d)),
+    st.integers(min_value=0, max_value=20).map(lambda i: ("press", i)),
+    st.sampled_from(
+        [
+            "/novo notebook; até: 500",
+            "/alertas",
+            "/pausar 1",
+            "/retomar 1",
+            "/excluir 1",
+            "/editar 1 até: 300",
+        ]
+    ).map(lambda t: ("text", t)),
 )
-@settings(max_examples=150, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+
+
+@given(st.lists(_STEP, max_size=16))
+@settings(max_examples=200, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 def test_any_sequence_of_updates_is_answered_and_stays_with_its_owner(steps) -> None:
-    store = SqliteSubscriberWatchStore(":memory:")
+    """Random texts, random button data and real buttons of the last reply (``press``).
+
+    The store refuses a pause, resume or delete without a positive revision, so any flow
+    that forgets it fails here.
+    """
+    store = _StrictStore(":memory:")
     try:
         bot = _bot(store)
         bot.watches.create("owner-1002", {"name": "b", "required_words": ["b"]}, request_id="r")
         bruno_before = bot.watches.list("owner-1002")
         ids = itertools.count(1)
+        shown: list[str] = []
         for kind, value in steps:
             if kind == "text":
                 response = bot.handle(ChatText(next(ids), ALICE, value))
                 assert response.tap_answer is None
             else:
+                if kind == "press":
+                    if not shown:
+                        continue
+                    value = shown[value % len(shown)]
                 response = bot.handle(ButtonTap(next(ids), ALICE, value, "cb", 7))
                 assert response.tap_answer is not None
             assert response.replies
+            shown = [b.data for r in response.replies for row in r.buttons for b in row]
         assert bot.watches.list("owner-1002") == bruno_before
     finally:
         store.close()
