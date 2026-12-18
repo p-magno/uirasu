@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Shopee affiliate landings `/opaanlp/<shop>/<item>` on the store domain now resolve to a product link with the `/product/<shop>/<item>` canonical URL and no query, so the resolver stops at the `Location` instead of asking for a page Shopee's `robots.txt` refuses. Product-like paths on the Shopee shortener still require a redirect (#234).
 - Coupons (ADR 0070, ADR 0071): two Sources posting the same code at once publish it once (a lock per store and code covers the lookup and the delivery); an ended edit is sent before the Coupon is marked ended, so an edit that exhausted its retries is tried again on the next clock tick and never twice at once; one Coupon whose edit keeps failing no longer holds back the other expired Coupons of the tick; a repeated comment about an ended code, or a bare "acabou" under a post with several codes, no longer ends a sibling code that is still live.
 - Title signatures keep capacities after a currency prefix so that `USD 1GB` and `USD 2GB` stay distinct.
 - Pichau is a recognized store: its own shortener (`pruuu.me`) resolves to the product slug without requesting the page, which answers robots with 403 (otherwise every Pichau offer was refused after #184).

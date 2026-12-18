@@ -183,3 +183,35 @@ def test_amazon_urls_for_same_asin_always_canonicalize_identically(
     assert first.retailer == "amazon"
     assert first.native_id == asin
     assert first.value == f"https://{domain}/dp/{asin}"
+
+
+_SHOPEE_ID = st.from_regex(r"[1-9][0-9]{0,11}", fullmatch=True)
+
+
+@pytest.mark.property
+@given(
+    domain=st.sampled_from(["shopee.com.br", "SHOPEE.COM.BR", "shopee.sg"]),
+    shop=_SHOPEE_ID,
+    item=_SHOPEE_ID,
+    segment=st.sampled_from(["opaanlp", "OPAANLP", "Opaanlp"]),
+    trailing=st.sampled_from(["", "/"]),
+    query=st.lists(st.tuples(st.from_regex(r"[a-z_]{1,12}", fullmatch=True), _PARAM_VALUE)),
+)
+def test_shopee_affiliate_landing_is_always_its_product_link(
+    domain: str,
+    shop: str,
+    item: str,
+    segment: str,
+    trailing: str,
+    query: list[tuple[str, str]],
+) -> None:
+    """Any /opaanlp/<shop>/<item> landing, whatever its query, is the /product/ link."""
+    landing = f"https://{domain}/{segment}/{shop}/{item}{trailing}"
+    if query:
+        landing += "?" + urlencode(query)
+
+    canonical = canonicalize(landing)
+
+    assert canonical == canonicalize(f"https://{domain}/product/{shop}/{item}")
+    assert canonical.native_id == f"{shop}.{item}"
+    assert canonical.value == f"https://{domain.lower()}/product/{shop}/{item}"
