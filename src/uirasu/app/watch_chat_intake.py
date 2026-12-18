@@ -13,7 +13,8 @@ calls ``attach_watch_chat``, then runs ``intake.run()`` as a task next to the So
 What it does:
 
 - opens the watch store (``watch_database``, the dedicated SQLite file of ADR 0076) and its
-  ``subscribers`` table, and builds ``PilotChat`` over ``WatchChat``;
+  ``subscribers`` table, and builds ``PilotChat`` over ``WatchChat`` (``EvidenceWatchChat`` when
+  the caller supplies the #208 ``aliases`` and ``evidence`` lookup);
 - gives the Engine owner-only delivery whose addresses come from that table, through the
   bot's shared ``DeliveryQueues`` (created here with Telegram's limits when the Engine has none);
 - returns the one ``TelegramPolling`` reader of the token. It reads only while
@@ -25,7 +26,7 @@ A token can be attached once per process; a second process is refused by the rea
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -38,6 +39,7 @@ from uirasu.adapters.telegram_polling import TelegramPolling, post
 from uirasu.adapters.telegram_watch_chat import TelegramWatchChat
 from uirasu.app.delivery import DeliveryQueues
 from uirasu.app.engine import Engine
+from uirasu.app.evidence_watch_chat import EvidenceLookup, EvidenceWatchChat
 from uirasu.app.pilot_chat import (
     InviteCode,
     PilotChat,
@@ -48,6 +50,7 @@ from uirasu.app.pilot_chat import (
 from uirasu.app.subscriber_delivery import SubscriberDelivery
 from uirasu.app.subscriber_watches import SubscriberWatches, SubscriberWatchMatcher
 from uirasu.app.watch_chat import WatchChat
+from uirasu.app.watch_suggestions import Alias
 from uirasu.domain.money import MARKET_BR, Market
 from uirasu.ports.feature_flags import FeatureFlagPort
 
@@ -96,8 +99,14 @@ def attach_watch_chat(
     market: Market = MARKET_BR,
     clock: Callable[[], datetime] = _utc_now,
     transport: TelegramTransport = post,
+    aliases: Sequence[Alias] = (),
+    evidence: EvidenceLookup | None = None,
 ) -> WatchChatIntake:
-    """Give ``engine`` the pilot's subscriber delivery and return the bot's watch-chat intake."""
+    """Give ``engine`` the pilot's subscriber delivery and return the bot's watch-chat intake.
+
+    With ``evidence`` (criteria -> fresh #208 ``Snapshot``) and the curated ``aliases``, the
+    summaries of new and edited watches offer evidence-backed variants (``EvidenceWatchChat``).
+    """
     invite = InviteCode(invite_code)
     key = hashlib.sha256(token.strip().encode()).hexdigest()
     if key in _ATTACHED:
@@ -118,7 +127,12 @@ def attach_watch_chat(
             enabled=gate,  # one flag pauses the whole pilot: intake and alerts
         )
         watches = SubscriberWatches(store, market, clock)
-        chat = WatchChat(watches, RegistryOwners(registry), MemoryWatchChatSessions())
+        owners, sessions = RegistryOwners(registry), MemoryWatchChatSessions()
+        chat: WatchChat = (
+            WatchChat(watches, owners, sessions)
+            if evidence is None
+            else EvidenceWatchChat(watches, owners, sessions, aliases=aliases, lookup=evidence)
+        )
         pilot = PilotChat(registry, chat, invite, clock)
         bot = TelegramWatchChat(
             token, pilot.handle, queues, transport, on_membership=pilot.membership

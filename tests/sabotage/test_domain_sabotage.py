@@ -71,6 +71,7 @@ _PILOT_TESTS = (
     "tests/integration/test_watch_chat_intake.py",
     "tests/integration/test_telegram_watch_chat.py",
 )
+_EVIDENCE_CHAT_TESTS = ("tests/integration/test_evidence_watch_chat.py",)
 _WATCH_TEMPLATE_TESTS = (
     "tests/unit/test_watch_template.py",
     "tests/integration/test_watch_templates.py",
@@ -760,6 +761,28 @@ CATALOG = [
         "                    self.address_book.blocked(destination.id, at=attempted[0])",
         "                    self.address_book.destination(destination.id)",
         _PILOT_TESTS,
+    ),
+    Defect(
+        "every suggested variant is saved without a tap",
+        "src/uirasu/app/evidence_watch_chat.py",
+        "            i for i, s in enumerate(pending.suggestions, 1) if s.key in pending.accepted",
+        "            i for i, s in enumerate(pending.suggestions, 1) if s.key",
+        _EVIDENCE_CHAT_TESTS,
+    ),
+    Defect(
+        "an older [Save] confirms a different variant selection",
+        "src/uirasu/app/evidence_watch_chat.py",
+        "            token=self.token_factory(),  # an older [Save] cannot confirm the new"
+        " selection",
+        "            token=pending.token,",
+        _EVIDENCE_CHAT_TESTS,
+    ),
+    Defect(
+        "a variant is saved on evidence older than a day",
+        "src/uirasu/app/evidence_watch_chat.py",
+        "summary is None or not timedelta() <= self._now() - summary.window_end < _FRESH",
+        "summary is None",
+        _EVIDENCE_CHAT_TESTS,
     ),
 ]
 

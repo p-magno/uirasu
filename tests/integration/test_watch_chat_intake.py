@@ -525,3 +525,26 @@ def test_a_receipt_never_keeps_the_publisher_id(tmp_path):
         assert all("501" not in i for i in ids)
     finally:
         store.close()
+
+
+def test_the_intake_offers_variants_when_evidence_is_supplied(tmp_path):
+    from uirasu.app.evidence_watch_chat import EvidenceWatchChat
+
+    engine = Engine(
+        load_config(DEFAULT_CONFIG),
+        {"terminal": Publisher(), "telegram": Publisher()},
+        InMemoryOfferRepository(),
+    )
+    intake = attach_watch_chat(
+        engine,
+        token=OTHER_TOKEN,
+        invite_code=CODE,
+        watch_database=tmp_path / "evidence.db",
+        state_dir=tmp_path,
+        flags=None,
+        evidence=lambda criteria: None,
+    )
+    try:
+        assert isinstance(intake.pilot.watch_chat, EvidenceWatchChat)
+    finally:
+        intake.close()
