@@ -126,6 +126,25 @@ describe("Tracked Link", () => {
     expect(logged).toEqual(["click_record_failed"]);
   });
 
+  it("answers 503 and records nothing when the link cannot be read", async () => {
+    await env.DB.exec("DROP TABLE tracked_links");
+    const logged: [string, Record<string, string>][] = [];
+
+    const response = await handleTrackedLink(
+      get("/shop/k3T9xQ2a"),
+      env,
+      deps({ log: (message, fields) => void logged.push([message, fields]) }),
+    );
+
+    expect(response?.status).toBe(503);
+    expect(response?.headers.get("Location")).toBeNull();
+    expect(response?.headers.get("Cache-Control")).toBe("no-store");
+    expect(logged.map(([message, fields]) => [message, fields.store])).toEqual([
+      ["link_lookup_failed", "shop"],
+    ]);
+    expect(await clicks()).toEqual([]);
+  });
+
   it("refuses methods other than GET and HEAD", async () => {
     const response = await handleTrackedLink(get("/shop/k3T9xQ2a", "POST"), env, deps());
 
@@ -193,6 +212,30 @@ describe("click retention", () => {
     );
 
     expect(await clicks()).toHaveLength(1);
+  });
+});
+
+describe("click cleanup failure", () => {
+  it("logs an error and fails the scheduled run", async () => {
+    await env.DB.exec("DROP TABLE clicks");
+    const lines: unknown[] = [];
+    const original = console.error;
+    console.error = (line: unknown) => void lines.push(line);
+    try {
+      await expect(
+        worker.scheduled(
+          { scheduledTime: Date.now(), cron: "0 6 * * *", noRetry: () => undefined },
+          env,
+        ),
+      ).rejects.toThrow();
+    } finally {
+      console.error = original;
+    }
+    expect(lines).toHaveLength(1);
+    expect(JSON.parse(String(lines[0]))).toMatchObject({
+      level: "error",
+      message: "click_cleanup_failed",
+    });
   });
 });
 

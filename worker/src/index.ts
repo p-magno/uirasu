@@ -37,6 +37,14 @@ export default {
 
   /** Daily cleanup (cron in `wrangler.jsonc`): clicks older than the retention period go. */
   async scheduled(controller, env): Promise<void> {
-    await deleteExpiredClicks(env.DB, new Date(controller.scheduledTime), CLICK_RETENTION_DAYS);
+    try {
+      await deleteExpiredClicks(env.DB, new Date(controller.scheduledTime), CLICK_RETENTION_DAYS);
+    } catch (error) {
+      // The 395-day promise of docs/privacy.md must never fail in silence.
+      log("click_cleanup_failed", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      throw error;
+    }
   },
 } satisfies ExportedHandler<Env>;
