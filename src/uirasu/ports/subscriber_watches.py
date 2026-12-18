@@ -4,11 +4,11 @@ Every operation that reads or changes a watch takes the ``owner`` that the calle
 and only ever sees that owner's watches: another owner's watch is reported exactly like one that
 does not exist (``UnknownWatchError``), so ids never leak across accounts.
 
-- **Duplicate requests:** ``create`` and ``edit`` take a ``request_id`` chosen by the client.
-  Sending the same request again returns the watch it produced instead of applying it twice;
+- **Duplicate requests:** ``create``, ``edit`` and ``set_template`` take a client-chosen
+  ``request_id``. Sending the same request again returns the watch it produced, not a second one;
   reusing a ``request_id`` for different content raises ``WatchRequestReusedError``.
-- **Concurrent edits:** every watch has a ``revision``. ``edit``, ``pause``, ``resume`` and
-  ``delete`` require ``expected_revision`` and refuse stale changes with
+- **Concurrent edits:** ``edit``, ``set_template``, ``pause``, ``resume`` and ``delete`` require
+  ``expected_revision`` and refuse stale changes with
   ``WatchRevisionConflictError`` instead of overwriting a newer change. Pausing a paused watch or
   resuming an active one is a no-op, so a repeated tap changes nothing.
 - **Locks:** when the store stays locked longer than its wait limit, the operation raises
@@ -24,6 +24,7 @@ from datetime import datetime
 from typing import Protocol, runtime_checkable
 
 from uirasu.domain.subscriber_watch import SubscriberWatch, WatchDraft
+from uirasu.domain.watch_template import WatchTemplate
 
 __all__ = [
     "MAX_REQUEST_ID_LENGTH",
@@ -100,6 +101,17 @@ class SubscriberWatchRepository(Protocol):
         owner: str,
         watch_id: str,
         draft: WatchDraft,
+        *,
+        expected_revision: int,
+        request_id: str,
+        now: datetime,
+    ) -> SubscriberWatch: ...
+
+    def set_template(
+        self,
+        owner: str,
+        watch_id: str,
+        template: WatchTemplate | None,
         *,
         expected_revision: int,
         request_id: str,

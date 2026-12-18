@@ -1,8 +1,9 @@
 """Owner-scoped watch operations and fail-safe matching (ADR 0076, issue #202).
 
 ``SubscriberWatches`` is the one application workflow that every client (typed commands, guided
-buttons, a visual client) calls: create, list, show, edit, pause, resume and delete, always for the
-``owner`` the caller authenticated. How a transport identity becomes an ``owner`` is decided by
+buttons, a visual client) calls: create, list, show, edit, pause, resume and delete, and the
+alert text (save, restore the default, preview, ADR 0077), always for the ``owner`` the caller
+authenticated. How a transport identity becomes an ``owner`` is decided by
 the client layer, not here.
 
 ``SubscriberWatchMatcher`` finds the active Subscriber Watches an Offer matches. A store problem
@@ -26,6 +27,8 @@ from uirasu.domain.subscriber_watch import (
     WatchDraft,
     find_subscriber_watch_matches,
 )
+from uirasu.domain.watch_template import WatchTemplate
+from uirasu.formatting.formatter import Formatter
 from uirasu.ports.subscriber_watches import SubscriberWatchRepository, WatchStoreError
 
 __all__ = ["SubscriberWatchMatcher", "SubscriberWatches"]
@@ -44,6 +47,7 @@ class SubscriberWatches:
     repository: SubscriberWatchRepository
     market: Market
     clock: Callable[[], datetime] = field(default=_utc_now)
+    formatter: Formatter = field(default_factory=Formatter)
 
     def draft(self, fields: Mapping[str, object]) -> WatchDraft:
         """Validate subscriber-supplied fields; a field that picks a recipient is refused."""
@@ -92,6 +96,46 @@ class SubscriberWatches:
 
     def delete(self, owner: str, watch_id: str, *, expected_revision: int) -> bool:
         return self.repository.delete(owner, watch_id, expected_revision=expected_revision)
+
+    def set_template(
+        self, owner: str, watch_id: str, text: str, *, expected_revision: int, request_id: str
+    ) -> SubscriberWatch:
+        """Save the owner's alert text after validating it (``TemplateError`` explains why not)."""
+        return self.repository.set_template(
+            owner,
+            watch_id,
+            WatchTemplate(text),
+            expected_revision=expected_revision,
+            request_id=request_id,
+            now=self.clock(),
+        )
+
+    def restore_default_template(
+        self, owner: str, watch_id: str, *, expected_revision: int, request_id: str
+    ) -> SubscriberWatch:
+        """Go back to the default alert line."""
+        return self.repository.set_template(
+            owner,
+            watch_id,
+            None,
+            expected_revision=expected_revision,
+            request_id=request_id,
+            now=self.clock(),
+        )
+
+    def preview(self, owner: str, watch_id: str, offer: Offer, *, text: str | None = None) -> str:
+        """The exact alert line the owner would receive for ``offer``.
+
+        ``text`` previews an unsaved template; without it, the saved template (or the default).
+        Only the owner can preview a watch.
+        """
+        watch = self.repository.get(owner, watch_id)
+        if offer.market != watch.draft.criteria.market:
+            raise ValueError("preview offer must belong to the watch market.")
+        template = None if text is None else WatchTemplate(text)
+        return self.formatter.subscriber_watch_line(
+            SubscriberWatchMatch(watch, offer), template=template
+        )
 
 
 @dataclass
