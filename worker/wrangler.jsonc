@@ -1,0 +1,18 @@
+// Local configuration of the Storefront and Tracked Links Worker (ADR 0045, ADR 0057).
+// Nothing here is deployed by CI: tests and `wrangler dev --local` run on Miniflare only.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "uirasu",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "uirasu",
+      // Placeholder for local runs; the real id lives in the private deployment (ADR 0001).
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations",
+    },
+  ],
+}
