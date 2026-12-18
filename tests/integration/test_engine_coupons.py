@@ -286,3 +286,75 @@ def test_a_comment_naming_every_code_ends_them_all() -> None:
     comment = SourceComment(T0 + timedelta(minutes=5), "AAA111 e BBB222 esgotaram, expirou tudo")
     run(eng.handle(text("1", two)), eng.handle(NewComments("example", "1", T0, (comment,))))
     assert out.getvalue().count("== edit") == 2
+
+
+def test_concurrent_sources_publish_the_same_coupon_once(monkeypatch) -> None:
+    other = CONFIG.sources[0].model_copy(update={"id": "other"})
+    eng, out, _ = engine(CONFIG.model_copy(update={"sources": (*CONFIG.sources, other)}))
+    publisher = eng.publishers["terminal"]
+    publish = publisher.publish
+
+    async def slow_publish(destination, message):
+        await asyncio.sleep(0)
+        return await publish(destination, message)
+
+    monkeypatch.setattr(publisher, "publish", slow_publish)
+
+    async def receive() -> None:
+        await asyncio.gather(
+            eng.handle(text("1", MELI)), eng.handle(text("2", MELI, source="other"))
+        )
+
+    asyncio.run(receive())
+    assert out.getvalue().count("== publish") == 1
+    assert len(eng.coupons.by_post("example", "1") + eng.coupons.by_post("other", "2")) == 1
+
+
+def test_next_tick_retries_exhausted_edits_without_republishing(monkeypatch) -> None:
+    from uirasu.app.retry import RetryPolicy
+
+    eng, out, clock = engine()
+    eng.retry = RetryPolicy(delays=())
+    run(eng.handle(text("1", SHOPEE + "\n\nVálido até 15/12")))
+    clock.now += timedelta(hours=15)
+    publisher = eng.publishers["terminal"]
+    edit = publisher.edit
+    attempts = []
+
+    async def flaky_edit(publication_id, message):
+        attempts.append(publication_id)
+        if len(attempts) <= 3:
+            raise ConnectionError("offline")
+        await asyncio.sleep(0)
+        await edit(publication_id, message)
+
+    monkeypatch.setattr(publisher, "edit", flaky_edit)
+    with pytest.raises(ConnectionError):
+        run(eng.expire_coupons(clock.now))
+    assert attempts == ["terminal-1"] * 3
+    assert "== edit" not in out.getvalue()
+
+    async def retry_together() -> None:
+        counts = await asyncio.gather(eng.expire_coupons(clock.now), eng.expire_coupons(clock.now))
+        assert sorted(counts) == [0, 1]
+
+    asyncio.run(retry_together())
+    assert asyncio.run(eng.expire_coupons(clock.now)) == 0
+    assert attempts == ["terminal-1"] * 4
+    assert out.getvalue().count("== publish") == out.getvalue().count("== edit") == 1
+
+
+def test_repeated_comments_about_an_ended_code_leave_its_sibling_live() -> None:
+    eng, out, _ = engine()
+    two = "Cupons Mercado Livre\n\nR$ 30 OFF em R$ 299: AAA111\nR$ 50 OFF em R$ 499: BBB222"
+    named = SourceComment(T0, "BBB222 acabou")
+    run(
+        eng.handle(text("1", two)),
+        eng.handle(NewComments("example", "1", T0, (named, named))),
+        eng.handle(NewComments("example", "1", T0, (named, SourceComment(T0, "acabou")))),
+    )
+    assert out.getvalue().count("== edit") == 1
+    assert "Cupom: BBB222" in out.getvalue().split("== edit")[1]
+    assert [c.coupon.code for c in eng.coupons.by_post("example", "1") if not c.ended_at] == [
+        "AAA111"
+    ]
