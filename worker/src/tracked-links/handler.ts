@@ -8,6 +8,8 @@ export interface TrackedLinkDeps {
   readonly storeHosts: StoreHosts;
   readonly now: () => Date;
   readonly log: (message: string, fields: Record<string, string>) => void;
+  /** Keeps the click record running after the redirect is sent (`ExecutionContext.waitUntil`). */
+  readonly waitUntil: (promise: Promise<unknown>) => void;
 }
 
 const NO_STORE = { "Cache-Control": "no-store", "X-Robots-Tag": "noindex" };
@@ -32,8 +34,8 @@ export function notFound(): Response {
 }
 
 /**
- * Answers a Tracked Link: records the click, then redirects (HTTP 302) to the stored
- * Affiliate Link (ADR 0045). Returns `null` when the path is not a Tracked Link, so the
+ * Answers a Tracked Link: redirects (HTTP 302) to the stored Affiliate Link at once and
+ * records the click in the background (ADR 0045). Returns `null` when the path is not a Tracked Link, so the
  * router can try other routes. Anything unknown or not allowed answers 404 and never
  * redirects. A failed click record still redirects: the visitor keeps the deal. When the
  * link cannot be read, it answers 503 and records nothing.
@@ -66,15 +68,16 @@ export async function handleTrackedLink(
     return notFound();
   }
   if (request.method === "GET") {
-    try {
-      await recordClick(env.DB, link, deps.now(), clickContextOf(request));
-    } catch (error) {
-      deps.log("click_record_failed", {
-        store: link.store,
-        code: link.code,
-        error: errorMessage(error),
-      });
-    }
+    const record = recordClick(env.DB, link, deps.now(), clickContextOf(request)).catch(
+      (error: unknown) => {
+        deps.log("click_record_failed", {
+          store: link.store,
+          code: link.code,
+          error: errorMessage(error),
+        });
+      },
+    );
+    deps.waitUntil(record);
   }
   return new Response(null, {
     status: 302,

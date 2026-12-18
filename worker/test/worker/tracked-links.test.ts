@@ -1,3 +1,4 @@
+import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import worker, { CLICK_RETENTION_DAYS, log } from "../../src/index";
@@ -7,12 +8,20 @@ import { handleTrackedLink, type TrackedLinkDeps } from "../../src/tracked-links
 const AFFILIATE_URL = "https://s.shop.example/product/42?sub_id=telegram-general";
 const CLICK_TIME = new Date("2026-12-18T12:34:56.000Z");
 
+/** Click records the handler left running after its response. */
+const pending: Promise<unknown>[] = [];
+
 const deps = (overrides: Partial<TrackedLinkDeps> = {}): TrackedLinkDeps => ({
   storeHosts: { shop: ["s.shop.example"] },
   now: () => CLICK_TIME,
   log: () => undefined,
+  waitUntil: (promise) => void pending.push(promise),
   ...overrides,
 });
+
+async function settle(): Promise<void> {
+  await Promise.all(pending.splice(0));
+}
 
 async function pushLink(store: string, code: string, affiliateUrl: string): Promise<void> {
   await env.DB.prepare(
@@ -23,6 +32,7 @@ async function pushLink(store: string, code: string, affiliateUrl: string): Prom
 }
 
 async function clicks(): Promise<Record<string, unknown>[]> {
+  await settle();
   const { results } = await env.DB.prepare(
     "SELECT store, code, offer_id, destination, clicked_at, country, referrer_host, device_class FROM clicks ORDER BY id",
   ).all();
@@ -111,6 +121,22 @@ describe("Tracked Link", () => {
     expect(await clicks()).toEqual([]);
   });
 
+  it("sends the redirect before the click record finishes", async () => {
+    await pushLink("shop", "k3T9xQ2a", AFFILIATE_URL);
+    const held: Promise<unknown>[] = [];
+
+    const response = await handleTrackedLink(
+      get("/shop/k3T9xQ2a"),
+      env,
+      deps({ waitUntil: (promise) => void held.push(promise) }),
+    );
+
+    expect(response?.status).toBe(302);
+    expect(held).toHaveLength(1);
+    await Promise.all(held);
+    expect(await clicks()).toHaveLength(1);
+  });
+
   it("still redirects when the click cannot be recorded", async () => {
     await pushLink("shop", "k3T9xQ2a", AFFILIATE_URL);
     await env.DB.exec("DROP TABLE clicks");
@@ -123,6 +149,7 @@ describe("Tracked Link", () => {
     );
 
     expect(response?.status).toBe(302);
+    await settle();
     expect(logged).toEqual(["click_record_failed"]);
   });
 
@@ -160,7 +187,9 @@ describe("Tracked Link", () => {
 
 describe("Worker entry point", () => {
   it("answers 404 for a path no route serves", async () => {
-    const response = await worker.fetch(get("/"), env);
+    const ctx = createExecutionContext();
+    const response = await worker.fetch(get("/"), env, ctx);
+    await waitOnExecutionContext(ctx);
 
     expect(response.status).toBe(404);
   });
@@ -168,7 +197,9 @@ describe("Worker entry point", () => {
   it("sends no store through Tracked Links until its rules are read", async () => {
     await pushLink("shop", "k3T9xQ2a", AFFILIATE_URL);
 
-    const response = await worker.fetch(get("/shop/k3T9xQ2a"), env);
+    const ctx = createExecutionContext();
+    const response = await worker.fetch(get("/shop/k3T9xQ2a"), env, ctx);
+    await waitOnExecutionContext(ctx);
 
     expect(response.status).toBe(404);
     expect(response.headers.get("Location")).toBeNull();

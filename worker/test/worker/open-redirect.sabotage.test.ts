@@ -8,6 +8,7 @@ const deps = {
   storeHosts: { shop: ["s.shop.example"] },
   now: () => new Date("2026-12-18T00:00:00Z"),
   log: () => undefined,
+  waitUntil: () => undefined,
 };
 
 async function pushLink(store: string, code: string, affiliateUrl: string): Promise<void> {

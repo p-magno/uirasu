@@ -17,17 +17,24 @@ export function log(message: string, fields: Record<string, string>): void {
  * Routes, tried in order. The Storefront and link-in-bio pages (#141) and the
  * authenticated push endpoint (#142) join this list.
  */
-type Route = (request: Request, env: Env) => Promise<Response | null>;
+type Route = (request: Request, env: Env, ctx: ExecutionContext) => Promise<Response | null>;
 
 const routes: readonly Route[] = [
-  (request, env) =>
-    handleTrackedLink(request, env, { storeHosts: STORE_HOSTS, now: () => new Date(), log }),
+  (request, env, ctx) =>
+    handleTrackedLink(request, env, {
+      storeHosts: STORE_HOSTS,
+      now: () => new Date(),
+      log,
+      waitUntil: (promise) => {
+        ctx.waitUntil(promise);
+      },
+    }),
 ];
 
 export default {
-  async fetch(request, env): Promise<Response> {
+  async fetch(request, env, ctx): Promise<Response> {
     for (const route of routes) {
-      const response = await route(request, env);
+      const response = await route(request, env, ctx);
       if (response !== null) {
         return response;
       }
