@@ -330,6 +330,12 @@ class TestRetailerNativeIdExtraction:
         assert canonical.retailer == "shopee"
         assert canonical.native_id is None
 
+    def test_shopee_shortener_is_not_a_product_even_with_a_landing_path(self) -> None:
+        raw = "https://s.shopee.com.br/opaanlp/1/2?next=abc"
+        canonical = CanonicalUrl.parse(raw)
+        assert canonical.native_id is None
+        assert canonical.value == raw
+
     def test_shopee_affiliate_landing_on_another_host_is_not_shopee(self) -> None:
         canonical = CanonicalUrl.parse("https://notshopee.com.br/opaanlp/1/2")
         assert canonical.retailer is None

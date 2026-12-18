@@ -577,11 +577,15 @@ def _canonicalize_raw(raw_url: str) -> tuple[str, str | None, str | None]:
 
     normalized_path = _MULTI_SLASH_RE.sub("/", parsed.path).rstrip("/")
     retailer = _detect_retailer(host)
-    native_id, canonical_path = _extract_native_id(retailer, normalized_path)
+    # Shopee's shortener shares the store domain, but only its destination identifies a product.
+    if retailer == "shopee" and host in AFFILIATE_SHORTENER_HOSTS:
+        native_id, canonical_path = None, normalized_path
+    else:
+        native_id, canonical_path = _extract_native_id(retailer, normalized_path)
     if retailer == "pichau" and host not in _PICHAU_PRODUCT_HOSTS:
         native_id = None  # blog.pichau.com.br, lp.pichau.com.br: never a product page
     raw_query = parse_qsl(parsed.query, keep_blank_values=True)
-    if retailer == "shopee" and _SHOPEE_AFFILIATE_LANDING_RE.match(normalized_path):
+    if retailer == "shopee" and native_id and _SHOPEE_AFFILIATE_LANDING_RE.match(normalized_path):
         raw_query = []  # the landing's query is all the redirect's affiliate and app state
     if retailer == "copag" and native_id is None:
         native_id = _extract_copag_cart_sku(normalized_path, raw_query)

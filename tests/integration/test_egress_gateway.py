@@ -234,6 +234,9 @@ ROUTES: dict[tuple[str, str], Callable[[Site, web.Request], Awaitable[Any]]] = {
     ("hop.example", "/next"): _redirect(SCENARIO.landing),
     ("dead.example", "/x"): _dead,
     ("s.shopee.com.br", "/abc"): _landing,
+    ("s.shopee.com.br", "/opaanlp/1/2"): _redirect(
+        "http://shopee.com.br/opaanlp/123456/987654?utm_source=an_1"
+    ),
     ("s.shopee.com.br", "/sample"): _redirect(
         "http://shopee.com.br/opaanlp/123456/987654?__mobile__=1&mmp_pid=an_1"
         "&utm_medium=affiliates&utm_source=an_1",
@@ -406,17 +409,18 @@ def test_resolver_refuses_a_store_shortener_that_answers_200() -> None:
     run(test)
 
 
-def test_shopee_short_link_stops_at_its_affiliate_landing() -> None:
+@pytest.mark.parametrize("path", ["/sample", "/opaanlp/1/2"])
+def test_shopee_short_link_stops_at_its_affiliate_landing(path: str) -> None:
     """Shopee's robots.txt refuses "*utm_source=an_"; the landing's address names the product."""
 
     async def test(gateway: EgressHttpGateway, site: Site) -> None:
         site.robots["shopee.com.br"] = web.Response(
             text="User-agent: *\nDisallow: *utm_source=an_\n"
         )
-        canonical = await EgressUrlResolver(gateway).resolve("http://s.shopee.com.br/sample")
+        canonical = await EgressUrlResolver(gateway).resolve(f"http://s.shopee.com.br{path}")
         assert canonical.native_key == "shopee:123456.987654"
         assert canonical.value == "http://shopee.com.br/product/123456/987654"
-        assert site.hits[("s.shopee.com.br", "/sample")] == 1
+        assert site.hits[("s.shopee.com.br", path)] == 1
         assert not any(host == "shopee.com.br" for host, _ in site.hits)  # no robots, no page
 
     run(test)
