@@ -6,3 +6,9 @@
 [price_bug]
 extreme_discount_percent = "60"
 signals = ["bug", "promobug", "price error", "pricing error", "erro de preco", "preco errado"]
+
+# Perks are identified before price parsing. Use specific whole phrases.
+[perks]
+free_game = ["jogo grátis", "jogo gratuito", "free game"]
+subscription = ["assinatura grátis", "assinatura com desconto", "teste gratuito"]
+app_promotion = ["cupom ifood", "cupom do ifood", "promoção no ifood"]

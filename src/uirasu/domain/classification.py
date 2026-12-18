@@ -21,18 +21,23 @@ from __future__ import annotations
 import re
 import unicodedata
 from dataclasses import dataclass, field
+from datetime import datetime
 from decimal import ROUND_DOWN, Decimal
 from enum import StrEnum
 from fractions import Fraction
 
 from uirasu.domain.money import CurrencyMismatchError, Money
 from uirasu.domain.offer import Offer
+from uirasu.domain.url import CanonicalUrl
 
 __all__ = [
     "OfferClassification",
     "OfferKind",
+    "Perk",
+    "PerkKind",
     "PriceBugRules",
     "classify_offer",
+    "classify_perk",
 ]
 
 _HUNDRED = Decimal(100)
@@ -49,6 +54,40 @@ def _words(text: str) -> tuple[str, ...]:
 def _contains(words: tuple[str, ...], phrase: tuple[str, ...]) -> bool:
     size = len(phrase)
     return any(words[i : i + size] == phrase for i in range(len(words) - size + 1))
+
+
+class PerkKind(StrEnum):
+    FREE_GAME = "free_game"
+    SUBSCRIPTION = "subscription"
+    APP_PROMOTION = "app_promotion"
+
+
+@dataclass(frozen=True, slots=True)
+class Perk:
+    """A benefit with no Product or price (ADR 0058)."""
+
+    title: str
+    link: CanonicalUrl
+    kind: PerkKind
+    valid_until: datetime | None = None
+
+    def __post_init__(self) -> None:
+        if not self.title.strip() or len(self.title) > 300:
+            raise ValueError("invalid Perk title")
+        if not isinstance(self.link, CanonicalUrl) or not isinstance(self.kind, PerkKind):
+            raise ValueError("expected a canonical link and Perk kind")
+        if self.valid_until is not None and self.valid_until.utcoffset() is None:
+            raise ValueError("Perk validity must include a time zone")
+
+
+def classify_perk(title: str, rules: dict[PerkKind, tuple[str, ...]]) -> PerkKind | None:
+    """Match whole phrases in declaration order, independently of the item's Niche."""
+    words = _words(title)
+    for kind, signals in rules.items():
+        for signal in signals:
+            if (phrase := _words(signal)) and _contains(words, phrase):
+                return kind
+    return None
 
 
 class OfferKind(StrEnum):

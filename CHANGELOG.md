@@ -45,9 +45,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Perks (#139) use TOML title rules and a dedicated message. Free games, subscriptions and app promotions reach the general and related Niche channels without entering product price history.
 - Enforce three watch families per free subscriber. Confirmed variants share a
   slot, pausing keeps it and deletion releases it (ADR 0084, #205).
-
 - **Shopper action (#212, ADR 0088):** every alert carries an optional `AlertMessage.action` (URL, `product` or `cart`, reason) and `link` always equals its URL; the terminal Publisher labels it "Abrir na loja" or "Abrir carrinho". No retailer documents a usable official cart link today, so every action opens the product page (research in the README); an offer seen more than 6 hours before the alert warns that the price may have changed. Uirasu never orders, submits credentials or marks a purchase. The demo runs on its scripted timeline.
 - **Variant suggestions in the watch chat (#208, #207):** `EvidenceWatchChat` shows the original's 45-day price evidence and up to three evidence-backed variants on the summary of a new or edited watch; each variant is a toggle that replaces the confirmation token, the selection is checked again on [Save] (owner, draft, target watch, evidence version, evidence under a day old for accepted variants) and anything else answers "expired" and saves nothing. A failing history lookup leaves manual setup working. `attach_watch_chat(..., aliases=..., evidence=...)` turns it on with the curated aliases and the lookup the private motor supplies.
 - **Source provenance (#138, ADR 0044)** reports each source’s first-post rate by Product Key, repeaters and delays in seconds. The most frequent sole leader suggests an upstream source. Ties leave it unknown.

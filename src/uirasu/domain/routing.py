@@ -66,6 +66,7 @@ class AlertKind(StrEnum):
     RESALE_OPPORTUNITY = "resale_opportunity"
     WATCH_MATCH = "watch_match"
     COUPON = "coupon"
+    PERK = "perk"
 
 
 @dataclass(frozen=True, slots=True)
@@ -152,7 +153,7 @@ class RoutingRule:
             self.market == market
             and self.kind is kind
             and (self.niche == ANY_NICHE or self.niche == niche)
-            and (great_deal or not self.great_deals_only)
+            and (kind is AlertKind.PERK or great_deal or not self.great_deals_only)
         )
 
 

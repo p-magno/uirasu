@@ -127,6 +127,7 @@ class RawOffer:
     store: str | None = None
     coupon: str | None = None
     payment_terms: str | None = None
+    valid_until: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
