@@ -121,7 +121,8 @@ secret: the private motor passes the token, the invite code and the flags, then 
 `/parar` (watches stay) and come back with `/start`. The intake reads updates only while the
 `enable_watch_chat` flag is on; it is off by default and while PostHog fails. A Publisher raises
 `RecipientBlockedError` when a person blocked the bot, and `my_chat_member` updates record blocks
-and unblocks.
+and unblocks. Passing `aliases=` and `evidence=` (criteria -> fresh #208 snapshot) makes the
+summaries of new and edited watches offer evidence-backed variants (`EvidenceWatchChat`).
 
 Run `uv run pytest tests/integration/test_watch_chat_intake.py tests/integration/test_telegram_watch_chat.py`
 for the offline end-to-end flow with synthetic Telegram traffic.
