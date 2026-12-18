@@ -1,3 +1,4 @@
+import type { ClickContext } from "./click-context";
 import type { TrackedLinkPath } from "./path";
 
 /** A Tracked Link as the engine pushed it. */
@@ -40,12 +41,40 @@ export async function findTrackedLink(
   };
 }
 
-/** Records one click on a Tracked Link: which link, Offer and Destination, and when. */
-export async function recordClick(db: D1Database, link: TrackedLink, at: Date): Promise<void> {
+/** Records one click on a Tracked Link: which link, Offer and Destination, when, and its context. */
+export async function recordClick(
+  db: D1Database,
+  link: TrackedLink,
+  at: Date,
+  context: ClickContext,
+): Promise<void> {
   await db
     .prepare(
-      "INSERT INTO clicks (store, code, offer_id, destination, clicked_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+      "INSERT INTO clicks (store, code, offer_id, destination, clicked_at, country, referrer_host, device_class) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
     )
-    .bind(link.store, link.code, link.offerId, link.destination, at.toISOString())
+    .bind(
+      link.store,
+      link.code,
+      link.offerId,
+      link.destination,
+      at.toISOString(),
+      context.country,
+      context.referrerHost,
+      context.deviceClass,
+    )
     .run();
+}
+
+/**
+ * Deletes clicks older than `retentionDays` before `now` (privacy note, ADR 0089).
+ * Returns how many clicks were deleted.
+ */
+export async function deleteExpiredClicks(
+  db: D1Database,
+  now: Date,
+  retentionDays: number,
+): Promise<number> {
+  const cutoff = new Date(now.getTime() - retentionDays * 86_400_000).toISOString();
+  const result = await db.prepare("DELETE FROM clicks WHERE clicked_at < ?1").bind(cutoff).run();
+  return result.meta.changes;
 }

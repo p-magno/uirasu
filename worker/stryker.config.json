@@ -3,7 +3,11 @@
   "testRunner": "vitest",
   "vitest": { "configFile": "vitest.config.ts", "related": false },
   "testFiles": ["test/unit/**/*.test.ts"],
-  "mutate": ["src/tracked-links/path.ts", "src/tracked-links/redirect-policy.ts"],
+  "mutate": [
+    "src/tracked-links/path.ts",
+    "src/tracked-links/redirect-policy.ts",
+    "src/tracked-links/click-context.ts"
+  ],
   "reporters": ["clear-text", "html", "json"],
   "thresholds": { "high": 85, "low": 70, "break": 70 },
   "tempDirName": ".stryker-tmp"

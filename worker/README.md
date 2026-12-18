@@ -2,7 +2,7 @@
 
 Cloudflare Worker with D1 for the Storefront and the Tracked Links (ADR 0045, ADR 0055, ADR 0060).
 It starts on `workers.dev` (ADR 0057). Code format, click fields and the redirect allowlist are
-proposed in ADR 0089.
+decided in ADR 0089; what a click keeps is in `docs/privacy.md`.
 
 ## Routes
 

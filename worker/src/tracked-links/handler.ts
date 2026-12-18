@@ -1,4 +1,5 @@
 import type { Env } from "../env";
+import { clickContextOf } from "./click-context";
 import { parseTrackedLinkPath } from "./path";
 import { isAllowedRedirect, type StoreHosts } from "./redirect-policy";
 import { findTrackedLink, recordClick } from "./repository";
@@ -45,7 +46,7 @@ export async function handleTrackedLink(
   }
   if (request.method === "GET") {
     try {
-      await recordClick(env.DB, link, deps.now());
+      await recordClick(env.DB, link, deps.now(), clickContextOf(request));
     } catch (error) {
       deps.log("click_record_failed", {
         store: link.store,

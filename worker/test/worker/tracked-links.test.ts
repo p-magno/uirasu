@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import worker from "../../src/index";
+import worker, { CLICK_RETENTION_DAYS, log } from "../../src/index";
+import { deleteExpiredClicks } from "../../src/tracked-links/repository";
 import { handleTrackedLink, type TrackedLinkDeps } from "../../src/tracked-links/handler";
 
 const AFFILIATE_URL = "https://s.shop.example/product/42?sub_id=telegram-general";
@@ -23,7 +24,7 @@ async function pushLink(store: string, code: string, affiliateUrl: string): Prom
 
 async function clicks(): Promise<Record<string, unknown>[]> {
   const { results } = await env.DB.prepare(
-    "SELECT store, code, offer_id, destination, clicked_at FROM clicks ORDER BY id",
+    "SELECT store, code, offer_id, destination, clicked_at, country, referrer_host, device_class FROM clicks ORDER BY id",
   ).all();
   return results;
 }
@@ -50,8 +51,33 @@ describe("Tracked Link", () => {
         offer_id: "offer-1",
         destination: "telegram-general",
         clicked_at: "2026-12-18T12:34:56.000Z",
+        country: null,
+        referrer_host: null,
+        device_class: "unknown",
       },
     ]);
+  });
+
+  it("records the country code, referrer host and device class, never the IP or User-Agent", async () => {
+    await pushLink("shop", "k3T9xQ2a", AFFILIATE_URL);
+    const request = new Request("https://uirasu.example.workers.dev/shop/k3T9xQ2a", {
+      headers: {
+        Referer: "https://www.instagram.com/p/abc?igsh=secret",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0",
+        "CF-Connecting-IP": "203.0.113.7",
+      },
+      cf: { country: "BR" },
+    }) as Request<unknown, IncomingRequestCfProperties>;
+
+    await handleTrackedLink(request, env, deps());
+
+    const [click] = await clicks();
+    expect(click).toMatchObject({
+      country: "BR",
+      referrer_host: "www.instagram.com",
+      device_class: "desktop",
+    });
+    expect(JSON.stringify(click)).not.toMatch(/203\.0\.113\.7|igsh|Chrome/);
   });
 
   it("records one click per visit", async () => {
@@ -115,5 +141,58 @@ describe("Worker entry point", () => {
     expect(response.status).toBe(404);
     expect(response.headers.get("Location")).toBeNull();
     expect(await clicks()).toEqual([]);
+  });
+});
+
+async function insertClickAt(clickedAt: string): Promise<void> {
+  await env.DB.prepare(
+    "INSERT INTO clicks (store, code, offer_id, destination, clicked_at, device_class) VALUES ('shop', 'k3T9xQ2a', 'offer-1', 'telegram-general', ?1, 'unknown')",
+  )
+    .bind(clickedAt)
+    .run();
+}
+
+describe("click retention", () => {
+  it("deletes only the clicks older than the retention period", async () => {
+    await insertClickAt("2026-01-01T00:00:00.000Z");
+    await insertClickAt("2026-12-09T23:59:59.999Z");
+    await insertClickAt("2026-12-10T00:00:00.000Z");
+    await insertClickAt("2026-12-18T00:00:00.000Z");
+
+    const deleted = await deleteExpiredClicks(env.DB, new Date("2026-12-20T00:00:00.000Z"), 10);
+
+    expect(deleted).toBe(2);
+    expect((await clicks()).map((click) => click.clicked_at)).toEqual([
+      "2026-12-10T00:00:00.000Z",
+      "2026-12-18T00:00:00.000Z",
+    ]);
+  });
+
+  it("runs the cleanup on the daily schedule with the retention period", async () => {
+    const now = Date.parse("2026-12-18T06:00:00.000Z");
+    const day = 86_400_000;
+    await insertClickAt(new Date(now - (CLICK_RETENTION_DAYS + 1) * day).toISOString());
+    await insertClickAt(new Date(now - (CLICK_RETENTION_DAYS - 1) * day).toISOString());
+
+    await worker.scheduled(
+      { scheduledTime: now, cron: "0 6 * * *", noRetry: () => undefined },
+      env,
+    );
+
+    expect(await clicks()).toHaveLength(1);
+  });
+});
+
+describe("log", () => {
+  it("writes one JSON line", () => {
+    const lines: unknown[] = [];
+    const original = console.error;
+    console.error = (line: unknown) => void lines.push(line);
+    try {
+      log("click_record_failed", { store: "shop" });
+    } finally {
+      console.error = original;
+    }
+    expect(lines).toEqual(['{"level":"error","message":"click_record_failed","store":"shop"}']);
   });
 });
