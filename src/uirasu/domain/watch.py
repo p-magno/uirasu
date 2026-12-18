@@ -24,6 +24,7 @@ __all__ = [
     "WatchMatch",
     "WatchRule",
     "find_watch_matches",
+    "searchable_tokens",
 ]
 
 _ID_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
@@ -37,6 +38,11 @@ def _fold(text: str) -> str:
 
 def _tokens(text: str) -> tuple[str, ...]:
     return tuple(_TOKEN_RE.findall(_fold(text)))
+
+
+def searchable_tokens(text: str) -> tuple[str, ...]:
+    """The accent- and case-folded words a watch compares; empty when ``text`` has none."""
+    return _tokens(text)
 
 
 def _contains_phrase(haystack: tuple[str, ...], needle: tuple[str, ...]) -> bool:
