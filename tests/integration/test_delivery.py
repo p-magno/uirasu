@@ -150,7 +150,7 @@ def test_owner_pauses_during_retry(tmp_path):
     watch = service.create(
         "owner", {"name": "Shoes", "required_words": ["shoes"]}, request_id="create"
     )
-    service.set_template(
+    templated = service.set_template(
         "owner", watch.id, "Deal {price}", expected_revision=1, request_id="template"
     )
     subscribers = SubscriberDelivery(SubscriberWatchMatcher(store), {"owner": personal("owner")})
@@ -159,7 +159,7 @@ def test_owner_pauses_during_retry(tmp_path):
     class Publisher:
         async def publish(self, destination, message):
             messages.append(message)
-            service.pause("owner", watch.id, expected_revision=watch.revision)
+            service.pause("owner", watch.id, expected_revision=templated.revision)
             raise RetryAfterError(3)
 
     engine = Engine(
