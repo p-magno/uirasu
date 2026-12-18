@@ -1,0 +1,37 @@
+{"id": 1, "title": "SSD 1TB", "expected": "hardware"}
+{"id": 2, "title": "SSD para notebook", "expected": "hardware"}
+{"id": 3, "title": "Memória RAM para notebook", "expected": "hardware"}
+{"id": 4, "title": "SSD com mouse de brinde", "expected": "hardware"}
+{"id": 5, "title": "Cooler para processador", "expected": "hardware"}
+{"id": 6, "title": "Placa de vídeo RTX", "expected": "hardware"}
+{"id": 7, "title": "Notebook com mouse", "expected": "notebooks"}
+{"id": 8, "title": "Notebook ultrafino", "expected": "notebooks"}
+{"id": 9, "title": "Notebook com SSD", "expected": "notebooks"}
+{"id": 10, "title": "Notebook com mochila", "expected": "notebooks"}
+{"id": 11, "title": "Mouse para notebook", "expected": "peripherals"}
+{"id": 12, "title": "Teclado para tablet", "expected": "peripherals"}
+{"id": 13, "title": "Mouse compatível com Galaxy", "expected": "peripherals"}
+{"id": 14, "title": "Webcam para notebook", "expected": "peripherals"}
+{"id": 15, "title": "Mouse e teclado", "expected": "peripherals"}
+{"id": 16, "title": "Camiseta Galaxy", "expected": "fashion"}
+{"id": 17, "title": "Mochila para notebook", "expected": "fashion"}
+{"id": 18, "title": "Tênis Nike", "expected": "fashion"}
+{"id": 19, "title": "Camiseta com estampa de SSD", "expected": "fashion"}
+{"id": 20, "title": "Fone Bluetooth para smartphone", "expected": "audio"}
+{"id": 21, "title": "Fone com cabo", "expected": "audio"}
+{"id": 22, "title": "JBL", "expected": "audio"}
+{"id": 23, "title": "Fone para notebook", "expected": "audio"}
+{"id": 24, "title": "Smartphone com capa", "expected": "phones"}
+{"id": 25, "title": "Celular com fone", "expected": "phones"}
+{"id": 26, "title": "iPhone", "expected": "phones"}
+{"id": 27, "title": "Smartphone Galaxy", "expected": "phones"}
+{"id": 28, "title": "Estojo para SSD", "expected": "uncategorized"}
+{"id": 29, "title": "Kit misterioso", "expected": "uncategorized"}
+{"id": 30, "title": "Capa para tablet", "expected": "uncategorized"}
+{"id": 31, "title": "Capa para iPhone", "expected": "uncategorized"}
+{"id": 32, "title": "Tablet com teclado", "expected": "tablets"}
+{"id": 33, "title": "Tablet Galaxy Tab", "expected": "tablets"}
+{"id": 34, "title": "iPad", "expected": "tablets"}
+{"id": 35, "title": "Tablet e notebook", "expected": "notebooks"}
+{"id": 36, "title": "Mouse incluso com notebook", "expected": "notebooks"}
+{"id": 37, "title": "SSD de brinde com smartphone", "expected": "phones"}

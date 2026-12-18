@@ -85,6 +85,13 @@ _MONEY_TESTS = ("tests/unit/test_money.py", "tests/property/test_money_propertie
 
 CATALOG = [
     Defect(
+        "a compatible device competes with the main product",
+        "src/uirasu/domain/primary_product.py",
+        "head = _CONTEXT.split(title, maxsplit=1)[0]",
+        "head = title",
+        ("tests/unit/test_primary_product.py",),
+    ),
+    Defect(
         "a stale offer still opens the cart",
         "src/uirasu/domain/shopper_action.py",
         "    stale = now - offer.observed_at > STALE_AFTER",
