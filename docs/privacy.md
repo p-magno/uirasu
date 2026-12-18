@@ -19,7 +19,9 @@ like any code that is not two letters.
 
 ## What it never keeps
 
-- The IP address, in any form (not even a hash).
+- The IP address, in any form (not even a hash). Cloudflare handles the visitor's IP at its edge to
+  deliver the response, as for any website it serves; the uirasu Worker code never reads it and
+  never stores it.
 - The User-Agent: only the device class read from it.
 - The full referrer address, its path or its query string: only the host.
 - Cookies, accounts or any identifier that follows a visitor from one click to the next.

@@ -26,13 +26,13 @@ The owner decided them on 2026-12-18.
 
    Because this is browsing data, `docs/privacy.md` states what is kept, why and for how long, and
    a daily cleanup deletes clicks past the retention period.
-4. **Click retention:** clicks are kept for 395 days (13 months), then the daily cleanup deletes
-   them.
 3. **Redirect allowlist in the Worker code:** a stored Affiliate Link is followed only when it is
    `https`, carries no credentials or port, and its host is one of the store's hosts listed in
    `worker/src/tracked-links/stores.ts`. The list starts empty: a store enters in a pull request
    that cites the reading of its program's linking rules (ADR 0045); Amazon stays out (ADR 0064).
    Anything else answers 404.
+4. **Click retention:** clicks are kept for 395 days (13 months), then the daily cleanup deletes
+   them.
 
 **User rationale:** Motivo do dono: (a preencher)
 
