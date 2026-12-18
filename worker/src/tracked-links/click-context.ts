@@ -30,6 +30,9 @@ export function deviceClassOf(userAgent: string | null): DeviceClass {
   return "unknown";
 }
 
+/** Longest host name DNS allows; a longer referrer host is cut to this length. */
+export const MAX_REFERRER_HOST_LENGTH = 253;
+
 /** Keeps only the host of an `http` or `https` referrer, such as `instagram.com`; never its path or query. */
 export function referrerHostOf(referrer: string | null): string | null {
   let url: URL;
@@ -41,7 +44,7 @@ export function referrerHostOf(referrer: string | null): string | null {
   if (url.protocol !== "https:" && url.protocol !== "http:") {
     return null;
   }
-  return url.hostname;
+  return url.hostname.slice(0, MAX_REFERRER_HOST_LENGTH);
 }
 
 /**

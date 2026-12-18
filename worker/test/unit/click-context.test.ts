@@ -4,6 +4,7 @@ import {
   clickContextOf,
   countryOf,
   deviceClassOf,
+  MAX_REFERRER_HOST_LENGTH,
   referrerHostOf,
 } from "../../src/tracked-links/click-context";
 
@@ -63,11 +64,20 @@ describe("referrerHostOf", () => {
     expect(referrerHostOf(referrer)).toBeNull();
   });
 
+  it("cuts a host longer than 253 characters", () => {
+    const label = "a".repeat(60);
+    const host = [label, label, label, label, label].join(".");
+    expect(host.length).toBeGreaterThan(MAX_REFERRER_HOST_LENGTH);
+
+    expect(referrerHostOf(`https://${host}/p`)).toBe(host.slice(0, MAX_REFERRER_HOST_LENGTH));
+    expect(referrerHostOf(`https://${host.slice(0, 253)}/p`)).toBe(host.slice(0, 253));
+  });
+
   it("never keeps a path, a query or credentials", async () => {
     await fc.assert(
       fc.property(fc.webUrl({ withQueryParameters: true, withFragments: true }), (referrer) => {
         const host = referrerHostOf(referrer);
-        expect(host).toBe(new URL(referrer).hostname);
+        expect(host).toBe(new URL(referrer).hostname.slice(0, MAX_REFERRER_HOST_LENGTH));
         expect(host).not.toMatch(/[/?#@:]/);
       }),
     );

@@ -11,7 +11,7 @@ keeps, why and for how long.
 | Offer and Destination | an Offer id, `telegram-general` | Which channel and which deal brought the visit (ADR 0046) |
 | Time | `2026-12-18T12:34:56Z` | Clicks per day; joining with commissions that arrive later |
 | Country | `BR` (two-letter code from Cloudflare) | Whether visits come from the audience in Brazil |
-| Referrer host | `instagram.com` (host only) | Which network sent the visit when there is no Destination tag |
+| Referrer host | `instagram.com` (host only, at most 253 characters) | Which network sent the visit when there is no Destination tag |
 | Device class | `mobile`, `desktop`, `tablet`, `bot`, `unknown` | Leaving link previews and crawlers out of the counts |
 
 Cloudflare's special country codes are kept as unknown: `XX` (country not known) and `T1` (Tor),
