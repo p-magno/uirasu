@@ -10,6 +10,7 @@ decided in ADR 0090; what a click keeps is in `docs/privacy.md`.
 | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
 | `GET /<store>/<code>`                            | Records the click (link, Offer, Destination, time) and redirects with HTTP 302 to the stored Affiliate Link. Unknown codes, and links outside the store's hosts, answer 404. | #140  |
 | Storefront and link-in-bio pages                 | Not yet                                                                                                                                                                      | #141  |
+| Daily cron (06:00 UTC)                           | Deletes clicks older than 395 days (`CLICK_RETENTION_DAYS`, ADR 0090)                                                                                                        | #140  |
 | Authenticated push of Offers, links and removals | Not yet                                                                                                                                                                      | #142  |
 
 No store goes through Tracked Links yet: `src/tracked-links/stores.ts` lists a store only after its

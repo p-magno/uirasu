@@ -4,8 +4,7 @@ import { deleteExpiredClicks } from "./tracked-links/repository";
 import { STORE_HOSTS } from "./tracked-links/stores";
 
 /**
- * Days a click is kept before the daily cleanup deletes it. PROPOSED in #140 and waiting
- * for the owner's decision (ADR 0090, docs/privacy.md).
+ * Days a click is kept before the daily cleanup deletes it (ADR 0090, docs/privacy.md).
  */
 export const CLICK_RETENTION_DAYS = 395;
 

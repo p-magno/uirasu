@@ -26,6 +26,8 @@ The owner decided them on 2026-12-18.
 
    Because this is browsing data, `docs/privacy.md` states what is kept, why and for how long, and
    a daily cleanup deletes clicks past the retention period.
+4. **Click retention:** clicks are kept for 395 days (13 months), then the daily cleanup deletes
+   them.
 3. **Redirect allowlist in the Worker code:** a stored Affiliate Link is followed only when it is
    `https`, carries no credentials or port, and its host is one of the store's hosts listed in
    `worker/src/tracked-links/stores.ts`. The list starts empty: a store enters in a pull request
@@ -43,6 +45,7 @@ The owner decided them on 2026-12-18.
 - **Click record:** only link, Offer, Destination and time (no browsing data, but no way to tell
   bots, countries or referring sites apart); the fields above plus the IP address or its hash to
   drop repeated clicks (more precise, but personal data that needs a privacy policy and more care).
+- **Retention:** no other period was put to the owner; 395 days was proposed in #140 and accepted.
 - **Allowlist:** trust the authenticated push and only require `https` (less code, but a leaked
   secret turns the Worker into an open redirect); a host list in a D1 table changed by the push
   (no pull request per store, but the protection goes with the push secret).
@@ -55,5 +58,5 @@ The owner decided them on 2026-12-18.
   leave them out.
 - Until a store is listed, every Tracked Link answers 404: no store's links go through the Worker
   before its rules are read.
-- The click retention period is not settled by any ADR: #140 proposes 395 days (13 months) and
-  the owner decides it before the Worker is deployed.
+- A click older than 395 days is gone: reports and the learned Offer Score (ADR 0048) work on at
+  most 13 months of clicks.

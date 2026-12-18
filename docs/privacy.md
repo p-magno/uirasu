@@ -23,9 +23,7 @@ keeps, why and for how long.
 
 ## How long
 
-Clicks are deleted by a daily cleanup once they are older than the retention period.
-**Proposed: 395 days (13 months)**, long enough to compare a month with the same month of the year
-before and to join clicks with commissions that arrive 30 to 60 days after the sale (ADR 0046).
-This period waits for the owner's decision before the Worker is deployed.
+Clicks are kept for **395 days (13 months)** (ADR 0090). A daily cleanup deletes every click older
+than that.
 
 The Tracked Links themselves (store, code, Affiliate Link, Offer, Destination) hold no visitor data.
