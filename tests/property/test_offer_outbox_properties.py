@@ -25,7 +25,7 @@ CURRENCIES = ("BRL", "USD", "EUR", "JPY", "KWD")
 
 @st.composite
 def money(draw: st.DrawFn) -> Money:
-    """Positive amounts with up to four decimals, worth at least one minor unit once rounded."""
+    """Amounts with up to four decimals, from one minor unit up (ADR 0091)."""
     currency = draw(st.sampled_from(CURRENCIES))
     amount = draw(
         st.decimals(
@@ -37,7 +37,7 @@ def money(draw: st.DrawFn) -> Money:
         )
     )
     value = Money(amount, currency)
-    assume(value.quantized().is_positive)
+    assume(value.amount >= Decimal(1).scaleb(-value.minor_units))
     return value
 
 
@@ -73,3 +73,18 @@ def test_every_line_is_valid_and_keeps_the_price_in_whole_minor_units(
     exact = Decimal(written["amount_minor"]).scaleb(-price.minor_units)
     assert (exact, written["currency"]) == (price.quantized().amount, price.currency)
     assert line["written_at"] == "2026-12-18T12:00:00Z"
+
+
+@pytest.mark.property
+@given(
+    currency=st.sampled_from(CURRENCIES),
+    fraction=st.decimals(
+        min_value=Decimal("0.0001"), max_value=Decimal("0.9999"), places=4, allow_nan=False
+    ),
+)
+def test_a_positive_amount_below_one_minor_unit_is_refused(
+    currency: str, fraction: Decimal
+) -> None:
+    one = Decimal(1).scaleb(-Money(Decimal(1), currency).minor_units)
+    with pytest.raises(ValueError, match="minor unit"):
+        AlertFacts(price=Money(fraction * one, currency))

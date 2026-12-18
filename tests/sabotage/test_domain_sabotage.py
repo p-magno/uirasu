@@ -24,7 +24,8 @@ and a replayed Telegram update has one effect (ADR 0086, ADR 0087); Source Prove
 only a sole first poster votes for an upstream and a tie names none (ADR 0044); and the Offer
 Score, where a missing criterion is left out instead of counting as zero and every sub-score
 stays from 0 to 100 (ADR 0059); and the Offer Outbox, where an edit adds the next revision of the
-same publication and every amount is written in whole minor units, never zero (ADR 0091).
+same publication, a cut line is never written after, a publication id is checked before the line
+is written, and every amount is at least one whole minor unit (ADR 0091).
 
 The child pytest runs isolated from the parent: ``PYTEST_ADDOPTS`` and coverage variables are
 removed, the coverage plugin is disabled, and ``PYTHONPATH`` points at the copy.
@@ -917,10 +918,24 @@ CATALOG = [
         _OUTBOX_TESTS,
     ),
     Defect(
-        "an alert fact below one minor unit is accepted and written as zero",
+        "an alert fact below one minor unit is accepted when it rounds up to one",
         "src/uirasu/ports/publisher.py",
+        "            if value.amount < Decimal(1).scaleb(-value.minor_units):",
         "            if not value.quantized().is_positive:",
-        "            if not value.is_positive:",
+        _OUTBOX_TESTS,
+    ),
+    Defect(
+        "an Offer Outbox write lands after a cut line and makes it invalid JSON",
+        "src/uirasu/adapters/offer_outbox_publisher.py",
+        '        if outbox.read(1) != b"\\n":',
+        "        if False:",
+        _OUTBOX_TESTS,
+    ),
+    Defect(
+        "an Offer Outbox line is written for a publication id the engine refuses",
+        "src/uirasu/adapters/offer_outbox_publisher.py",
+        "            check_ids(\n",
+        "            (lambda *_, **__: None)(\n",
         _OUTBOX_TESTS,
     ),
 ]

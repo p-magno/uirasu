@@ -21,6 +21,7 @@ Offer Outbox; a Publisher that shows text ignores it.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Protocol, runtime_checkable
 
 from uirasu.domain.money import Money
@@ -77,7 +78,7 @@ class AlertFacts:
                 continue
             if not isinstance(value, Money):
                 raise TypeError(f"{name} must be Money, got {type(value).__name__}.")
-            if not value.quantized().is_positive:  # the Offer Outbox writes whole minor units
+            if value.amount < Decimal(1).scaleb(-value.minor_units):  # ADR 0091: at least 1
                 raise ValueError(f"{name} must be at least one minor unit, got {value}.")
 
 

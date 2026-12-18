@@ -10,7 +10,11 @@ from __future__ import annotations
 import asyncio
 import importlib.util
 import json
+import logging
+import shutil
+import subprocess
 import sys
+import threading
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -20,12 +24,16 @@ import pytest
 from jsonschema import Draft202012Validator, FormatChecker
 from jsonschema.exceptions import ValidationError
 
+from uirasu.adapters import offer_outbox_publisher as outbox_module
 from uirasu.adapters.offer_outbox_publisher import (
     SCHEMA_VERSION,
+    OfferOutboxDamagedError,
     OfferOutboxPublisher,
     offer_outbox_publisher,
     outbox_line,
 )
+from uirasu.app.runner import main as run_main
+from uirasu.demo import DEFAULT_CONFIG
 from uirasu.domain.anomaly import PriceAnomaly
 from uirasu.domain.coupon import Coupon
 from uirasu.domain.money import MARKET_BR, Money
@@ -34,6 +42,7 @@ from uirasu.domain.routing import AlertKind, Destination, DestinationKind
 from uirasu.domain.seller import ReliabilityLevel, SellerReliability
 from uirasu.formatting.formatter import Formatter
 from uirasu.plugins import PUBLISHERS, available, load_publisher
+from uirasu.ports.offer_repository import Publication
 from uirasu.ports.publisher import AlertMessage, PublicationNotFoundError
 
 pytestmark = pytest.mark.integration
@@ -280,6 +289,133 @@ class TestPublisher:
             assert_valid(tmp_path / contract.PUBLIC.target)
 
         asyncio.run(scenario())
+
+
+class TestFailures:
+    """Review of e28ceb7: cancellation, cut lines, long targets (ADR 0091)."""
+
+    def test_a_cancelled_edit_finishes_its_write_before_the_next_edit_reads(
+        self, publisher: OfferOutboxPublisher, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        entered, release = threading.Event(), threading.Event()
+        write = outbox_module._append
+        calls: list[int] = []
+
+        def slow_first_edit(path: Path, line: dict[str, Any]) -> None:
+            calls.append(line["revision"])
+            if len(calls) == 1:  # the first edit's thread waits here, holding the write lock
+                entered.set()
+                release.wait(5)
+            write(path, line)
+
+        async def scenario() -> None:
+            publication_id = await publisher.publish(OUTBOX, offer_message())
+            monkeypatch.setattr(outbox_module, "_append", slow_first_edit)
+            first = asyncio.create_task(publisher.edit(publication_id, offer_message()))
+            await asyncio.to_thread(entered.wait, 5)
+            first.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await first
+            second = asyncio.create_task(publisher.edit(publication_id, offer_message()))
+            await asyncio.sleep(0.05)  # the second edit is waiting for the lock, not reading
+            release.set()
+            await second
+
+        asyncio.run(scenario())
+        revisions = [line["revision"] for line in assert_valid(tmp_path / "out" / "offers.jsonl")]
+        assert revisions == [1, 2, 3]
+
+    def test_a_cut_last_line_stops_every_write_and_keeps_the_file(
+        self, publisher: OfferOutboxPublisher, tmp_path: Path
+    ) -> None:
+        async def scenario() -> None:
+            publication_id = await publisher.publish(OUTBOX, offer_message())
+            path = tmp_path / "out" / "offers.jsonl"
+            with path.open("ab") as outbox:  # a write that failed half-way
+                outbox.write(b'{"schema_version":"1.0.0","publica')
+            before = path.read_bytes()
+            with pytest.raises(OfferOutboxDamagedError, match="incomplete line"):
+                await publisher.publish(OUTBOX, offer_message())
+            with pytest.raises(OfferOutboxDamagedError):
+                await publisher.edit(publication_id, offer_message())
+            assert path.read_bytes() == before
+            VALIDATOR.validate(json.loads(before.splitlines()[0]))
+
+        asyncio.run(scenario())
+
+    def test_an_empty_file_takes_the_first_line(
+        self, publisher: OfferOutboxPublisher, tmp_path: Path
+    ) -> None:
+        path = tmp_path / "out" / "offers.jsonl"
+        path.parent.mkdir()
+        path.touch()
+        asyncio.run(publisher.publish(OUTBOX, offer_message()))
+        assert len(assert_valid(path)) == 1
+
+    def test_a_target_too_long_for_the_engine_is_refused_before_writing(
+        self, publisher: OfferOutboxPublisher, tmp_path: Path
+    ) -> None:
+        longest = "o" * 154 + ".jsonl"  # 160 characters: the id has 200, the engine's limit
+        too_long = "o" * 155 + ".jsonl"
+        fits = Destination("video-outbox", DestinationKind.THIRD_PARTY, "offer_outbox", longest)
+        refused = Destination("video-outbox", DestinationKind.THIRD_PARTY, "offer_outbox", too_long)
+        publication_id = asyncio.run(publisher.publish(fits, offer_message()))
+        assert len(publication_id) == 200
+        Publication(fits.id, publication_id, T0)  # the engine stores it
+        with pytest.raises(ValueError, match="shorter path"):
+            asyncio.run(publisher.publish(refused, offer_message()))
+        assert not (tmp_path / too_long).exists()
+
+
+def test_the_sample_outbox_file_stays_out_of_git() -> None:
+    if shutil.which("git") is None or not (ROOT / ".git").exists():
+        pytest.skip("needs the git checkout")
+    example = (ROOT / "config" / "examples" / "routing.toml").read_text("utf-8")
+    target = example.split('publisher = "offer_outbox"')[1].split('"')[1]
+    ignored = subprocess.run(  # noqa: S603 - fixed arguments
+        ["git", "check-ignore", "--quiet", target],  # noqa: S607 - git from PATH
+        cwd=ROOT,
+        check=False,
+    )
+    assert ignored.returncode == 0, f"{target} is not ignored by git"
+
+
+def test_the_runner_loads_the_plugin_and_writes_valid_lines(tmp_path: Path) -> None:
+    """The real path: routing.toml names the plugin, the runner loads it by entry point."""
+    config = tmp_path / "config"
+    shutil.copytree(DEFAULT_CONFIG, config)
+    outbox = tmp_path / "outbox" / "offers.jsonl"
+    with (config / "routing.toml").open("a", encoding="utf-8") as routing:
+        routing.write(
+            f"""
+[[destinations]]
+id = "video-outbox"
+kind = "third_party"
+publisher = "offer_outbox"
+target = '{outbox}'
+
+[[rules]]
+market = "BR"
+niche = "*"
+classification = "promotion"
+destinations = ["video-outbox"]
+
+[[rules]]
+market = "BR"
+niche = "*"
+classification = "resale_opportunity"
+destinations = ["video-outbox"]
+"""
+        )
+    arguments = ["--config", str(config), "--once", "--affiliator", "example"]
+    try:
+        assert run_main([*arguments, "--database", str(tmp_path / "state.db")]) == 0
+    finally:
+        logging.getLogger().handlers.clear()
+    written = assert_valid(outbox)
+    assert {line["destination_id"] for line in written} == {"video-outbox"}
+    assert {line["schema_version"] for line in written} == {SCHEMA_VERSION}
+    assert all("tag=demo-20" in line["link"] for line in written)  # a third-party Destination
 
 
 def test_the_plugin_is_registered() -> None:

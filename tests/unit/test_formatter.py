@@ -563,11 +563,17 @@ class TestAlertFacts:
             ("reference_price", brl("0.00"), ValueError),
             ("median_price", brl("-1.00"), ValueError),
             ("price", brl("0.004"), ValueError),
+            ("price", brl("0.009"), ValueError),
+            ("median_price", Money(Decimal("0.9"), "JPY"), ValueError),
         ],
     )
     def test_invalid_facts_are_refused(self, field: str, value: object, error: type) -> None:
         with pytest.raises(error):
             AlertFacts(**{field: value})  # type: ignore[arg-type]
+
+    def test_one_minor_unit_is_the_smallest_fact(self) -> None:
+        assert AlertFacts(price=brl("0.01")).price == brl("0.01")
+        assert AlertFacts(price=Money(Decimal("1"), "JPY")).price is not None
 
     def test_a_message_refuses_facts_of_another_type(self) -> None:
         with pytest.raises(TypeError, match="facts"):
