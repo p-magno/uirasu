@@ -100,6 +100,10 @@ _Avoid_: Dispatch rule, channel mapping
 A keyword-based alert policy (required whole words/phrases, optional exclusions, optional maximum **Money** price, **Niche**, and retailer filters) that sends a dedicated watch alert to configured **Destinations** whenever an **Offer** matches, independent of **Curated Item** resale tracking.
 _Avoid_: Saved search, filter, resale item
 
+**Subscriber Watch**:
+A **Watch Rule**'s matching criteria owned by one subscriber, who is its only recipient: it names no **Destination**, cannot reach an editorial channel or another subscriber, and can be created, edited, paused, resumed and deleted only by its owner. It is kept apart from editorial configuration and survives restarts.
+_Avoid_: Subscription, personal channel, user rule
+
 **Single-Channel Store**:
 A store whose affiliate rules forbid the same **Offer** in two channels for the same audience, so each of its **Offers** reaches one third-party **Destination** only: a **Great Deal** the general channel, any other **Offer** its niche channel.
 _Avoid_: Exclusive store, one-channel shop

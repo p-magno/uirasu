@@ -42,6 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Subscriber Watches (#202):** owner-scoped watches in a dedicated SQLite store in WAL mode (`SqliteSubscriberWatchStore`, its own migrations and application id, so it refuses the editorial state file), with the `SubscriberWatchRepository` port, the `SubscriberWatches` workflow (create, list, show, edit, pause, resume, delete) and a `SubscriberWatchMatcher` that keeps the last watches read when the store is locked. They reuse the #188 matching through the new `WatchCriteria`, never carry a recipient, refuse fields that pick one, make repeated requests idempotent by `request_id`, and refuse stale revisions. `watches.toml` rules are unchanged. Delivery to the owner is left to #210.
 - `FeatureFlagPort`, `InMemoryFeatureFlags`, `PostHogFeatureFlags` (local evaluation with cache and fail-safe fallback), `OpsAlertPort`, `InMemoryOpsAlerts`, `TelegramAdminAlerts`, and `OpsWatcher` with `ShadowActionStore` (3A safe kill switches + 3C shadow mode for false-positive measurement), plus optional hooks in `Engine` (`enable_coupons`) and `runner.run_once` (#199, #200, ADR 0074).
 - Telegram long polling with one local reader per token, restart-safe cursor and private sender checks (#209).
 - Thirteen verified Brazilian vertical retailers in `domain/url.py`, `domain/coupon.py`, and `formatting/formatter.py` (`epocacosmeticos`, `amobeleza`, `paguemenos`, `drogasil`, `drogaraia`, `casasbahia`, `pontofrio`, `extra`, `vivo`, `asus`, `telhanorte`, `lojadomecanico`, `nuuvem`).

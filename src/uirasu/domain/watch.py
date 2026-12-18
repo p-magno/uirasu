@@ -20,6 +20,7 @@ from uirasu.domain.money import Market, Money
 from uirasu.domain.offer import Offer
 
 __all__ = [
+    "WatchCriteria",
     "WatchMatch",
     "WatchRule",
     "find_watch_matches",
@@ -76,14 +77,16 @@ def _check_id_set(values: object, what: str) -> frozenset[str]:
 
 
 @dataclass(frozen=True, slots=True)
-class WatchRule:
-    """A keyword watchlist rule targeting one or more Destinations."""
+class WatchCriteria:
+    """What a watch looks for in an Offer, shared by every kind of watch (ADR 0068, ADR 0076).
 
-    id: str
-    name: str
+    Whole-word / contiguous-phrase matching on the accent- and case-folded title, excluded words,
+    an optional price ceiling in the market currency, and optional Niche and retailer filters.
+    It carries no Destination: who receives a match is decided by the watch that owns it.
+    """
+
     market: Market
     required_words: tuple[str, ...]
-    destinations: tuple[str, ...]
     excluded_words: tuple[str, ...] = ()
     max_price: Money | None = None
     niches: frozenset[str] = frozenset()
@@ -96,9 +99,6 @@ class WatchRule:
     )
 
     def __post_init__(self) -> None:
-        _check_identifier(self.id, "id")
-        if not isinstance(self.name, str) or not self.name.strip():
-            raise ValueError("name must be a non-empty string.")
         if not isinstance(self.market, Market):
             raise ValueError("market must be a Market.")
         req_phrases = _check_phrases(self.required_words, "required_words", allow_empty=False)
@@ -107,16 +107,6 @@ class WatchRule:
         object.__setattr__(self, "excluded_words", tuple(self.excluded_words))
         object.__setattr__(self, "_required_phrases", req_phrases)
         object.__setattr__(self, "_excluded_phrases", exc_phrases)
-        if isinstance(self.destinations, str | bytes) or not isinstance(
-            self.destinations, Iterable
-        ):
-            raise ValueError("destinations must be a collection of destination ids.")
-        dests = tuple(_check_identifier(d, "destinations") for d in self.destinations)
-        if not dests:
-            raise ValueError("a watch rule needs at least one destination.")
-        if len(set(dests)) != len(dests):
-            raise ValueError("a watch rule lists a destination twice.")
-        object.__setattr__(self, "destinations", dests)
         if self.max_price is not None:
             if not isinstance(self.max_price, Money) or not self.max_price.is_positive:
                 raise ValueError("max_price must be a positive Money.")
@@ -146,6 +136,59 @@ class WatchRule:
         if not all(_contains_phrase(title_tokens, phrase) for phrase in self._required_phrases):
             return False
         return not any(_contains_phrase(title_tokens, phrase) for phrase in self._excluded_phrases)
+
+
+@dataclass(frozen=True, slots=True)
+class WatchRule:
+    """An operator's keyword rule targeting one or more Destinations (``watches.toml``)."""
+
+    id: str
+    name: str
+    market: Market
+    required_words: tuple[str, ...]
+    destinations: tuple[str, ...]
+    excluded_words: tuple[str, ...] = ()
+    max_price: Money | None = None
+    niches: frozenset[str] = frozenset()
+    retailers: frozenset[str] = frozenset()
+    _criteria: WatchCriteria = field(init=False, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        _check_identifier(self.id, "id")
+        if not isinstance(self.name, str) or not self.name.strip():
+            raise ValueError("name must be a non-empty string.")
+        criteria = WatchCriteria(
+            market=self.market,
+            required_words=self.required_words,
+            excluded_words=self.excluded_words,
+            max_price=self.max_price,
+            niches=self.niches,
+            retailers=self.retailers,
+        )
+        object.__setattr__(self, "required_words", criteria.required_words)
+        object.__setattr__(self, "excluded_words", criteria.excluded_words)
+        object.__setattr__(self, "niches", criteria.niches)
+        object.__setattr__(self, "retailers", criteria.retailers)
+        object.__setattr__(self, "_criteria", criteria)
+        if isinstance(self.destinations, str | bytes) or not isinstance(
+            self.destinations, Iterable
+        ):
+            raise ValueError("destinations must be a collection of destination ids.")
+        dests = tuple(_check_identifier(d, "destinations") for d in self.destinations)
+        if not dests:
+            raise ValueError("a watch rule needs at least one destination.")
+        if len(set(dests)) != len(dests):
+            raise ValueError("a watch rule lists a destination twice.")
+        object.__setattr__(self, "destinations", dests)
+
+    @property
+    def criteria(self) -> WatchCriteria:
+        """The matching criteria of this rule, the same type a subscriber watch uses."""
+        return self._criteria
+
+    def matches(self, offer: Offer, *, niche: str | None = None) -> bool:
+        """Whether ``offer`` satisfies market, filters, price cap, and whole-word rules."""
+        return self.criteria.matches(offer, niche=niche)
 
 
 @dataclass(frozen=True, slots=True)
