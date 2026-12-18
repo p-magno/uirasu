@@ -68,6 +68,10 @@ _WATCH_TEMPLATE_TESTS = (
     "tests/integration/test_watch_templates.py",
     "tests/property/test_watch_template_properties.py",
 )
+_WATCH_CHAT_TESTS = (
+    "tests/unit/test_watch_chat.py",
+    "tests/property/test_watch_chat_properties.py",
+)
 _MONEY_TESTS = ("tests/unit/test_money.py", "tests/property/test_money_properties.py")
 
 CATALOG = [
@@ -629,6 +633,55 @@ CATALOG = [
         "            if rendered:\n                return rendered",
         "            return rendered",
         _WATCH_TEMPLATE_TESTS,
+    ),
+    Defect(
+        "a replaced or foreign watch chat summary can still be confirmed",
+        "src/uirasu/app/watch_chat.py",
+        "        if pending is None or pending.token != token:\n            return self._expired()",
+        "        if pending is None:\n            return self._expired()",
+        _WATCH_CHAT_TESTS,
+    ),
+    Defect(
+        "a watch chat button from an older revision still acts",
+        "src/uirasu/app/watch_chat.py",
+        "        if watch is None or watch.revision != expected:",
+        "        if watch is None:",
+        _WATCH_CHAT_TESTS,
+    ),
+    Defect(
+        "a repeated watch chat confirmation is not recognized",
+        "src/uirasu/app/watch_chat.py",
+        "            if token in done:",
+        "            if False:",
+        _WATCH_CHAT_TESTS,
+    ),
+    Defect(
+        "a watch chat confirmation gets a new store request id each time",
+        "src/uirasu/ports/watch_chat.py",
+        '        return f"chat-{self.token}"',
+        '        return f"chat-{id(self)}"',
+        _WATCH_CHAT_TESTS,
+    ),
+    Defect(
+        "a watch chat pause or resume omits the revision",
+        "src/uirasu/app/watch_chat.py",
+        "            watch = operation(owner, watch_id, expected_revision=expected)",
+        "            watch = operation(owner, watch_id)",
+        _WATCH_CHAT_TESTS,
+    ),
+    Defect(
+        "a watch chat delete omits the revision",
+        "src/uirasu/app/watch_chat.py",
+        "        deleted = self.watches.delete(owner, watch_id, expected_revision=revision)",
+        "        deleted = self.watches.delete(owner, watch_id)",
+        _WATCH_CHAT_TESTS,
+    ),
+    Defect(
+        "a suggested variant is added without the owner's tap",
+        "src/uirasu/app/watch_chat.py",
+        "            accepted = tuple(s for s in pending.suggestions if s.key in pending.accepted)",
+        "            accepted = pending.suggestions",
+        _WATCH_CHAT_TESTS,
     ),
 ]
 
