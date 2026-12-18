@@ -1,0 +1,139 @@
+"""Dispatch owner-only alerts through a trusted, injected private address book."""
+
+import asyncio
+import logging
+import re
+from collections import Counter
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field, replace
+from hashlib import sha256
+from types import MappingProxyType
+from typing import TYPE_CHECKING
+
+from uirasu.app.subscriber_watches import SubscriberWatchMatcher
+from uirasu.domain.offer import Offer
+from uirasu.domain.routing import AlertKind, Destination
+from uirasu.domain.subscriber_watch import SubscriberWatchMatch
+from uirasu.ports.offer_repository import Publication, PublishedAlert
+from uirasu.ports.subscriber_watches import WatchStoreBusyError
+
+if TYPE_CHECKING:
+    from uirasu.app.engine import Engine
+
+_log = logging.getLogger(__name__)
+
+
+def is_subscriber_receipt(destination_id: str) -> bool:
+    return re.fullmatch(r"subscriber-[a-f0-9]{48}", destination_id) is not None
+
+
+@dataclass
+class SubscriberDelivery:
+    """The address book binds each authenticated owner to one private destination.
+
+    Drain before closing publishers or repositories. Watch publications are receipts
+    only and never participate in operator edits.
+    """
+
+    matcher: SubscriberWatchMatcher
+    recipients: Mapping[str, Destination]
+    _pending: dict[tuple[str, str, str], asyncio.Task[None]] = field(
+        default_factory=dict, init=False
+    )
+
+    def __post_init__(self) -> None:
+        valid = {
+            owner: d for owner, d in self.recipients.items() if d.is_personal and d.id == owner
+        }
+        counts = Counter(d.target.strip() for d in valid.values())
+        self.recipients = MappingProxyType(
+            {owner: d for owner, d in valid.items() if counts[d.target.strip()] == 1}
+        )
+
+    def dispatch(
+        self,
+        engine: "Engine",
+        source: str,
+        post_id: str,
+        offer: Offer,
+        niche: str,
+        price_bug: bool,
+        served: set[str],
+        evidence: Callable[[], tuple[str, ...]],
+    ) -> None:
+        details = None
+        for match in self.matcher.matches(offer, niche=niche):
+            owner = match.recipient
+            destination = self.recipients.get(owner)
+            if destination is None:
+                continue
+            receipt = "subscriber-" + sha256(owner.encode()).hexdigest()[:48]
+            key = (source, post_id, receipt)
+            if receipt in served or key in self._pending:
+                continue
+            if details is None:
+                try:
+                    details = evidence()
+                except Exception as error:
+                    _log.warning("History unavailable", extra={"error_type": type(error).__name__})
+                    details = ()
+            task = asyncio.create_task(
+                self._send(engine, key, match, destination, niche, price_bug, details)
+            )
+            self._pending[key] = task
+            task.add_done_callback(lambda _, k=key: self._pending.pop(k, None))
+
+    async def drain(self) -> None:
+        while self._pending:
+            await asyncio.wait(tuple(self._pending.values()))
+
+    async def _send(
+        self,
+        engine: "Engine",
+        key: tuple[str, str, str],
+        match: SubscriberWatchMatch,
+        destination: Destination,
+        niche: str,
+        price_bug: bool,
+        details: tuple[str, ...],
+    ) -> None:
+        source, post_id, receipt = key
+        try:
+            queues = engine.delivery
+            offer = match.offer
+            if queues is None or offer.url is None:
+                return
+            line = engine.formatter.subscriber_watch_line(match)
+            base = engine.formatter.alert(
+                offer,
+                kind=AlertKind.PROMOTION,
+                link=offer.url.value,
+                niche=niche,
+                price_bug=price_bug,
+                details=(line, *details),
+            )
+            message = replace(base, kind=AlertKind.WATCH_MATCH)
+            publisher = engine.publishers[destination.publisher]
+
+            async def publish() -> str | None:
+                current = self.matcher.repository.get(destination.id, match.watch.id)
+                if current != match.watch or current.owner != destination.id:
+                    return None
+                return await publisher.publish(destination, message)
+
+            # A locked watch store is momentary: retry the re-read, which runs before sending.
+            retry = replace(engine.retry, transient=(*engine.retry.transient, WatchStoreBusyError))
+            sent = await queues.call(destination, publish, retry)
+            if sent is not None:
+                engine.offers.add_publication(
+                    source,
+                    post_id,
+                    Publication(
+                        receipt,
+                        sent,
+                        engine.clock(),
+                        PublishedAlert(AlertKind.WATCH_MATCH, watch_rule_id=match.watch.id),
+                    ),
+                )
+        except Exception as error:
+            _log.warning("Subscriber delivery failed", extra={"error_type": type(error).__name__})

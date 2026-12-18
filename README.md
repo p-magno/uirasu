@@ -63,6 +63,24 @@ External domain rules (niches, seller thresholds, sample curated items, routing)
 
 ---
 
+### Optional delivery queues
+
+Inject one `DeliveryQueues` per bot into `Engine.delivery` with explicit bot and target
+intervals in seconds. Ready editorial and personal sends alternate. Publishers can
+raise `RetryAfterError(seconds, bot_wide=...)` to defer one target or the entire bot.
+The default Engine keeps direct delivery.
+
+For owner alerts, inject `SubscriberDelivery` into `Engine.subscribers` with a
+`SubscriberWatchMatcher` and a trusted mapping from authenticated owner IDs to
+personal destinations. Each destination ID must equal its owner ID and its target
+must be private and unique. The caller verifies transport ownership. The Engine
+checks the watch again before each attempt. Await `subscribers.drain()` before
+closing the event loop, stores or publishers. Pending tasks live in memory.
+Saved receipts suppress replay, but a lost acknowledgement can still cause a
+duplicate. Operator edits skip subscriber receipts.
+
+Run `uv run pytest tests/integration/test_delivery.py` for the offline burst simulation.
+
 ## Release Roadmap
 
 Uirasu is organized into five incremental milestones ([ADR 0010](./docs/adr/0010-incremental-release-cuts-and-international-expansion.md)):

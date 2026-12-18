@@ -541,6 +541,20 @@ CATALOG = [
         ("tests/integration/test_engine.py",),
     ),
     Defect(
+        "personal sends monopolize ready delivery slots",
+        "src/uirasu/app/delivery.py",
+        "self._personal = not personal",
+        "self._personal = True",
+        ("tests/integration/test_delivery.py",),
+    ),
+    Defect(
+        "a subscriber retry ignores a paused watch",
+        "src/uirasu/app/subscriber_delivery.py",
+        "if current != match.watch or current.owner != destination.id:",
+        "if current.owner != destination.id:",
+        ("tests/integration/test_delivery.py",),
+    ),
+    Defect(
         "a subscriber reads or changes another owner's watch",
         "src/uirasu/adapters/sqlite_subscriber_watches.py",
         'f"SELECT {_COLUMNS} FROM subscriber_watches WHERE id = ? AND owner_id = ?",',
