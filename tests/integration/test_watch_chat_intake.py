@@ -99,7 +99,9 @@ def test_one_row_per_telegram_user(tmp_path):
             registry.join(ANA + 1, now=T0)  # a repeated owner id is never merged
         with pytest.raises(ValueError, match="positive"):
             registry.find(-100)
-        assert new_owner_id() != new_owner_id()
+        owners = {new_owner_id() for _ in range(20)}
+        assert len(owners) == 20
+        assert all(owner.startswith("s-") and len(owner) == 18 for owner in owners)
     finally:
         store.close()
 
