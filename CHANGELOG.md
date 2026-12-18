@@ -45,6 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Compare primary-product rules and example routes offline on synthetic titles (#213, ADR 0089).
 - Enforce three watch families per free subscriber. Confirmed variants share a
   slot, pausing keeps it and deletion releases it (ADR 0084, #205).
 
