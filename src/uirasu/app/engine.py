@@ -32,14 +32,18 @@ Phase 2 edit still renders each publication's alert.
 
 from __future__ import annotations
 
+import asyncio
 import logging
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
-from typing import Protocol
+from typing import Protocol, TypeVar
+from weakref import WeakValueDictionary
 
 from uirasu.adapters.memory_coupon_repository import InMemoryCouponRepository
+from uirasu.app.delivery import DeliveryQueues
 from uirasu.app.retry import RetryPolicy
+from uirasu.app.subscriber_delivery import SubscriberDelivery, is_subscriber_receipt
 from uirasu.app.watch_evidence import WatchEvidenceService
 from uirasu.config.loader import UirasuConfig
 from uirasu.domain.anomaly import AnomalyRules, PriceAnomaly, detect_anomaly, drop_percent
@@ -71,6 +75,7 @@ from uirasu.ports.price_history import PriceHistoryRepository, PriceObservation
 from uirasu.ports.publisher import AlertMessage, MessageRejectedError, Publisher
 from uirasu.ports.source import NewComments, PostText, SourceEvent, SourcePost
 
+T = TypeVar("T")
 __all__ = ["Engine", "MalformedPostError"]
 
 
@@ -135,8 +140,27 @@ class Engine:
     clock: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
     notes: list[str] = field(default_factory=list)
 
+    delivery: DeliveryQueues | None = None
+    subscribers: SubscriberDelivery | None = None
+
+    async def _send(
+        self, destination: Destination, operation: Callable[[], Awaitable[T]], *, what: str
+    ) -> T:
+        if self.delivery is None:
+            return await self.retry.call(operation, what=what)
+        return await self.delivery.call(destination, operation, self.retry)
+
     def __post_init__(self) -> None:
+        self._publishing: WeakValueDictionary[tuple[str, str], asyncio.Lock] = WeakValueDictionary()
         self._router = self.config.router()
+        if self.subscribers is not None:
+            if self.delivery is None:
+                raise ValueError("Subscriber delivery requires shared queues")
+            targets = {d.target.strip() for d in self._router.destinations}
+            if any(is_subscriber_receipt(d.id) for d in self._router.destinations) or any(
+                d.target.strip() in targets for d in self.subscribers.recipients.values()
+            ):
+                raise ValueError("Subscriber and operator destinations must be separate")
         self._rules = self.config.price_bug_rules()
         self._niches = self.config.niche_classifier()
         self._curated = self.config.curated_items_for_radar()
@@ -403,7 +427,8 @@ class Engine:
         for destination in destinations:
             publisher = self.publishers[destination.publisher]
             try:
-                publication_id = await self.retry.call(
+                publication_id = await self._send(
+                    destination,
                     lambda: publisher.publish(destination, message),  # noqa: B023
                     what=f"publish to {destination.id}",
                 )
@@ -451,7 +476,8 @@ class Engine:
         """Edit one published message; return False if the destination rejected it (ADR 0072)."""
         publisher = self.publishers[destination.publisher]
         try:
-            await self.retry.call(
+            await self._send(
+                destination,
                 lambda: publisher.edit(publication_id, message),
                 what=f"edit {publication_id}",
             )
@@ -524,7 +550,8 @@ class Engine:
         alert = _published_alert(kind, found)  # built first: a bad one never publishes
         publisher = self.publishers[destination.publisher]
         try:
-            publication_id = await self.retry.call(
+            publication_id = await self._send(
+                destination,
                 lambda: publisher.publish(destination, message),
                 what=f"publish to {destination.id}",
             )
@@ -553,12 +580,34 @@ class Engine:
     async def _publish(
         self, source: str, post_id: str, offer: Offer, decision: _Decision, great_deal: bool
     ) -> None:
+        if self.delivery is None:
+            await self._route_post(source, post_id, offer, decision, great_deal)
+            return
+        # Concurrent replays must see the receipts of the first dispatch.
+        async with self._publishing.setdefault((source, post_id), asyncio.Lock()):
+            await self._route_post(source, post_id, offer, decision, great_deal)
+
+    async def _route_post(
+        self, source: str, post_id: str, offer: Offer, decision: _Decision, great_deal: bool
+    ) -> None:
         stored = self.offers.get(source, post_id)
         served = set() if stored is None else set(stored.destination_ids)
         url = offer.url
         if url is None:
             self._note(f"{source}/{post_id}: no link to publish")
             return
+        if self.subscribers is not None:
+            self.subscribers.dispatch(
+                self,
+                source,
+                post_id,
+                offer,
+                decision.niche,
+                decision.classification.is_possible_price_bug,
+                served,
+                lambda: self._watch_details(offer, AlertKind.WATCH_MATCH, decision),
+            )
+        pending = []
         single = self._router.is_single_channel(offer.store)
         by_id = {d.id: d for d in self._router.destinations}
         in_a_channel = single and any(d in by_id and not by_id[d].is_personal for d in served)
@@ -579,6 +628,14 @@ class Engine:
                         f" to {destination.id} (one channel only, ADR 0063)"
                     )
                     continue
+                if self.delivery is not None and not single:
+                    pending.append(
+                        self._deliver(
+                            source, post_id, offer, url, decision, destination, kind, found
+                        )
+                    )
+                    served.add(destination.id)
+                    continue
                 delivered = await self._deliver(
                     source, post_id, offer, url, decision, destination, kind, found
                 )
@@ -593,10 +650,19 @@ class Engine:
                     continue
                 if not (destination.is_personal or republish):
                     continue
-                await self._deliver(
+                work = self._deliver(
                     source, post_id, offer, url, decision, destination, AlertKind.WATCH_MATCH, match
                 )
+                if self.delivery is None:
+                    await work
+                else:
+                    pending.append(work)
                 served.add(destination.id)
+        if pending:
+            results = await asyncio.gather(*pending, return_exceptions=True)
+            for result in results:
+                if isinstance(result, BaseException):
+                    raise result
 
     async def add_details(
         self, source: str, post_id: str, details: Sequence[str] = (), *, ended: bool = False
@@ -616,6 +682,12 @@ class Engine:
         edited = 0
         destinations = {d.id: d for d in self._router.destinations}
         for publication in stored.publications:
+            if (
+                is_subscriber_receipt(publication.destination_id)
+                and publication.alert
+                and publication.alert.kind == AlertKind.WATCH_MATCH
+            ):
+                continue
             destination = destinations.get(publication.destination_id)
             if destination is None:
                 self._note(
