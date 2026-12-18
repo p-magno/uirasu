@@ -147,3 +147,21 @@ class PT_BR_CHAT:  # noqa: N801 - a namespace of constants, named like the alert
         "quiser voltar."
     )
     STOPPED_HINT = "Os avisos estão parados. Mande /start para voltar."
+
+    # -- price evidence in a summary (#208, ADR 0081, ADR 0083) ------------------------------
+    EVIDENCE_STATS = "mediana {median}, mínimo {minimum}, {samples} observações em {days} dias"
+    EVIDENCE_NO_PRICES = "sem preços comparáveis"
+    EVIDENCE_OPTION = (
+        "{stats}. Em {common} dias comuns, {promotions} dias de promoção contra {original} "
+        "do original. Última em {latest} UTC."
+    )
+    EVIDENCE_ORIGINAL = "Original em {days} dias ({start} a {end} UTC): {stats}."
+    EVIDENCE_CLARIFY = "Confira o modelo e a cor para comparar variantes."
+    EVIDENCE_INSUFFICIENT = "Sem alternativas com vantagem comprovada em dias comparáveis."
+    EVIDENCE_STALE = "Histórico desatualizado. Cadastro manual disponível."
+    EVIDENCE_UNAVAILABLE = "Histórico indisponível. Cadastro manual disponível."
+    EVIDENCE_SAVE_EITHER = "Salvar: o original OU {choices}."
+    EVIDENCE_OR = " OU "
+    EVIDENCE_SAVE_ORIGINAL = "Salvar: só o original."
+    EVIDENCE_REPLACES = "Ao salvar, as alternativas anteriores serão trocadas pela seleção acima."
+    EVIDENCE_KEEPS = "Ao salvar, as alternativas que você já escolheu continuam."
