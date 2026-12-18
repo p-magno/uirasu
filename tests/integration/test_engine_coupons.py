@@ -358,3 +358,29 @@ def test_repeated_comments_about_an_ended_code_leave_its_sibling_live() -> None:
     assert [c.coupon.code for c in eng.coupons.by_post("example", "1") if not c.ended_at] == [
         "AAA111"
     ]
+
+
+def test_one_coupon_whose_edit_keeps_failing_does_not_hold_back_the_others(monkeypatch) -> None:
+    from uirasu.app.retry import RetryPolicy
+
+    eng, out, clock = engine()
+    eng.retry = RetryPolicy(attempts=1)
+    run(
+        eng.handle(text("1", SHOPEE + "\n\nVálido até 15/12")),
+        eng.handle(text("2", MELI + "\n\nVálido até 15/12")),
+    )
+    clock.now += timedelta(hours=15)
+    publisher = eng.publishers["terminal"]
+    edit = publisher.edit
+
+    async def first_is_offline(publication_id, message):
+        if publication_id == "terminal-1":
+            raise ConnectionError("offline")
+        await edit(publication_id, message)
+
+    monkeypatch.setattr(publisher, "edit", first_is_offline)
+    with pytest.raises(ConnectionError):  # the tick still fails, so the runner logs it
+        run(eng.expire_coupons(clock.now))
+    assert out.getvalue().count("== edit terminal-2") == 1
+    assert [c.ended_at is None for c in eng.coupons.by_post("example", "1")] == [True]
+    assert [c.ended_at is None for c in eng.coupons.by_post("example", "2")] == [False]

@@ -538,9 +538,16 @@ class Engine:
         """End every Coupon whose validity passed at ``now`` (the clock task, ADR 0071)."""
         expired = self.coupons.expired(now)
         ended = 0
+        failure: Exception | None = None
         for stored in expired:
-            if await self._end_coupon(f"{stored.source}/{stored.post_id}", stored):
-                ended += 1
+            # One coupon whose edit keeps failing must not hold back the others on every tick.
+            try:
+                if await self._end_coupon(f"{stored.source}/{stored.post_id}", stored):
+                    ended += 1
+            except Exception as error:
+                failure = failure or error
+        if failure is not None:  # the tick failed: the runner logs it and the next tick retries
+            raise failure
         return ended
 
     async def _deliver(

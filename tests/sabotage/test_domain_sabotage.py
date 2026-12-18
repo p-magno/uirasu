@@ -120,6 +120,36 @@ CATALOG = [
         ("tests/integration/test_engine_coupons.py",),
     ),
     Defect(
+        "two sources publish the same coupon at the same time",
+        "src/uirasu/app/engine.py",
+        "        return self._coupon_locks.setdefault((coupon.store, coupon.code), asyncio.Lock())",
+        "        return asyncio.Lock()",
+        ("tests/integration/test_engine_coupons.py",),
+    ),
+    Defect(
+        "a coupon is marked ended before its edit is sent, so a failed edit is never retried",
+        "src/uirasu/app/engine.py",
+        "                    await self._edit_ended_coupon(where, current)\n"
+        "                    self.coupons.end(current.id, self.clock())",
+        "                    self.coupons.end(current.id, self.clock())\n"
+        "                    await self._edit_ended_coupon(where, current)",
+        ("tests/integration/test_engine_coupons.py",),
+    ),
+    Defect(
+        "a bare 'acabou' ends the last live sibling of an already ended code",
+        "src/uirasu/app/engine.py",
+        "            if not said and len(brought) == 1:",
+        "            if not said and len(live) == 1:",
+        ("tests/integration/test_engine_coupons.py",),
+    ),
+    Defect(
+        "one coupon whose edit keeps failing holds back every other expired coupon",
+        "src/uirasu/app/engine.py",
+        "                failure = failure or error",
+        "                raise",
+        ("tests/integration/test_engine_coupons.py",),
+    ),
+    Defect(
         "a coupon of an unrecognized store (a raffle, a group invitation) is published",
         "src/uirasu/domain/coupon.py",
         "    if store is None:\n        return ()",
