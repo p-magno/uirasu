@@ -87,9 +87,58 @@ jobs:
             --require-hashes \
             --disable-pip
 
+  worker:
+    name: Worker (TypeScript)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: worker
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Audit dependencies (npm audit)
+        run: npm audit
+
+      - name: Check formatting (Prettier)
+        run: npm run format:check
+
+      - name: Lint (ESLint)
+        run: npm run lint
+
+      - name: Type-check (tsc)
+        run: npm run typecheck
+
+      # Unit tests in Node and Worker tests in the local Workers runtime (Miniflare, local D1).
+      # Nothing is deployed and no Cloudflare account is used.
+      - name: Run Vitest with LCOV coverage
+        run: npm run coverage
+
+      # Istanbul writes paths relative to worker/; SonarQube Cloud resolves them from the repository root.
+      - name: Rebase coverage paths on the repository root
+        run: sed -i 's|^SF:|SF:worker/|' coverage/lcov.info
+
+      - name: Upload LCOV coverage artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: worker-lcov
+          path: worker/coverage/lcov.info
+          if-no-files-found: error
+          retention-days: 14
+
   sonar:
     name: SonarQube Cloud
-    needs: [test]
+    needs: [test, worker]
     runs-on: ubuntu-latest
     # Fork PRs do not receive repository secrets; run only on main pushes or same-repo PRs.
     if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
@@ -107,6 +156,12 @@ jobs:
         with:
           name: coverage-xml
           path: .
+
+      - name: Download Worker LCOV artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: worker-lcov
+          path: worker/coverage
 
       # Dependabot runs read SONAR_TOKEN from the Dependabot secrets (ADR 0073).
       # A missing token fails the job, so this check is never green without an analysis.

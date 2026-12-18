@@ -4,6 +4,7 @@ name: Mutation
 # re-executes the test suite once per mutant). Floors: >= 70% on src/uirasu/domain, >= 50% on the
 # remaining modules, enforced by scripts/mutation_gate.py. Surviving mutants are listed in the job
 # summary and in the report artifact so each one becomes a test or a documented note.
+# The Worker (ADR 0055) runs StrykerJS on its pure modules with the same 70% floor (break threshold).
 
 on:
   schedule:
@@ -63,5 +64,39 @@ jobs:
           path: |
             mutation-report.md
             mutants/mutmut-cicd-stats.json
+          if-no-files-found: error
+          retention-days: 90
+
+  stryker:
+    name: Mutation score (StrykerJS, Worker)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: worker
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Run StrykerJS (fails below the 70% floor)
+        id: stryker
+        run: npm run mutation
+
+      - name: Upload Worker mutation report artifact
+        if: always() && steps.stryker.outcome != 'skipped'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: worker-mutation-report
+          path: worker/reports/mutation/
           if-no-files-found: error
           retention-days: 90
