@@ -65,8 +65,9 @@ class ShopperAction:
     reason: ShopperActionReason
 
     def __post_init__(self) -> None:
-        if not isinstance(self.url, str) or not self.url.startswith("https://"):
-            raise ValueError("a shopper action opens an https URL.")
+        # Canonical product links may be http (the alert already accepted them); a cart is https.
+        if not isinstance(self.url, str) or not self.url.startswith(("https://", "http://")):
+            raise ValueError("a shopper action opens an http(s) URL.")
         if not isinstance(self.kind, ShopperActionKind):
             raise ValueError(f"kind must be a ShopperActionKind, got {self.kind!r}.")
         if not isinstance(self.reason, ShopperActionReason):
@@ -74,6 +75,8 @@ class ShopperAction:
         is_cart = self.kind is ShopperActionKind.CART
         if is_cart != (self.reason is ShopperActionReason.OFFICIAL_CART):
             raise ValueError("only an official cart opens the cart.")
+        if is_cart and not self.url.startswith("https://"):
+            raise ValueError("a cart opens an https URL.")
 
     @property
     def is_stale(self) -> bool:

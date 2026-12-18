@@ -120,8 +120,20 @@ def test_the_clock_must_be_aware() -> None:
 
 
 def test_the_action_is_validated() -> None:
-    with pytest.raises(ValueError, match="https"):
+    with pytest.raises(ValueError, match="http"):
         ShopperAction("javascript:alert(1)", ShopperActionKind.PRODUCT, ShopperActionReason.STALE)
+    with pytest.raises(ValueError, match="https"):
+        ShopperAction(
+            "http://x.example/cart", ShopperActionKind.CART, ShopperActionReason.OFFICIAL_CART
+        )
+
+
+def test_an_http_product_link_is_kept() -> None:
+    """A canonical http link (accepted by the alert) must not stop the engine."""
+    plain = "http://www.kabum.com.br/produto/900002/x"
+    action = shopper_action(offer(), plain, now=SEEN)
+    assert action.url == plain
+    assert action.kind is ShopperActionKind.PRODUCT
     with pytest.raises(ValueError, match="cart"):
         ShopperAction(LINK, ShopperActionKind.CART, ShopperActionReason.STALE)
 

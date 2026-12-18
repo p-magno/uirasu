@@ -16,6 +16,7 @@ from uirasu.domain.routing import AlertKind, Destination
 from uirasu.domain.shopper_action import shopper_action
 from uirasu.domain.subscriber_watch import SubscriberWatchMatch
 from uirasu.ports.offer_repository import Publication, PublishedAlert
+from uirasu.ports.publisher import AlertMessage
 from uirasu.ports.subscriber_watches import WatchStoreBusyError
 
 if TYPE_CHECKING:
@@ -105,23 +106,29 @@ class SubscriberDelivery:
             if queues is None or offer.url is None:
                 return
             line = engine.formatter.subscriber_watch_line(match)
-            base = engine.formatter.alert(
-                offer,
-                kind=AlertKind.PROMOTION,
-                link=offer.url.value,
-                action=shopper_action(offer, offer.url.value, now=engine.clock()),
-                niche=niche,
-                price_bug=price_bug,
-                details=(line, *details),
-            )
-            message = replace(base, kind=AlertKind.WATCH_MATCH)
+            link = offer.url.value
+
+            def build() -> AlertMessage:
+                # Built again for every attempt: a long queue wait can make the offer stale.
+                base = engine.formatter.alert(
+                    offer,
+                    kind=AlertKind.PROMOTION,
+                    link=link,
+                    action=shopper_action(offer, link, now=engine.clock()),
+                    niche=niche,
+                    price_bug=price_bug,
+                    details=(line, *details),
+                )
+                return replace(base, kind=AlertKind.WATCH_MATCH)
+
+            build()  # a message that cannot be built never enters the queue
             publisher = engine.publishers[destination.publisher]
 
             async def publish() -> str | None:
                 current = self.matcher.repository.get(destination.id, match.watch.id)
                 if current != match.watch or current.owner != destination.id:
                     return None
-                return await publisher.publish(destination, message)
+                return await publisher.publish(destination, build())
 
             # A locked watch store is momentary: retry the re-read, which runs before sending.
             retry = replace(engine.retry, transient=(*engine.retry.transient, WatchStoreBusyError))

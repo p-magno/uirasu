@@ -447,3 +447,30 @@ def test_an_offer_seen_over_six_hours_ago_warns_and_opens_the_product() -> None:
     assert "! O preço pode ter mudado; confira na loja." in shown
     assert "Abrir na loja: " in shown
     assert "Abrir carrinho" not in shown
+
+
+def test_a_retry_past_six_hours_sends_the_stale_warning() -> None:
+    from uirasu.app.retry import RetryPolicy
+    from uirasu.ports.http_client import TransportError
+
+    now = [T0 + timedelta(hours=6) - timedelta(seconds=1)]
+    sent: list[str] = []
+
+    class FlakyOnce(TerminalPublisher):
+        async def publish(self, destination, message):  # type: ignore[no-untyped-def]
+            if not sent:
+                sent.append("failed")
+                now[0] += timedelta(seconds=2)  # the retry happens past the 6-hour mark
+                raise TransportError("synthetic outage", url="https://example.test")
+            return await super().publish(destination, message)
+
+    publisher = FlakyOnce(io.StringIO())
+    eng = Engine(
+        CONFIG,
+        {"terminal": publisher},
+        InMemoryOfferRepository(),
+        clock=lambda: now[0],
+        retry=RetryPolicy(delays=()),
+    )
+    run(eng.handle(post("1")))
+    assert "! O preço pode ter mudado; confira na loja." in publisher.shown("terminal-1")
