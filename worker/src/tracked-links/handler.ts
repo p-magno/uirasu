@@ -1,7 +1,7 @@
 import type { Env } from "../env";
 import { clickContextOf } from "./click-context";
 import { parseTrackedLinkPath } from "./path";
-import { isAllowedRedirect, type StoreHosts } from "./redirect-policy";
+import { allowedRedirectUrl, type StoreHosts } from "./redirect-policy";
 import { findTrackedLink, recordClick } from "./repository";
 
 export interface TrackedLinkDeps {
@@ -41,7 +41,9 @@ export async function handleTrackedLink(
     });
   }
   const link = await findTrackedLink(env.DB, path);
-  if (link === null || !isAllowedRedirect(link.store, link.affiliateUrl, deps.storeHosts)) {
+  const target =
+    link === null ? null : allowedRedirectUrl(link.store, link.affiliateUrl, deps.storeHosts);
+  if (link === null || target === null) {
     return notFound();
   }
   if (request.method === "GET") {
@@ -57,6 +59,6 @@ export async function handleTrackedLink(
   }
   return new Response(null, {
     status: 302,
-    headers: { ...NO_STORE, Location: link.affiliateUrl },
+    headers: { ...NO_STORE, Location: target.href },
   });
 }

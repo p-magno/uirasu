@@ -80,6 +80,19 @@ describe("Tracked Link", () => {
     expect(JSON.stringify(click)).not.toMatch(/203\.0\.113\.7|igsh|Chrome/);
   });
 
+  it.each([
+    [" https://s.shop.example/p ", "https://s.shop.example/p"],
+    ["https://s.shop.example/p\n", "https://s.shop.example/p"],
+    ["https://s.shop.example/café", "https://s.shop.example/caf%C3%A9"],
+  ])("redirects a stored %j to the normalized %s", async (stored, location) => {
+    await pushLink("shop", "k3T9xQ2a", stored);
+
+    const response = await handleTrackedLink(get("/shop/k3T9xQ2a"), env, deps());
+
+    expect(response?.status).toBe(302);
+    expect(response?.headers.get("Location")).toBe(location);
+  });
+
   it("records one click per visit", async () => {
     await pushLink("shop", "k3T9xQ2a", AFFILIATE_URL);
 
