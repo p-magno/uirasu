@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from types import MappingProxyType
@@ -574,6 +575,28 @@ class TestAlertFacts:
     def test_one_minor_unit_is_the_smallest_fact(self) -> None:
         assert AlertFacts(price=brl("0.01")).price == brl("0.01")
         assert AlertFacts(price=Money(Decimal("1"), "JPY")).price is not None
+
+    def test_a_price_below_one_centavo_is_left_out_of_the_facts(self) -> None:
+        tiny = offer(price="0,005")  # the normalizer accepts it; AlertFacts does not
+        message = FORMATTER.alert(tiny, kind=AlertKind.PROMOTION, link=LINK)
+        assert message.price == "R$ 0,01"  # the same text as before the facts existed
+        assert message.facts == AlertFacts(store="amazon")
+
+    def test_a_median_below_one_centavo_is_left_out_of_the_facts(self) -> None:
+        tiny = offer(price="0,001")
+        anomaly = PriceAnomaly(tiny, brl("0.009"), Decimal("88.89"), 7, VERIFIED)
+        message = FORMATTER.alert(
+            tiny, kind=AlertKind.RESALE_OPPORTUNITY, link=LINK, anomaly=anomaly
+        )
+        assert message.facts == AlertFacts(store="amazon")
+
+    def test_a_reference_below_one_centavo_is_left_out_of_the_facts(self) -> None:
+        found = find_resale_opportunities(offer(), [ITEM], VERIFIED)[0]
+        tiny = replace(found, item=replace(ITEM, expected_resale_price=brl("0.009")))
+        message = FORMATTER.alert(
+            offer(), kind=AlertKind.RESALE_OPPORTUNITY, link=LINK, seller=VERIFIED, resale=tiny
+        )
+        assert message.facts == AlertFacts(store="amazon", price=brl("299.90"))
 
     def test_a_message_refuses_facts_of_another_type(self) -> None:
         with pytest.raises(TypeError, match="facts"):

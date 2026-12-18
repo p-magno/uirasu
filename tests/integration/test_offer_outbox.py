@@ -9,12 +9,14 @@ from __future__ import annotations
 
 import asyncio
 import importlib.util
+import io
 import json
 import logging
 import shutil
 import subprocess
 import sys
 import threading
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -25,6 +27,7 @@ from jsonschema import Draft202012Validator, FormatChecker
 from jsonschema.exceptions import ValidationError
 
 from uirasu.adapters import offer_outbox_publisher as outbox_module
+from uirasu.adapters.memory_offer_repository import InMemoryOfferRepository
 from uirasu.adapters.offer_outbox_publisher import (
     SCHEMA_VERSION,
     OfferOutboxDamagedError,
@@ -32,7 +35,11 @@ from uirasu.adapters.offer_outbox_publisher import (
     offer_outbox_publisher,
     outbox_line,
 )
+from uirasu.adapters.terminal_publisher import TerminalPublisher
+from uirasu.app.engine import Engine
 from uirasu.app.runner import main as run_main
+from uirasu.app.runner import run_once
+from uirasu.config.loader import load_config
 from uirasu.demo import DEFAULT_CONFIG
 from uirasu.domain.anomaly import PriceAnomaly
 from uirasu.domain.coupon import Coupon
@@ -43,7 +50,8 @@ from uirasu.domain.seller import ReliabilityLevel, SellerReliability
 from uirasu.formatting.formatter import Formatter
 from uirasu.plugins import PUBLISHERS, available, load_publisher
 from uirasu.ports.offer_repository import Publication
-from uirasu.ports.publisher import AlertMessage, PublicationNotFoundError
+from uirasu.ports.publisher import AlertMessage, PublicationNotFoundError, Publisher
+from uirasu.ports.source import SourcePost
 
 pytestmark = pytest.mark.integration
 
@@ -380,11 +388,12 @@ def test_the_sample_outbox_file_stays_out_of_git() -> None:
     assert ignored.returncode == 0, f"{target} is not ignored by git"
 
 
-def test_the_runner_loads_the_plugin_and_writes_valid_lines(tmp_path: Path) -> None:
-    """The real path: routing.toml names the plugin, the runner loads it by entry point."""
+def sample_config(tmp_path: Path, outbox: Path | None) -> Path:
+    """The sample configuration, plus an Offer Outbox Destination at ``outbox`` when given."""
     config = tmp_path / "config"
     shutil.copytree(DEFAULT_CONFIG, config)
-    outbox = tmp_path / "outbox" / "offers.jsonl"
+    if outbox is None:
+        return config
     with (config / "routing.toml").open("a", encoding="utf-8") as routing:
         routing.write(
             f"""
@@ -407,6 +416,61 @@ classification = "resale_opportunity"
 destinations = ["video-outbox"]
 """
         )
+    return config
+
+
+class TinyPriceSource:
+    """A Source whose first post costs R$ 0,005, which the Offer normalizer accepts."""
+
+    id = "example"
+
+    async def events(self) -> AsyncIterator[SourcePost]:
+        for post_id, price in (("1", "0,005"), ("2", "199,90")):
+            yield SourcePost(
+                "example",
+                post_id,
+                T0,
+                RawOffer(
+                    title="Water Cooler 240mm ARGB",
+                    price=price,
+                    source="example",
+                    observed_at=T0,
+                    url=f"https://www.kabum.com.br/produto/90000{post_id}/water-cooler-240mm",
+                    store="kabum",
+                ),
+            )
+
+
+@pytest.mark.parametrize("with_outbox", [False, True], ids=["without-outbox", "with-outbox"])
+def test_a_price_below_one_centavo_keeps_the_source_pass_going(
+    tmp_path: Path, with_outbox: bool
+) -> None:
+    """Review of 8ef4c17: the alert goes out as R$ 0,01, as before, with the price fact left out."""
+    outbox = tmp_path / "outbox" / "offers.jsonl"
+    config = load_config(sample_config(tmp_path, outbox if with_outbox else None))
+    out = io.StringIO()
+    publishers: dict[str, Publisher] = {"terminal": TerminalPublisher(out)}
+    if with_outbox:
+        publishers["offer_outbox"] = OfferOutboxPublisher(clock=lambda: T0)
+    engine = Engine(config, publishers, InMemoryOfferRepository())
+    report = asyncio.run(run_once(TinyPriceSource(), engine))
+    assert (report.handled, report.malformed, report.failed, report.rejected) == (2, 0, 0, 0)
+    shown = out.getvalue()
+    assert "Water Cooler 240mm ARGB | R$ 0,01" in shown
+    assert "Water Cooler 240mm ARGB | R$ 199,90" in shown
+    if with_outbox:
+        tiny, regular = assert_valid(outbox)
+        assert (tiny["price_text"], tiny["facts"]["price"]) == ("R$ 0,01", None)
+        assert tiny["facts"]["store"] == "kabum"
+        assert regular["facts"]["price"] == {"amount_minor": 19990, "currency": "BRL"}
+    else:
+        assert not outbox.exists()
+
+
+def test_the_runner_loads_the_plugin_and_writes_valid_lines(tmp_path: Path) -> None:
+    """The real path: routing.toml names the plugin, the runner loads it by entry point."""
+    outbox = tmp_path / "outbox" / "offers.jsonl"
+    config = sample_config(tmp_path, outbox)
     arguments = ["--config", str(config), "--once", "--affiliator", "example"]
     try:
         assert run_main([*arguments, "--database", str(tmp_path / "state.db")]) == 0

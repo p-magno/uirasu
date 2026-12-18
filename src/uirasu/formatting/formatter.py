@@ -24,6 +24,9 @@ sends the whole new message (ADR 0036). The same inputs always give the same mes
 
 Every Offer and Coupon message also carries its ``AlertFacts`` (ADR 0091): the store, the Offer
 price, the Curated Item's expected resale price as the reference, and the Price Anomaly's median.
+Every fact is optional: an amount below one minor unit (an Offer at R$ 0,005), which
+``AlertFacts`` refuses, is left out of the facts, and the alert still reaches every Destination
+with its price text.
 """
 
 from __future__ import annotations
@@ -177,9 +180,11 @@ class Formatter:
             action=action,
             facts=AlertFacts(
                 store=offer.store,
-                price=offer.price,
-                reference_price=None if resale is None else resale.item.expected_resale_price,
-                median_price=None if anomaly is None else anomaly.median,
+                price=_fact(offer.price),
+                reference_price=(
+                    None if resale is None else _fact(resale.item.expected_resale_price)
+                ),
+                median_price=None if anomaly is None else _fact(anomaly.median),
             ),
         )
 
@@ -343,6 +348,19 @@ class Formatter:
                 percent=percent_text(catalog, resale.margin.percent),
             ),
         ]
+
+
+def _fact(amount: Money) -> Money | None:
+    """``amount`` when ``AlertFacts`` accepts it, else None (ADR 0091: facts are optional).
+
+    ``AlertFacts`` stays the only judge of what the Offer Outbox may write (at least one minor
+    unit); asking it here keeps one tiny price from stopping the alert for every Destination.
+    """
+    try:
+        AlertFacts(price=amount)
+    except ValueError:
+        return None
+    return amount
 
 
 def _default_watch_line(
