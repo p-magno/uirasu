@@ -1,4 +1,4 @@
-# 0089. Tracked Link Code, Click Record and Redirect Allowlist
+# 0090. Tracked Link Code, Click Record and Redirect Allowlist
 
 - **Date:** 2026-12-18
 - **Status:** Accepted

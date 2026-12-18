@@ -1,4 +1,4 @@
-/** Device classes a click keeps instead of the User-Agent (ADR 0089). */
+/** Device classes a click keeps instead of the User-Agent (ADR 0090). */
 export type DeviceClass = "mobile" | "desktop" | "tablet" | "bot" | "unknown";
 
 /** What a click keeps about its visit: never the IP, the User-Agent or the full referrer. */

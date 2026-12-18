@@ -1,6 +1,6 @@
 # Privacy: Tracked Link clicks
 
-The Storefront Worker counts clicks on Tracked Links (ADR 0045, ADR 0089). This note says what it
+The Storefront Worker counts clicks on Tracked Links (ADR 0045, ADR 0090). This note says what it
 keeps, why and for how long.
 
 ## What a click keeps

@@ -66,7 +66,7 @@ export async function recordClick(
 }
 
 /**
- * Deletes clicks older than `retentionDays` before `now` (privacy note, ADR 0089).
+ * Deletes clicks older than `retentionDays` before `now` (privacy note, ADR 0090).
  * Returns how many clicks were deleted.
  */
 export async function deleteExpiredClicks(
