@@ -20,6 +20,16 @@ It ingests **Offers** from permitted **Sources**, normalizes multi-currency pric
 
 ---
 
+## Subscriber watch suggestions
+
+The application API in `uirasu.app.watch_suggestions` compares curated color variants
+over 45 days. It requires 14 common covered days and at least three verified promotion
+days, with more than the original on those days. Up to three alternatives can be
+explicitly selected for one watch. The command client supplies the alias catalog and
+fresh evidence. Manual setup remains available without either input.
+
+Run `uv run pytest -k "watch_suggestions or subscriber_watch"` with the #211 evidence module.
+
 ## Core Design Principles
 
 Every concept below maps directly to [`GLOSSARY.md`](./GLOSSARY.md) and an accepted ADR in [`docs/adr/`](./docs/adr/):

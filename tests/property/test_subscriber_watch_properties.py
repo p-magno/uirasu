@@ -123,3 +123,21 @@ def test_no_sequence_of_requests_crosses_accounts(steps: list[tuple[str, str]]) 
         assert all(w.status is WatchStatus.ACTIVE for w in store.active_watches())
     finally:
         store.close()
+
+
+@given(price=_PRICE, cap=_PRICE, excluded=st.booleans(), paused=st.booleans(), black=st.booleans())
+def test_family_applies_shared_constraints_to_either_color(price, cap, excluded, paused, black):
+    criteria = WatchCriteria(MARKET_BR, ("runner", "white"), ("case",), Money(cap, "BRL"))
+    watch = SubscriberWatch(
+        "w",
+        "owner-a",
+        WatchDraft("runner", criteria, (("runner", "black"),)),
+        WatchStatus.PAUSED if paused else WatchStatus.ACTIVE,
+        1,
+        T0,
+        T0,
+    )
+    words = ["runner", "black" if black else "white"]
+    if excluded:
+        words.append("case")
+    assert watch.matches(_offer(words, price)) is (not paused and not excluded and price <= cap)

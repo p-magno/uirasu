@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from enum import StrEnum
@@ -118,6 +118,7 @@ class WatchDraft:
 
     name: str
     criteria: WatchCriteria
+    variants: tuple[tuple[str, ...], ...] = ()
 
     def __post_init__(self) -> None:
         if not isinstance(self.name, str) or not self.name.strip():
@@ -126,6 +127,13 @@ class WatchDraft:
             raise ValueError(f"name has at most {MAX_NAME_LENGTH} characters.")
         if not isinstance(self.criteria, WatchCriteria):
             raise TypeError(f"criteria must be WatchCriteria, got {type(self.criteria).__name__}.")
+        if not isinstance(self.variants, tuple) or len(self.variants) > 3:
+            raise ValueError("expected up to three variants")
+        for words in self.variants:
+            if not isinstance(words, tuple):
+                raise ValueError("expected variant phrases")
+            _check_limited_phrases(words, "variant")
+            replace(self.criteria, required_words=words)
         _check_limited_phrases(self.criteria.required_words, "required_words")
         _check_limited_phrases(self.criteria.excluded_words, "excluded_words")
         _check_limited_ids(self.criteria.niches, "niches")
@@ -234,7 +242,14 @@ class SubscriberWatch:
 
     def matches(self, offer: Offer, *, niche: str | None = None) -> bool:
         """Whether this watch is active and ``offer`` meets its criteria."""
-        return self.is_active and self.draft.criteria.matches(offer, niche=niche)
+        criteria = self.draft.criteria
+        return self.is_active and (
+            criteria.matches(offer, niche=niche)
+            or any(
+                replace(criteria, required_words=words).matches(offer, niche=niche)
+                for words in self.draft.variants
+            )
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -259,9 +274,11 @@ class SubscriberWatchMatch:
 def find_subscriber_watch_matches(
     offer: Offer, watches: Iterable[SubscriberWatch], *, niche: str | None = None
 ) -> tuple[SubscriberWatchMatch, ...]:
-    """Every active Subscriber Watch that ``offer`` matches, in the given order."""
+    """First matching active watch per recipient for this offer."""
     if not isinstance(offer, Offer):
         raise TypeError(f"expected Offer, got {type(offer).__name__}.")
-    return tuple(
-        SubscriberWatchMatch(watch, offer) for watch in watches if watch.matches(offer, niche=niche)
-    )
+    matches: dict[str, SubscriberWatchMatch] = {}
+    for watch in watches:
+        if watch.owner not in matches and watch.matches(offer, niche=niche):
+            matches[watch.owner] = SubscriberWatchMatch(watch, offer)
+    return tuple(matches.values())

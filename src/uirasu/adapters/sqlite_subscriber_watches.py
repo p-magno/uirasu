@@ -95,7 +95,11 @@ def _draft_payload(draft: WatchDraft) -> dict[str, Any]:
     return {
         "name": draft.name,
         "market": [market.country, market.currency, market.locale],
-        "required_words": list(criteria.required_words),
+        "required_words": (
+            list(criteria.required_words)
+            if not draft.variants
+            else {"original": criteria.required_words, "variants": draft.variants}
+        ),
         "excluded_words": list(criteria.excluded_words),
         "max_price": None if criteria.max_price is None else str(criteria.max_price.amount),
         "niches": sorted(criteria.niches),
@@ -116,7 +120,10 @@ def _row_to_watch(row: tuple[Any, ...]) -> SubscriberWatch:
 
 
 def _stored_strings(raw: str) -> list[str]:
-    values = json.loads(raw)
+    return _strings(json.loads(raw))
+
+
+def _strings(values: object) -> list[str]:
     if not isinstance(values, list) or not all(isinstance(value, str) for value in values):
         raise ValueError("expected a stored array of strings.")
     return values
@@ -142,9 +149,17 @@ def _decode_watch(row: tuple[Any, ...]) -> SubscriberWatch:
         template,
     ) = row
     market = Market(country=country, currency=currency, locale=locale)
+    words = json.loads(required)
+    variants = ()
+    if isinstance(words, dict):
+        groups = words.get("variants")
+        if not isinstance(groups, list):
+            raise ValueError("expected a stored array of alternatives")
+        variants = tuple(tuple(_strings(group)) for group in groups)
+        words = words.get("original")
     criteria = WatchCriteria(
         market=market,
-        required_words=tuple(_stored_strings(required)),
+        required_words=tuple(_strings(words)),
         excluded_words=tuple(_stored_strings(excluded)),
         max_price=None if max_price is None else Money(Decimal(max_price), currency),
         niches=frozenset(_stored_strings(niches)),
@@ -153,7 +168,7 @@ def _decode_watch(row: tuple[Any, ...]) -> SubscriberWatch:
     return SubscriberWatch(
         id=watch_id,
         owner=owner,
-        draft=WatchDraft(name=name, criteria=criteria),
+        draft=WatchDraft(name=name, criteria=criteria, variants=variants),
         status=WatchStatus(status),
         revision=revision,
         created_at=datetime.fromisoformat(created_at),
