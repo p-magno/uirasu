@@ -21,6 +21,9 @@ warning, and a store without a coupon page gives a message without a link.
 
 A **Phase 2** edit calls ``alert`` again with the enrichment (``details``) or ``ended=True`` and
 sends the whole new message (ADR 0036). The same inputs always give the same message.
+
+Every Offer and Coupon message also carries its ``AlertFacts`` (ADR 0091): the store, the Offer
+price, the Curated Item's expected resale price as the reference, and the Price Anomaly's median.
 """
 
 from __future__ import annotations
@@ -48,7 +51,7 @@ from uirasu.formatting.catalog import (
     check_catalogs,
     phrase,
 )
-from uirasu.ports.publisher import AlertMessage
+from uirasu.ports.publisher import AlertFacts, AlertMessage
 
 __all__ = ["Formatter", "percent_text", "watch_template_values"]
 
@@ -172,6 +175,12 @@ class Formatter:
             warnings=tuple(warnings),
             details=tuple(lines),
             action=action,
+            facts=AlertFacts(
+                store=offer.store,
+                price=offer.price,
+                reference_price=None if resale is None else resale.item.expected_resale_price,
+                median_price=None if anomaly is None else anomaly.median,
+            ),
         )
 
     def perk(
@@ -240,6 +249,7 @@ class Formatter:
             coupon=phrase(catalog, "coupon", coupon=coupon.code),
             warnings=(phrase(catalog, "coupon_ended"),) if ended else (),
             details=tuple(lines),
+            facts=AlertFacts(store=coupon.store),
         )
 
     @staticmethod
