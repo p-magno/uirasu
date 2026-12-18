@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
 from types import MappingProxyType
+from urllib.parse import urlsplit
 
 from uirasu.domain.offer import Offer
 
@@ -54,6 +55,20 @@ class ShopperActionReason(StrEnum):
     NOT_A_PRODUCT_PAGE = "not_a_product_page"
     CART_UNAVAILABLE = "cart_unavailable"
     STALE = "stale"
+    SOURCE_CART = "source_cart"
+    STALE_SOURCE_CART = "stale_source_cart"
+
+
+# A link that already is a cart (VTEX platform path) has no product page to fall back to.
+_CART_REASONS = frozenset(
+    {
+        ShopperActionReason.OFFICIAL_CART,
+        ShopperActionReason.SOURCE_CART,
+        ShopperActionReason.STALE_SOURCE_CART,
+    }
+)
+_STALE_REASONS = frozenset({ShopperActionReason.STALE, ShopperActionReason.STALE_SOURCE_CART})
+_SOURCE_CART_PATHS = frozenset({"/checkout/cart/add"})
 
 
 @dataclass(frozen=True)
@@ -73,14 +88,19 @@ class ShopperAction:
         if not isinstance(self.reason, ShopperActionReason):
             raise ValueError(f"reason must be a ShopperActionReason, got {self.reason!r}.")
         is_cart = self.kind is ShopperActionKind.CART
-        if is_cart != (self.reason is ShopperActionReason.OFFICIAL_CART):
+        if is_cart != (self.reason in _CART_REASONS):
             raise ValueError("only an official cart opens the cart.")
         if is_cart and not self.url.startswith("https://"):
             raise ValueError("a cart opens an https URL.")
 
     @property
     def is_stale(self) -> bool:
-        return self.reason is ShopperActionReason.STALE
+        return self.reason in _STALE_REASONS
+
+
+def _is_source_cart(link: str) -> bool:
+    parts = urlsplit(link)
+    return parts.scheme == "https" and parts.path.rstrip("/") in _SOURCE_CART_PATHS
 
 
 def _product(link: str, reason: ShopperActionReason) -> ShopperAction:
@@ -99,7 +119,13 @@ def shopper_action(
         raise ValueError("now must be timezone-aware.")
     if link is None:
         return None
-    if now - offer.observed_at > STALE_AFTER:
+    stale = now - offer.observed_at > STALE_AFTER
+    if _is_source_cart(link):
+        # The source sent a cart link: label it honestly; past six hours it still opens the
+        # cart, with the warning, because no product page exists to open instead (ADR 0088).
+        reason = ShopperActionReason.STALE_SOURCE_CART if stale else ShopperActionReason.SOURCE_CART
+        return ShopperAction(link, ShopperActionKind.CART, reason)
+    if stale:
         return _product(link, ShopperActionReason.STALE)
     url = offer.url
     if url is None or url.native_id is None:

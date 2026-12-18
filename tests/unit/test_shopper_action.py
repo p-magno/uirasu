@@ -172,3 +172,31 @@ def test_the_terminal_labels_the_button_by_its_kind() -> None:
     cart = shopper_action(offer(), LINK, now=SEEN, builders=BUILDERS)
     message = AlertMessage(AlertKind.PROMOTION, "Tênis", "R$ 199,90", cart.url, action=cart)
     assert render(message).endswith(f"Abrir carrinho: {cart.url}")
+
+
+COPAG_CART = "https://www.copag.com.br/checkout/cart/add?qty=1&sc=1&seller=1&sku=2602"
+
+
+def test_a_cart_link_from_the_source_is_labelled_as_a_cart() -> None:
+    action = shopper_action(offer(native_id=None), COPAG_CART, now=SEEN)
+    assert action == ShopperAction(
+        COPAG_CART, ShopperActionKind.CART, ShopperActionReason.SOURCE_CART
+    )
+    assert not action.is_stale
+
+
+def test_a_stale_source_cart_keeps_the_cart_and_warns() -> None:
+    late = SEEN + STALE_AFTER + timedelta(minutes=1)
+    action = shopper_action(offer(native_id=None), COPAG_CART, now=late)
+    assert action.kind is ShopperActionKind.CART
+    assert action.reason is ShopperActionReason.STALE_SOURCE_CART
+    assert action.is_stale
+
+
+def test_only_the_cart_path_counts_as_a_source_cart() -> None:
+    for link in (
+        "https://www.copag.com.br/checkout/cart/addition",
+        "http://www.copag.com.br/checkout/cart/add?sku=2602",
+        "https://www.copag.com.br/p/baralho?next=/checkout/cart/add",
+    ):
+        assert shopper_action(offer(), link, now=SEEN).kind is ShopperActionKind.PRODUCT

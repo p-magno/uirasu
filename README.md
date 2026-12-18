@@ -42,7 +42,7 @@ Research of 2026-12-17 over the 28 recognized retailers found **no usable offici
 | Retailer(s) | Finding |
 |---|---|
 | Amazon | The PA-API 5 "Add to Cart form" page ([link](https://webservices.amazon.com/paapi5/documentation/add-to-cart-form.html)) now redirects to the PA-API 5 deprecation notice, which does not mention the form; Brazil coverage cannot be confirmed, and Amazon carries no tag ([ADR 0064](./docs/adr/0064-amazon-offers-untagged-until-the-product-api.md)). |
-| VTEX stores (Copag, Época, Amobeleza, Pague Menos, Telhanorte) | VTEX documents `/checkout/cart/add?sku=&qty=&seller=&sc=` at platform level ([link](https://newhelp.vtex.com/docs/tutorials/how-to-assemble-the-cart-url)); it needs the SKU id and each store's sales channel, which a product page does not give us. Cart URLs that already arrive this way pass through unchanged. |
+| VTEX stores (Copag, Época, Amobeleza, Pague Menos, Telhanorte) | VTEX documents `/checkout/cart/add?sku=&qty=&seller=&sc=` at platform level ([link](https://newhelp.vtex.com/docs/tutorials/how-to-assemble-the-cart-url)); it needs the SKU id and each store's sales channel, which a product page does not give us. Cart URLs that already arrive this way are labelled as a cart; past 6 hours they keep the cart with the warning, since no product page exists. |
 | Mercado Livre, Shopee, Magalu, AliExpress | Official developer documentation covers orders and sales only, with no cart link. |
 | Kabum, Terabyte, Pichau, Nike, Adidas, Netshoes, Centauro, Dafiti, Zattini, Drogasil, Droga Raia, Casas Bahia, Ponto, Extra, Vivo, Asus, Loja do Mecânico, Nuuvem | No public cart documentation found. |
 

@@ -78,8 +78,8 @@ CATALOG = [
     Defect(
         "a stale offer still opens the cart",
         "src/uirasu/domain/shopper_action.py",
-        "    if now - offer.observed_at > STALE_AFTER:",
-        "    if False:",
+        "    stale = now - offer.observed_at > STALE_AFTER",
+        "    stale = False",
         ("tests/unit/test_shopper_action.py",),
     ),
     Defect(

@@ -25,6 +25,12 @@ official source recorded in the README and a test. Every action opens the produc
 6 hours before the alert is built (a delayed queue or a Phase 2 edit) opens the product page,
 never a cart, and warns "O preço pode ter mudado; confira na loja."
 
+**A link that already is a cart.** Some offers arrive from the source as a cart link
+(the VTEX `/checkout/cart/add` path, such as Copag), with no product page. The owner
+decided to label them honestly as a cart; past 6 hours they still open the cart, with the
+warning, because there is no product page to open instead and the store's cart shows the
+current price.
+
 ## Alternatives and consequences
 
 Reusing `link` for a cart needs no contract change but would label a cart as "see offer".
