@@ -156,8 +156,13 @@ STOP_WORDS: frozenset[str] = frozenset(
 # Every pattern that starts with a number has a lookbehind so it can only start at the first digit
 # of a number: without it, a long digit run makes the engine retry from each digit (quadratic).
 _NUMBER_START = r"(?<![a-z0-9.,])"
+_UNIT_SUFFIX = r"(tb|gb|mb|kb|ghz|mhz|hz|mah|wh|w|v|mm|cm|ms|ml|kg|g|l|fps|rpm)\b"
 _CURRENCY_PREFIX_RE = re.compile(
-    r"(?:r\$|us\$|u\$|\$|€|£|\bbrl\b|\busd\b|\beur\b|\bgbp\b)\s*\d[\d.,]*"
+    r"(?:r\$|us\$|u\$|\$|€|£|\bbrl\b|\busd\b|\beur\b|\bgbp\b)\s*"
+    # A capacity such as "USD 128GB" must keep its digits, even with a spaced unit.
+    + r"(?!\d[\d.,]* ?"
+    + _UNIT_SUFFIX
+    + r")\d[\d.,]*"
 )
 _CURRENCY_SUFFIX_RE = re.compile(
     _NUMBER_START
@@ -183,10 +188,7 @@ _INCHES_RE = re.compile(
 )
 # Whitespace is collapsed to single spaces first, so the unit and multiplier patterns need at most
 # one space and cannot backtrack over long runs of blanks.
-_UNIT_RE = re.compile(
-    r"(?<![a-z0-9.])(\d+(?:\.\d+)?) "
-    r"(tb|gb|mb|kb|ghz|mhz|hz|mah|wh|w|v|mm|cm|ms|ml|kg|g|l|fps|rpm)\b"
-)
+_UNIT_RE = re.compile(r"(?<![a-z0-9.])(\d+(?:\.\d+)?) " + _UNIT_SUFFIX)
 _MULTIPLIER_RE = re.compile(r"(?<![a-z0-9.])(\d+) ?[x\u00d7] ?(?=\d)")
 _LETTER_DOT_DIGIT_RE = re.compile(r"(?<=[a-z])\.(?=\d)")  # "m.2" -> "m2"
 _NON_TOKEN_RE = re.compile(r"[^a-z0-9.]+")
