@@ -164,3 +164,4 @@ class PT_BR_CHAT:  # noqa: N801 - a namespace of constants, named like the alert
     EVIDENCE_OR = " OU "
     EVIDENCE_SAVE_ORIGINAL = "Salvar: só o original."
     EVIDENCE_REPLACES = "Ao salvar, as alternativas anteriores serão trocadas pela seleção acima."
+    EVIDENCE_KEEPS = "Ao salvar, as alternativas que você já escolheu continuam."

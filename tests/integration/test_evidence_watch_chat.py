@@ -263,3 +263,43 @@ def test_polling_to_a_suggested_watch(chat, tmp_path):
     (saved,) = chat.watches.list("alice")
     assert saved.draft.variants == (BLACK.words,)
     assert not chat.watches.list("bruno")
+
+
+def test_alert_text_previews_still_work_with_evidence(chat):
+    """/mensagem uses WatchChat's own preview; the evidence bridge must not shadow it."""
+    send(chat, button(send(chat, NEW), "ok"))
+    reply = send(chat, "/mensagem 1 Achei {product}!")
+    assert "Achei runner white 42!" in reply.text
+    assert T.CURRENT_DEFAULT.split("{")[0] in send(chat, "/mensagem 1").text
+
+
+def test_an_edit_without_evidence_keeps_the_family_and_says_so(chat):
+    chosen = send(chat, button(send(chat, NEW), "sg"))
+    send(chat, button(chosen, "ok"))
+    (family,) = chat.watches.list("alice")
+    assert family.draft.variants == (BLACK.words,)
+
+    def offline(criteria):
+        raise OSError("history offline")
+
+    chat.lookup = offline
+    edit = send(chat, "/editar 1 nome: troca")
+    assert T.EVIDENCE_KEEPS in edit.text
+    assert T.EVIDENCE_REPLACES not in edit.text
+    send(chat, button(edit, "ok"))
+    (edited,) = chat.watches.list("alice")
+    assert edited.draft.name == "troca"
+    assert edited.draft.variants == family.draft.variants
+
+
+def test_a_variant_dropped_by_newer_evidence_cannot_be_confirmed(chat):
+    chosen = send(chat, button(send(chat, NEW), "sg"))
+
+    def moved_on(criteria):  # the next checkpoint: black no longer has promotion days
+        data = {WHITE: rows(WHITE), BLACK: rows(BLACK)}
+        return refresh(criteria, data, as_of=NOW, checkpoint=2)
+
+    chat.lookup = moved_on
+    reply = send(chat, button(chosen, "ok"))
+    assert T.EXPIRED in reply.text
+    assert not chat.watches.list("alice")

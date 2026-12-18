@@ -119,7 +119,8 @@ class EvidenceWatchChat(WatchChat):
             raise ValueError("EvidenceWatchChat takes aliases and lookup, not suggestions.")
         self.aliases = tuple(self.aliases)
 
-    def _preview(self, owner: str, pending: PendingConfirmation) -> Preview | None:
+    # Not "_preview": WatchChat._preview renders alert-text previews for /mensagem.
+    def _evidence_preview(self, owner: str, pending: PendingConfirmation) -> Preview | None:
         draft = self.watches.draft(pending.fields or {})
         try:
             snapshot = self.lookup(draft.criteria)
@@ -137,7 +138,7 @@ class EvidenceWatchChat(WatchChat):
         self, owner: str, pending: PendingConfirmation, *, edit: int | None = None
     ) -> _Out:
         if pending.action in _DRAFT_ACTIONS and not isinstance(pending, _Pending):
-            preview = self._preview(owner, pending)
+            preview = self._evidence_preview(owner, pending)
             pending = _Pending(
                 token=pending.token,
                 action=pending.action,
@@ -169,6 +170,10 @@ class EvidenceWatchChat(WatchChat):
             )
         if preview is None or preview.reason:
             extra.append(_REASONS[preview.reason if preview else "unavailable"])
+        if preview is None and pending.action is PendingAction.EDIT:
+            # Without evidence the edit keeps the family (SubscriberWatches.edit): say so.
+            extra.append(T.EVIDENCE_KEEPS)
+            return replace(reply, text=reply.text + "\n\n" + "\n".join(extra))
         chosen = [s.label for s in pending.suggestions if s.key in pending.accepted]
         extra.append(
             T.EVIDENCE_SAVE_EITHER.format(choices=T.EVIDENCE_OR.join(chosen))
@@ -218,6 +223,12 @@ class EvidenceWatchChat(WatchChat):
         if pending.accepted:
             summary = preview.summary
             if summary is None or not timedelta() <= self._now() - summary.window_end < _FRESH:
+                raise _InvalidPreviewError
+            # The evidence may have moved on since the summary: every chosen variant must
+            # still be suggested now, or the owner confirms something no longer backed.
+            current = self._evidence_preview(owner, pending)
+            still = {s.key for s in _buttons(current)} if current is not None else set()
+            if not pending.accepted <= still:
                 raise _InvalidPreviewError
         choices = tuple(
             i for i, s in enumerate(pending.suggestions, 1) if s.key in pending.accepted
