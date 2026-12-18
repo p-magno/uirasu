@@ -595,8 +595,8 @@ CATALOG = [
     Defect(
         "a paused subscriber watch still matches",
         "src/uirasu/domain/subscriber_watch.py",
-        "        return self.is_active and self.draft.criteria.matches(offer, niche=niche)",
-        "        return self.draft.criteria.matches(offer, niche=niche)",
+        "        return self.is_active and (",
+        "        return (",
         _SUBSCRIBER_WATCH_TESTS,
     ),
     Defect(

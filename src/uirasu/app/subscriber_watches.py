@@ -19,6 +19,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
+from uirasu.app.watch_suggestions import Selection
 from uirasu.domain.money import Market
 from uirasu.domain.offer import Offer
 from uirasu.domain.subscriber_watch import (
@@ -54,10 +55,19 @@ class SubscriberWatches:
         return WatchDraft.from_fields(fields, self.market)
 
     def create(
-        self, owner: str, fields: Mapping[str, object], *, request_id: str
+        self,
+        owner: str,
+        fields: Mapping[str, object],
+        *,
+        request_id: str,
+        selection: Selection | None = None,
     ) -> SubscriberWatch:
+        draft = self.draft(fields)
         return self.repository.create(
-            owner, self.draft(fields), request_id=request_id, now=self.clock()
+            owner,
+            selection.apply(owner, draft) if selection else draft,
+            request_id=request_id,
+            now=self.clock(),
         )
 
     def list(self, owner: str) -> tuple[SubscriberWatch, ...]:
@@ -74,11 +84,13 @@ class SubscriberWatches:
         *,
         expected_revision: int,
         request_id: str,
+        selection: Selection | None = None,
     ) -> SubscriberWatch:
+        draft = self.draft(fields)
         return self.repository.edit(
             owner,
             watch_id,
-            self.draft(fields),
+            selection.apply(owner, draft) if selection else draft,
             expected_revision=expected_revision,
             request_id=request_id,
             now=self.clock(),
