@@ -15,6 +15,7 @@ from uirasu.domain.offer import Offer
 from uirasu.domain.routing import AlertKind, Destination
 from uirasu.domain.subscriber_watch import SubscriberWatchMatch
 from uirasu.ports.offer_repository import Publication, PublishedAlert
+from uirasu.ports.subscriber_watches import WatchStoreBusyError
 
 if TYPE_CHECKING:
     from uirasu.app.engine import Engine
@@ -41,13 +42,12 @@ class SubscriberDelivery:
     )
 
     def __post_init__(self) -> None:
-        counts = Counter(d.target.strip() for d in self.recipients.values())
+        valid = {
+            owner: d for owner, d in self.recipients.items() if d.is_personal and d.id == owner
+        }
+        counts = Counter(d.target.strip() for d in valid.values())
         self.recipients = MappingProxyType(
-            {
-                owner: d
-                for owner, d in self.recipients.items()
-                if d.is_personal and d.id == owner and counts[d.target.strip()] == 1
-            }
+            {owner: d for owner, d in valid.items() if counts[d.target.strip()] == 1}
         )
 
     def dispatch(
@@ -121,7 +121,9 @@ class SubscriberDelivery:
                     return None
                 return await publisher.publish(destination, message)
 
-            sent = await queues.call(destination, publish, engine.retry)
+            # A locked watch store is momentary: retry the re-read, which runs before sending.
+            retry = replace(engine.retry, transient=(*engine.retry.transient, WatchStoreBusyError))
+            sent = await queues.call(destination, publish, retry)
             if sent is not None:
                 engine.offers.add_publication(
                     source,

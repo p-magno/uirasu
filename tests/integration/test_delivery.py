@@ -20,6 +20,7 @@ from uirasu.domain.money import MARKET_BR
 from uirasu.domain.offer import RawOffer
 from uirasu.domain.routing import Destination, DestinationKind
 from uirasu.ports.source import SourcePost
+from uirasu.ports.subscriber_watches import WatchStoreBusyError
 
 pytestmark = pytest.mark.integration
 NOW = datetime(2026, 12, 17, tzinfo=UTC)
@@ -219,3 +220,74 @@ def test_slow_recipient_holds_only_its_target():
         assert order == ["fast", "slow", "fast"]
 
     asyncio.run(run())
+
+
+def test_an_invalid_entry_never_removes_a_valid_recipient():
+    store = SqliteSubscriberWatchStore(":memory:")
+    try:
+        valid = personal("owner")
+        foreign = Destination("other", DestinationKind.PERSONAL, "terminal", valid.target)
+        subscribers = SubscriberDelivery(
+            SubscriberWatchMatcher(store), {"owner": valid, "stranger": foreign}
+        )
+        assert dict(subscribers.recipients) == {"owner": valid}
+    finally:
+        store.close()
+
+
+def test_a_locked_store_during_the_reread_is_retried(tmp_path):
+    store = SqliteSubscriberWatchStore(tmp_path / "private.db")
+    service = SubscriberWatches(store, MARKET_BR)
+    service.create("owner", {"name": "Shoes", "required_words": ["shoes"]}, request_id="create")
+
+    class LockedOnce:
+        def __init__(self, inner):
+            self.inner = inner
+            self.locked = True
+
+        def get(self, owner, watch_id):
+            if self.locked:
+                self.locked = False
+                raise WatchStoreBusyError("locked")
+            return self.inner.get(owner, watch_id)
+
+        def __getattr__(self, name):
+            return getattr(self.inner, name)
+
+    matcher = SubscriberWatchMatcher(store)
+    matcher.repository = LockedOnce(store)
+    subscribers = SubscriberDelivery(matcher, {"owner": personal("owner")})
+    messages = []
+
+    class Publisher:
+        async def publish(self, destination, message):
+            messages.append(message)
+            return "sent-1"
+
+    engine = Engine(
+        load_config(DEFAULT_CONFIG).model_copy(update={"routing_rules": ()}),
+        {"terminal": Publisher()},
+        InMemoryOfferRepository(),
+        delivery=Clock().queues(),
+        subscribers=subscribers,
+        retry=RetryPolicy(delays=()),
+    )
+    raw = RawOffer(
+        title="Shoes",
+        price="199,90",
+        source="example",
+        observed_at=NOW,
+        url="https://www.amazon.com.br/dp/B0EXAMPLE1",
+        store="amazon",
+    )
+
+    async def run():
+        await engine.handle(SourcePost("example", "shoes", NOW, raw))
+        await asyncio.wait_for(subscribers.drain(), timeout=10)
+        assert len(messages) == 1
+        assert not matcher.repository.locked
+
+    try:
+        asyncio.run(run())
+    finally:
+        store.close()
