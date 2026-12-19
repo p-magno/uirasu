@@ -357,3 +357,62 @@ class TestGtinLayer:
     def test_error_names_every_layer(self) -> None:
         with pytest.raises(ProductKeyError, match="GTIN, retailer native ID, or title"):
             resolve_product_key(gtin="bad")
+
+
+@pytest.mark.unit
+class TestIssue241Regressions:
+    """Cases from issue #241: distinct products must not share a title signature."""
+
+    @pytest.mark.parametrize(
+        ("left", "right"),
+        [
+            ("Gift Card Steam R$ 50", "Gift Card Steam R$ 100"),
+            ("Cartao Presente 50 reais", "Cartao Presente 100 reais"),
+            ("Vale-presente Netflix R$ 35", "Vale-presente Netflix R$ 70"),
+            ("Tenis Off-White", "Tenis White"),
+            ("Nike Free Run", "Nike Run"),
+            ("Adaptador HDMI para VGA", "Adaptador VGA para HDMI"),
+            ("Cabo USB-C para USB-A", "Cabo USB-A para USB-C"),
+            ("Adapter HDMI to VGA", "Adapter VGA to HDMI"),
+        ],
+    )
+    def test_distinct_products_stay_apart(self, left: str, right: str) -> None:
+        assert title_signature(left) != title_signature(right)
+
+    @pytest.mark.parametrize(
+        ("left", "right"),
+        [
+            ("Monitor LG 27in por R$ 999", "Monitor LG 27in por R$ 899"),
+            ("Gift Card Steam R$ 50 por R$ 47,90", "Gift Card Steam R$ 50 por R$ 45"),
+            ("Gift Card Steam R$ 50", "Gift Card Steam R$50,00"),
+            ("Cartão Presente 50 reais", "Cartao presente R$ 50"),
+            ("Gift Card Steam R$ 1.000", "Gift Card Steam R$ 1000,00"),
+            ("Tênis Nike Air R$ 50 OFF", "Tênis Nike Air"),
+            ("Nike Run - Free Shipping", "Nike Run"),
+            ("Adaptador HDMI para VGA", "HDMI Adaptador para VGA"),
+            ("Adaptador HDMI para VGA, 1080p", "Adaptador 1080p HDMI, para VGA"),
+        ],
+    )
+    def test_same_product_keeps_its_signature(self, left: str, right: str) -> None:
+        assert title_signature(left) == title_signature(right)
+
+    def test_gift_card_face_value_is_a_token(self) -> None:
+        assert "50brl" in title_signature("Gift Card Steam R$ 50").split()
+
+    def test_offer_price_is_not_a_token(self) -> None:
+        assert title_signature("Monitor LG 27in por R$ 999") == "27in lg monitor"
+
+    def test_direction_is_kept_for_the_rest_of_the_phrase(self) -> None:
+        assert title_signature("Adaptador HDMI para VGA") == "adaptador hdmi tovga"
+
+    def test_retailer_id_with_hyphen_falls_back_to_the_title(self) -> None:
+        value = CanonicalUrl.parse("https://www.example.com/p/123").value
+        url = CanonicalUrl(value=value, retailer="loja-x", native_id="123")
+        key = resolve_product_key(url=url, title="SSD Kingston NV2 1TB")
+        assert key == ProductKey(ProductKeyKind.TITLE, title_signature("SSD Kingston NV2 1TB"))
+
+    def test_retailer_id_with_hyphen_and_no_title_has_no_key(self) -> None:
+        value = CanonicalUrl.parse("https://www.example.com/p/123").value
+        url = CanonicalUrl(value=value, retailer="loja-x", native_id="123")
+        with pytest.raises(ProductKeyError, match="GTIN, retailer native ID, or title"):
+            resolve_product_key(url=url, title=None)
