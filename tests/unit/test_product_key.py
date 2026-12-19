@@ -374,6 +374,10 @@ class TestIssue241Regressions:
             ("Adaptador HDMI para VGA", "Adaptador VGA para HDMI"),
             ("Cabo USB-C para USB-A", "Cabo USB-A para USB-C"),
             ("Adapter HDMI to VGA", "Adapter VGA to HDMI"),
+            ("iPhone 15 BRL 4999", "iPhone 16 BRL 4999"),
+            ("Gift Card Steam (por R$ 45) R$ 50", "Gift Card Steam (por R$ 45) R$ 100"),
+            ("R$ 499 Off-White Tênis", "R$ 499 White Tênis"),
+            ("Gift-Card Steam R$ 50", "Gift-Card Steam R$ 100"),
         ],
     )
     def test_distinct_products_stay_apart(self, left: str, right: str) -> None:
@@ -395,6 +399,11 @@ class TestIssue241Regressions:
             ("Mouse sem fio para PC", "Mouse para PC sem fio"),
             ("Notebook Dell 8GB para estudo", "Notebook Dell para estudo 8GB"),
             ("Gift Card Steam R$ 50 por R$ 45", "Gift Card Steam por R$ 45 - R$ 50"),
+            ("iPhone 15 BRL 4999", "iPhone 15 BRL 4299"),
+            ("iPhone 15 BRL 4999", "iPhone 15"),
+            ("Gift Card Steam (por R$ 45) R$ 50", "Gift Card Steam (por R$ 40) R$ 50"),
+            ("SSD 1TB -15% OFF", "SSD 1TB"),
+            ("Camiseta para corrida M", "Camiseta M para corrida"),
         ],
     )
     def test_same_product_keeps_its_signature(self, left: str, right: str) -> None:
@@ -409,6 +418,11 @@ class TestIssue241Regressions:
     def test_direction_marks_its_target(self) -> None:
         assert title_signature("Adaptador HDMI para VGA") == "adaptador hdmi tovga"
         assert title_signature("Cabo USB-C para USB-A 1m") == "1m c cabo toa tousb usb"
+
+    def test_unicode_digit_runs_are_linear(self) -> None:
+        start = time.perf_counter()
+        title_signature("ssd r$ " + "\u0661" * 20_000)
+        assert time.perf_counter() - start < 1.0
 
     def test_price_after_por_is_not_the_face_value(self) -> None:
         signature = title_signature("Gift Card Steam por R$ 45 (cartao 50 reais)").split()

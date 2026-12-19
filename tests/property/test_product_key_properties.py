@@ -23,7 +23,7 @@ _SIGNATURE_RE = re.compile(r"^[a-z0-9.]+( [a-z0-9.]+)*$")
 # Words that change meaning by position are left out of free word order (issue #241): a direction
 # word points the rest of its phrase one way, and gift card words make the first amount identity.
 _POSITIONAL_WORDS = frozenset({"para", "pra", "to", "gift", "giftcard", "giftcards", "voucher"})
-_POSITIONAL_WORDS |= {"vouchers", "presente", "card", "cards"}
+_POSITIONAL_WORDS |= {"vouchers", "presente", "card", "cards", "por", "for"}
 _WORD = st.from_regex(r"[A-Za-zÀ-ÖØ-öø-ÿ]{2,10}", fullmatch=True).filter(  # letters only
     lambda word: word.casefold() not in _POSITIONAL_WORDS
 )
@@ -146,16 +146,11 @@ def test_direction_word_keeps_both_sides_apart(left: str, right: str) -> None:
 @pytest.mark.property
 @given(_TITLE, _WORD, _TITLE)
 def test_only_the_target_of_a_direction_word_is_bound(head: str, target: str, tail: str) -> None:
-    """Words after the target move freely: 'Capa para iPhone preta' is 'Capa preta para iPhone'.
-
-    A single letter right after the target stays glued to it ("USB-A"), so the tail has none.
-    """
+    """Words after the target move freely: 'Capa para iPhone preta' is 'Capa preta para iPhone'."""
     try:
-        bound = title_signature(target)
-        loose = title_signature(tail).split(" ")
+        title_signature(target)
     except ProductKeyError:
         return
-    assume(" " not in bound and all(len(token) > 1 for token in loose))
     assert title_signature(f"{head} para {target} {tail}") == title_signature(
         f"{head} {tail} para {target}"
     )

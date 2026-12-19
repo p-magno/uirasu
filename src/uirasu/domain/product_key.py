@@ -113,8 +113,8 @@ NOISE_PHRASES: tuple[tuple[str, ...], ...] = (
     ("free", "delivery"),
 )
 
-# Words that point to a target: "HDMI para VGA" is not "VGA para HDMI". The next word (with the
-# single letters glued to it, as in "USB-A") gets the ``to`` prefix, so sorting keeps the sides;
+# Words that point to a target: "HDMI para VGA" is not "VGA para HDMI". The next word as written
+# (hyphenated parts included, as in "USB-A") gets the ``to`` prefix, so sorting keeps the sides;
 # the words after it move freely ("Capa para iPhone 15 preta" is "Capa preta para iPhone 15").
 DIRECTION_WORDS: frozenset[str] = frozenset({"para", "pra", "to"})
 
@@ -161,31 +161,38 @@ STOP_WORDS: frozenset[str] = frozenset(
 
 # Every pattern that starts with a number has a lookbehind so it can only start at the first digit
 # of a number: without it, a long digit run makes the engine retry from each digit (quadratic).
-_NUMBER_START = r"(?<![a-z0-9.,])"
+# ``\d`` also matches digits of other scripts, so the lookbehind refuses those too.
+_NUMBER_START = r"(?<![a-z0-9.,])(?<!\d)"
 _UNIT_SUFFIX = r"(tb|gb|mb|kb|ghz|mhz|hz|mah|wh|w|v|mm|cm|ms|ml|kg|g|l|fps|rpm)\b"
-# Money written either way, "R$ 50" or "50 reais", in one left-to-right pass.
-_MONEY = (
-    r"(?:(?P<sign>r\$|us\$|u\$|\$|€|£|\bbrl\b|\busd\b|\beur\b|\bgbp\b)\s*"
+_CURRENCY_PREFIX = (
+    r"(?P<sign>r\$|us\$|u\$|\$|€|£|\bbrl\b|\busd\b|\beur\b|\bgbp\b)\s*"
     # A capacity such as "USD 128GB" must keep its digits, even with a spaced unit.
     + r"(?!\d[\d.,]* ?"
     + _UNIT_SUFFIX
     + r")(?P<amount>\d[\d.,]*)"
-    + r"|"
-    + _NUMBER_START
-    + r"(?P<amount_first>\d[\d.,]*)\s*"
-    + r"(?P<word>€|£|\breais\b|\beuros?\b|\bdollars?\b|\bbrl\b|\busd\b|\beur\b|\bgbp\b))"
 )
-_MONEY_RE = re.compile(_MONEY)
+_CURRENCY_SUFFIX = (
+    _NUMBER_START
+    + r"(?P<number>\d[\d.,]*)\s*"
+    + r"(?P<word>€|£|\breais\b|\beuros?\b|\bdollars?\b|\bbrl\b|\busd\b|\beur\b|\bgbp\b)"
+)
+# Prefixed amounts go first, as in "iPhone 15 BRL 4999", where "15 BRL" is not a price.
+_CURRENCY_PREFIX_RE = re.compile(_CURRENCY_PREFIX)
+_CURRENCY_SUFFIX_RE = re.compile(_CURRENCY_SUFFIX)
+# "Off" joined by a hyphen is a name ("Off-White"), never a discount.
+_DISCOUNT_WORD = (
+    r"(?:off\b(?!-)|de\s+desconto\b|desconto\b|de\s+descuento\b|descuento\b|discount\b)"
+)
 # A money discount ("R$ 50 OFF", "50 reais de desconto") is noise as a whole, "off" included.
 _MONEY_DISCOUNT_RE = re.compile(
-    _MONEY + r"\s*(?:off\b|de\s+desconto\b|desconto\b|de\s+descuento\b|descuento\b|discount\b)"
+    r"(?:" + _CURRENCY_PREFIX + r"|" + _CURRENCY_SUFFIX + r")\s*" + _DISCOUNT_WORD
 )
 # In a gift card title the first amount is the face value, which identifies the product ("Gift
-# Card Steam R$ 50" is not the R$ 100 card); later amounts are the offer price and stay noise.
+# Card Steam R$ 50" is not the R$ 100 card); other amounts are the offer price and stay noise.
 # "por R$ 45" is the offer price, even in a gift card title.
-_PRICE_MARK_RE = re.compile(r"(?:^|\s)(?:por|for)\s*$")
+_PRICE_MARK_RE = re.compile(r"\b(?:por|for)\s*$")
 _GIFT_CARD_RE = re.compile(
-    r"\bgift ?cards?\b|\bgiftcards?\b|\bvouchers?\b|\b(?:cartao|vale)(?: de)?[ -]presente\b"
+    r"\bgift[ -]?cards?\b|\bvouchers?\b|\b(?:cartao|vale)(?: de)?[ -]presente\b"
 )
 _CURRENCY_CODES: dict[str, str] = {
     "r$": "brl",
@@ -209,9 +216,8 @@ _CURRENCY_CODES: dict[str, str] = {
 # A minus sign is a discount only when it is glued to the number and starts a word ("-15%"); a
 # spaced dash is a separator ("Keychron - 65%") and a dash between numbers is a range ("70%-85%").
 _DISCOUNT_RE = re.compile(
-    r"(?:(?<![^\s(\[])-" + _NUMBER_START + r"\d+(?:[.,]\d+)?\s*%)"
-    r"|(?:" + _NUMBER_START + r"\d+(?:[.,]\d+)?\s*%\s*"
-    r"(?:off\b|de\s+desconto\b|desconto\b|de\s+descuento\b|descuento\b|discount\b))"
+    r"(?:(?<![^\s(\[])-" + _NUMBER_START + r"\d+(?:[.,]\d+)?\s*%(?:\s*" + _DISCOUNT_WORD + r")?)"
+    r"|(?:" + _NUMBER_START + r"\d+(?:[.,]\d+)?\s*%\s*" + _DISCOUNT_WORD + r")"
 )
 _PERCENT_RE = re.compile(_NUMBER_START + r"(\d+(?:[.,]\d+)?)\s*%")
 _DECIMAL_COMMA_RE = re.compile(r"(?<=\d),(?=\d)")
@@ -219,13 +225,13 @@ _DECIMAL_COMMA_RE = re.compile(r"(?<=\d),(?=\d)")
 # the digits inside a model code ("ab12 gb" stays two tokens). A spaced "in" is only inches when
 # no number follows it ("7 in 1" is a hub, not 7 inches).
 _INCHES_RE = re.compile(
-    r"(?<![a-z0-9.])(\d+(?:\.\d+)?)\s*"
+    r"(?<![a-z0-9.])(?<!\d)(\d+(?:\.\d+)?)\s*"
     r"(?:\"|''|polegadas?\b|pol\b|inches\b|inch\b|in\b(?!\s*\d))"
 )
 # Whitespace is collapsed to single spaces first, so the unit and multiplier patterns need at most
 # one space and cannot backtrack over long runs of blanks.
-_UNIT_RE = re.compile(r"(?<![a-z0-9.])(\d+(?:\.\d+)?) " + _UNIT_SUFFIX)
-_MULTIPLIER_RE = re.compile(r"(?<![a-z0-9.])(\d+) ?[x\u00d7] ?(?=\d)")
+_UNIT_RE = re.compile(r"(?<![a-z0-9.])(?<!\d)(\d+(?:\.\d+)?) " + _UNIT_SUFFIX)
+_MULTIPLIER_RE = re.compile(r"(?<![a-z0-9.])(?<!\d)(\d+) ?[x\u00d7] ?(?=\d)")
 _LETTER_DOT_DIGIT_RE = re.compile(r"(?<=[a-z])\.(?=\d)")  # "m.2" -> "m2"
 _NON_TOKEN_RE = re.compile(r"[^a-z0-9.]+")
 # Phrases end at punctuation or at a spaced dash or slash ("Adaptador HDMI para VGA - 1080p").
@@ -248,12 +254,12 @@ def _fold(text: str) -> str:
     return stripped.casefold()
 
 
-def _drop_phrases(tokens: list[str]) -> list[str]:
-    kept: list[str] = []
+def _drop_phrases(tokens: list[tuple[str, int]]) -> list[tuple[str, int]]:
+    kept: list[tuple[str, int]] = []
     i = 0
     while i < len(tokens):
         for phrase in NOISE_PHRASES:
-            if tuple(tokens[i : i + len(phrase)]) == phrase:
+            if tuple(token for token, _ in tokens[i : i + len(phrase)]) == phrase:
                 i += len(phrase)
                 break
         else:
@@ -276,49 +282,67 @@ def _amount_text(raw: str) -> str:
 
 def _face_value(match: re.Match[str]) -> str:
     """The token of a gift card face value: amount and currency code, as in ``50brl``."""
-    sign = match.group("sign") or match.group("word")
-    amount = match.group("amount") or match.group("amount_first")
+    groups = match.groupdict()
+    sign = groups.get("sign") or groups["word"]
+    amount = groups.get("amount") or groups["number"]
     return _amount_text(amount) + _CURRENCY_CODES[sign]
 
 
-def _gift_card_face(text: str) -> re.Match[str] | None:
+def _gift_card_face(text: str, amounts: list[re.Match[str]]) -> re.Match[str] | None:
     """The face value of a gift card title: its first amount not written as a price (``por``)."""
     if not _GIFT_CARD_RE.search(text):
         return None
-    for match in _MONEY_RE.finditer(text):
-        # Whitespace is already collapsed, so the price mark fits in the five characters before.
-        if not _PRICE_MARK_RE.search(text[max(0, match.start() - 5) : match.start()]):
+    for match in sorted(amounts, key=lambda m: m.start()):
+        # A bounded look back keeps this linear; "(por R$ 45)" and "por  R$ 45" both fit in it.
+        if not _PRICE_MARK_RE.search(text[max(0, match.start() - 8) : match.start()]):
             return match
     return None
 
 
+def _blank(match: re.Match[str]) -> str:
+    return " " * len(match.group())
+
+
 def _strip_money(text: str) -> str:
-    """Remove prices and money discounts; a gift card keeps its face value as a token."""
+    """Remove prices and money discounts; a gift card keeps its face value as a token.
+
+    Amounts are blanked rather than removed, so every match keeps its position in the text.
+    """
     text = _MONEY_DISCOUNT_RE.sub(" ", text)
-    face = _gift_card_face(text)
+    prefixed = list(_CURRENCY_PREFIX_RE.finditer(text))
+    blanked = _CURRENCY_PREFIX_RE.sub(_blank, text)
+    suffixed = list(_CURRENCY_SUFFIX_RE.finditer(blanked))
+    blanked = _CURRENCY_SUFFIX_RE.sub(_blank, blanked)
+    face = _gift_card_face(text, prefixed + suffixed)
     if face is None:
-        return _MONEY_RE.sub(" ", text)
-    before = _MONEY_RE.sub(" ", text[: face.start()])
-    after = _MONEY_RE.sub(" ", text[face.end() :])
-    return f"{before} {_face_value(face)} {after}"
+        return blanked
+    return f"{blanked[: face.start()]} {_face_value(face)} {blanked[face.end() :]}"
 
 
 def _phrase_tokens(phrase: str) -> list[str]:
-    """Identifying tokens of one phrase; the target of a direction word gets the ``to`` prefix."""
-    words = _STRAY_DOT_RE.sub(" ", _NON_TOKEN_RE.sub(" ", phrase)).split()
+    """Identifying tokens of one phrase; the target of a direction word gets the ``to`` prefix.
+
+    The target is the next word as written, so its hyphenated parts go with it (``USB-A``),
+    while a letter after a space stays free (``para corrida M``).
+    """
+    words = [
+        (token, position)
+        for position, word in enumerate(phrase.split())
+        for token in _STRAY_DOT_RE.sub(" ", _NON_TOKEN_RE.sub(" ", word)).split()
+    ]
     tokens: list[str] = []
-    target = glued = False
-    for word in _drop_phrases(words):
-        if word in DIRECTION_WORDS:
+    target = False
+    bound: int | None = None
+    for token, position in _drop_phrases(words):
+        if token in DIRECTION_WORDS:
             target = True
-        elif word in NOISE_WORDS or word in STOP_WORDS:
+        elif token in NOISE_WORDS or token in STOP_WORDS:
             continue
-        elif target or (glued and len(word) == 1):
-            tokens.append("to" + word)
-            target, glued = False, True
+        elif target or position == bound:
+            tokens.append("to" + token)
+            target, bound = False, position
         else:
-            tokens.append(word)
-            glued = False
+            tokens.append(token)
     return tokens
 
 
@@ -335,7 +359,7 @@ def title_signature(title: str) -> str:
     (``"Gift Card Steam R$ 50"`` -> ``50brl``), while an amount after ``por`` and later amounts
     are the offer price; ``off`` and ``free`` are noise only inside a discount or shipping phrase
     (``Off-White``, ``Free Run`` are names); and a direction word (``para``, ``pra``, ``to``)
-    prefixes its target, the next word and the single letters glued to it, with ``to``, so
+    prefixes its target, the next word as written (``USB-A`` included), with ``to``, so
     ``"HDMI para VGA"`` and ``"VGA para HDMI"`` differ. Every other word moves freely.
 
     Raises:
