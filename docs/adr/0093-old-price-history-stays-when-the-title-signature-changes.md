@@ -10,8 +10,8 @@ When an Offer has neither a barcode nor a retailer native identifier, its **Prod
 normalized title signature (ADR 0007). Issue #241 showed that the signature merged distinct
 products: gift cards of different face values, `Off-White` and `White`, `Free Run` and `Run`, and
 `HDMI para VGA` and `VGA para HDMI`. The fix keeps a gift card's face value, treats `off` and `free`
-as noise only inside discount and shipping phrases, and prefixes the rest of a phrase after a
-direction word (`para`, `pra`, `to`) with `to`.
+as noise only inside discount and shipping phrases, and prefixes the target of a direction word
+(`para`, `pra`, `to`), the next word and the single letters glued to it, with `to`.
 
 Price history is stored by Product Key, so a product whose signature changes starts a new history.
 Measured on a read-only copy of the live database on 2026-12-19: 71 of 11,296 discovered products use
