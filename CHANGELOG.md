@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Decided
 
+- ADR 0093 (#241): when the title signature changes, stored price history stays where it is; the 20 of 11,296 products whose signature changed start a new history, and nothing is migrated or deleted.
 - ADR 0092: the code review eval set lives in `.claude/code-review/eval/`, with three pull requests that shipped a bug (#120, #194, #82) and one with no known bug (#88); runs are started by hand. First baseline: 2 of 3 bugs caught.
 - ADR 0087 (#207): the core offers `attach_watch_chat` and the private motor wires the token, invite code and flags (D1 B); `RecipientBlockedError` joins the Publisher port and `my_chat_member` updates mark blocks and unblocks (D2 A + D); each subscriber's owner id is random (`s-` + 16 hex) and the Telegram id lives only in the `subscribers` table (D3 B).
 - ADR 0074: external feature flags behind `FeatureFlagPort` with PostHog Cloud local evaluation and fail-safe fallback (1C / A), private Telegram admin alerts behind `OpsAlertPort` (2A), and the 3A `OpsWatcher` with 3C shadow mode to measure false positives before granting broader autonomy (#199, #200).
@@ -27,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Title signatures no longer merge distinct products (#241): a gift card keeps its face value (`Gift Card Steam R$ 50` is not the R$ 100 card) while later amounts stay the offer price; `off` and `free` are noise only inside discount and shipping phrases (`Off-White`, `Free Run`); a direction word (`para`, `pra`, `to`) keeps the sides apart (`HDMI para VGA` is not `VGA para HDMI`); and a money discount such as `R$ 50 OFF` is removed as a whole. A retailer id outside the native key format (`loja-x`) now falls back to the title instead of failing.
 - Shopee affiliate landings `/opaanlp/<shop>/<item>` on the store domain now resolve to a product link with the `/product/<shop>/<item>` canonical URL and no query, so the resolver stops at the `Location` instead of asking for a page Shopee's `robots.txt` refuses. Product-like paths on the Shopee shortener still require a redirect (#234).
 - Coupons (ADR 0070, ADR 0071): two Sources posting the same code at once publish it once (a lock per store and code covers the lookup and the delivery); an ended edit is sent before the Coupon is marked ended, so an edit that exhausted its retries is tried again on the next clock tick and never twice at once; one Coupon whose edit keeps failing no longer holds back the other expired Coupons of the tick; a repeated comment about an ended code, or a bare "acabou" under a post with several codes, no longer ends a sibling code that is still live.
 - Title signatures keep capacities after a currency prefix so that `USD 1GB` and `USD 2GB` stay distinct.
