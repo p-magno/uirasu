@@ -21,7 +21,10 @@ decided where that set lives and how the first run is paid for.
 3. **First run:** one review per case on the model used for daily reviews. Runs are started by hand,
    never by CI, because each one spends the owner's plan allowance.
 
-**User rationale:** Motivo do dono: (a preencher)
+**User rationale:** Keeping the set in the repository lets the same cases run again on any computer and
+be compared over time, in the folder the tool already reads. The bugs are already public, so the set
+exposes nothing new. The first run uses the model of the daily reviews, so it measures the review that
+really happens, and one review per case gives a first number without spending much of the plan.
 
 ## Considered Options
 
