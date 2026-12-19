@@ -44,7 +44,7 @@ optional field; a breaking change bumps the major version (ADR 0054).
 **User rationale:** The facts travel in an optional field, so the publishers that already work keep working
 and the video gets the price as a number instead of text. Leaving the image out keeps the first version
 small and true to what uirasu has today. A new line for each edit keeps the history and never risks the
-lines already written. `jsonschema` only in development checks the contract without adding weight to the
+lines already written. `jsonschema` only in development checks the contract without a new dependency in the
 engine, and the path in `routing.toml` keeps this Destination configured like all the others.
 
 ## Considered Options
