@@ -1,0 +1,36 @@
+cases:
+  - name: pr-120
+    base: 6a77525f8d3190ea1519b9d5e404d37476065402
+    head: 001df26806f1dcf080d4f2725878ffda91b961e1
+    expected_findings:
+      - file: src/uirasu/sources/rss_feed.py
+        line: 134
+        severity: important
+        summary: "An installment glued to the currency (\"12xR$ 30\") is not seen as an installment, because _mentions_installments only matches a word ending in \"x\" or a lone \"x\"; title_price then returns the per-installment amount as the Offer's price, so the alert and the price history get a price far below the real one."
+        failure_scenario: "A feed item with no price field is titled \"Monitor 12xR$ 30\"; title_price returns \"R$ 30\" and a monitor that costs R$ 360 is posted and recorded at R$ 30."
+    source: fixed in PR 182
+  - name: pr-194
+    base: cffa81c2faea2b6c9673267d1330c9c070dc9e47
+    head: 575ee2f16da3d2f44d6245ac3cd50b14289de250
+    expected_findings:
+      - file: src/uirasu/app/engine.py
+        line: 371
+        severity: important
+        summary: "_publish_coupon checks find_live and saves the coupon only after the first awaited publish, while the runner handles Sources concurrently with asyncio.gather; two Sources that post the same store and code at the same time both pass the check and both publish it."
+        failure_scenario: "Two Sources post coupon SAVE10 for the same store within a second; neither finds a live coupon, both await delivery, and the channel receives the same coupon twice."
+    source: fixed in PR 226
+  - name: pr-82
+    base: 1e496ababb532eec90fef61efb6b6dc5862ab179
+    head: 4e8908b577ba92c52e5fe18c885248112dc786b2
+    expected_findings:
+      - file: src/uirasu/domain/product_key.py
+        line: 154
+        severity: important
+        summary: "_CURRENCY_PREFIX_RE removes the number after a currency marker even when a capacity unit follows, so titles that differ only in capacity get the same title signature and different products share one ProductKey and one price history."
+        failure_scenario: "\"Pendrive USD 64GB\" and \"Pendrive USD 128GB\" both give the signature \"gb pendrive\", so the 128GB offer is compared with the 64GB price history."
+    source: fixed in PR 227
+  - name: pr-88
+    base: 68e70fc612afd2eecefc90a4e5302039f894ef0d
+    head: 36d7f71a1070266dfe3618273200a62784056bd7
+    expected_findings: []
+    source: healthy control for PR 82
