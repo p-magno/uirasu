@@ -134,10 +134,28 @@ def test_offer_price_never_changes_the_signature(title: str, first: int, second:
 
 
 @pytest.mark.property
-@given(_TITLE, _TITLE)
+@given(_WORD, _WORD)
 def test_direction_word_keeps_both_sides_apart(left: str, right: str) -> None:
     try:
         assume(title_signature(left) != title_signature(right))
     except ProductKeyError:
         return
     assert title_signature(f"{left} para {right}") != title_signature(f"{right} para {left}")
+
+
+@pytest.mark.property
+@given(_TITLE, _WORD, _TITLE)
+def test_only_the_target_of_a_direction_word_is_bound(head: str, target: str, tail: str) -> None:
+    """Words after the target move freely: 'Capa para iPhone preta' is 'Capa preta para iPhone'.
+
+    A single letter right after the target stays glued to it ("USB-A"), so the tail has none.
+    """
+    try:
+        bound = title_signature(target)
+        loose = title_signature(tail).split(" ")
+    except ProductKeyError:
+        return
+    assume(" " not in bound and all(len(token) > 1 for token in loose))
+    assert title_signature(f"{head} para {target} {tail}") == title_signature(
+        f"{head} {tail} para {target}"
+    )

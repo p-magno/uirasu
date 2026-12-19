@@ -97,8 +97,8 @@ CATALOG = [
     Defect(
         "a gift card loses its face value and shares price history with other values",
         "src/uirasu/domain/product_key.py",
-        "    face = _MONEY_RE.search(text) if _GIFT_CARD_RE.search(text) else None\n",
-        "    face = None\n",
+        "    if not _GIFT_CARD_RE.search(text):\n        return None\n",
+        "    return None\n",
         _PRODUCT_KEY_TESTS,
     ),
     Defect(

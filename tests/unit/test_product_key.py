@@ -391,6 +391,10 @@ class TestIssue241Regressions:
             ("Nike Run - Free Shipping", "Nike Run"),
             ("Adaptador HDMI para VGA", "HDMI Adaptador para VGA"),
             ("Adaptador HDMI para VGA, 1080p", "Adaptador 1080p HDMI, para VGA"),
+            ("Capa para iPhone 15 preta", "Capa preta para iPhone 15"),
+            ("Mouse sem fio para PC", "Mouse para PC sem fio"),
+            ("Notebook Dell 8GB para estudo", "Notebook Dell para estudo 8GB"),
+            ("Gift Card Steam R$ 50 por R$ 45", "Gift Card Steam por R$ 45 - R$ 50"),
         ],
     )
     def test_same_product_keeps_its_signature(self, left: str, right: str) -> None:
@@ -402,8 +406,14 @@ class TestIssue241Regressions:
     def test_offer_price_is_not_a_token(self) -> None:
         assert title_signature("Monitor LG 27in por R$ 999") == "27in lg monitor"
 
-    def test_direction_is_kept_for_the_rest_of_the_phrase(self) -> None:
+    def test_direction_marks_its_target(self) -> None:
         assert title_signature("Adaptador HDMI para VGA") == "adaptador hdmi tovga"
+        assert title_signature("Cabo USB-C para USB-A 1m") == "1m c cabo toa tousb usb"
+
+    def test_price_after_por_is_not_the_face_value(self) -> None:
+        signature = title_signature("Gift Card Steam por R$ 45 (cartao 50 reais)").split()
+        assert "50brl" in signature
+        assert "45brl" not in signature
 
     def test_retailer_id_with_hyphen_falls_back_to_the_title(self) -> None:
         value = CanonicalUrl.parse("https://www.example.com/p/123").value

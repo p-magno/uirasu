@@ -113,8 +113,9 @@ NOISE_PHRASES: tuple[tuple[str, ...], ...] = (
     ("free", "delivery"),
 )
 
-# Words that point the rest of their phrase in one direction: "HDMI para VGA" is not "VGA para
-# HDMI". Every later token of the same phrase gets the ``to`` prefix, so sorting keeps the sides.
+# Words that point to a target: "HDMI para VGA" is not "VGA para HDMI". The next word (with the
+# single letters glued to it, as in "USB-A") gets the ``to`` prefix, so sorting keeps the sides;
+# the words after it move freely ("Capa para iPhone 15 preta" is "Capa preta para iPhone 15").
 DIRECTION_WORDS: frozenset[str] = frozenset({"para", "pra", "to"})
 
 # Multi-letter function words with no identity (Portuguese, Spanish, and English). Single letters
@@ -181,6 +182,8 @@ _MONEY_DISCOUNT_RE = re.compile(
 )
 # In a gift card title the first amount is the face value, which identifies the product ("Gift
 # Card Steam R$ 50" is not the R$ 100 card); later amounts are the offer price and stay noise.
+# "por R$ 45" is the offer price, even in a gift card title.
+_PRICE_MARK_RE = re.compile(r"(?:^|\s)(?:por|for)\s*$")
 _GIFT_CARD_RE = re.compile(
     r"\bgift ?cards?\b|\bgiftcards?\b|\bvouchers?\b|\b(?:cartao|vale)(?: de)?[ -]presente\b"
 )
@@ -278,26 +281,44 @@ def _face_value(match: re.Match[str]) -> str:
     return _amount_text(amount) + _CURRENCY_CODES[sign]
 
 
+def _gift_card_face(text: str) -> re.Match[str] | None:
+    """The face value of a gift card title: its first amount not written as a price (``por``)."""
+    if not _GIFT_CARD_RE.search(text):
+        return None
+    for match in _MONEY_RE.finditer(text):
+        # Whitespace is already collapsed, so the price mark fits in the five characters before.
+        if not _PRICE_MARK_RE.search(text[max(0, match.start() - 5) : match.start()]):
+            return match
+    return None
+
+
 def _strip_money(text: str) -> str:
-    """Remove prices and money discounts; a gift card keeps its first amount, the face value."""
+    """Remove prices and money discounts; a gift card keeps its face value as a token."""
     text = _MONEY_DISCOUNT_RE.sub(" ", text)
-    face = _MONEY_RE.search(text) if _GIFT_CARD_RE.search(text) else None
+    face = _gift_card_face(text)
     if face is None:
         return _MONEY_RE.sub(" ", text)
-    rest = _MONEY_RE.sub(" ", text[face.end() :])
-    return f"{text[: face.start()]} {_face_value(face)} {rest}"
+    before = _MONEY_RE.sub(" ", text[: face.start()])
+    after = _MONEY_RE.sub(" ", text[face.end() :])
+    return f"{before} {_face_value(face)} {after}"
 
 
 def _phrase_tokens(phrase: str) -> list[str]:
-    """Identifying tokens of one phrase; after a direction word they carry the ``to`` prefix."""
+    """Identifying tokens of one phrase; the target of a direction word gets the ``to`` prefix."""
     words = _STRAY_DOT_RE.sub(" ", _NON_TOKEN_RE.sub(" ", phrase)).split()
     tokens: list[str] = []
-    prefix = ""
+    target = glued = False
     for word in _drop_phrases(words):
         if word in DIRECTION_WORDS:
-            prefix = "to"
-        elif word not in NOISE_WORDS and word not in STOP_WORDS:
-            tokens.append(prefix + word)
+            target = True
+        elif word in NOISE_WORDS or word in STOP_WORDS:
+            continue
+        elif target or (glued and len(word) == 1):
+            tokens.append("to" + word)
+            target, glued = False, True
+        else:
+            tokens.append(word)
+            glued = False
     return tokens
 
 
@@ -311,11 +332,11 @@ def title_signature(title: str) -> str:
     joins the number written right before it (``"27 polegadas"`` -> ``27in``).
 
     Three things keep distinct products apart (issue #241): a gift card keeps its face value
-    (``"Gift Card Steam R$ 50"`` -> ``50brl``), while later amounts are the offer price; ``off``
-    and ``free`` are noise only inside a discount or shipping phrase (``Off-White``, ``Free Run``
-    are names); and a direction word (``para``, ``pra``, ``to``) prefixes the rest of its phrase
-    with ``to``, so ``"HDMI para VGA"`` and ``"VGA para HDMI"`` differ. Words may move freely
-    within either side of a direction word and between phrases, never across the direction word.
+    (``"Gift Card Steam R$ 50"`` -> ``50brl``), while an amount after ``por`` and later amounts
+    are the offer price; ``off`` and ``free`` are noise only inside a discount or shipping phrase
+    (``Off-White``, ``Free Run`` are names); and a direction word (``para``, ``pra``, ``to``)
+    prefixes its target, the next word and the single letters glued to it, with ``to``, so
+    ``"HDMI para VGA"`` and ``"VGA para HDMI"`` differ. Every other word moves freely.
 
     Raises:
         ProductKeyError: if ``title`` is not a string or has no identifying token left.
