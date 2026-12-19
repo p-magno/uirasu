@@ -41,7 +41,11 @@ the Offer Outbox file is append-only. The owner decided five questions on 2026-1
 The schema accepts unknown fields, so a 1.x reader keeps working when a minor version adds an
 optional field; a breaking change bumps the major version (ADR 0054).
 
-**User rationale:** Motivo do dono: (a preencher)
+**User rationale:** The facts travel in an optional field, so the publishers that already work keep working
+and the video gets the price as a number instead of text. Leaving the image out keeps the first version
+small and true to what uirasu has today. A new line for each edit keeps the history and never risks the
+lines already written. `jsonschema` only in development checks the contract without adding weight to the
+engine, and the path in `routing.toml` keeps this Destination configured like all the others.
 
 ## Considered Options
 
