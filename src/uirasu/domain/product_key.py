@@ -28,6 +28,7 @@ from uirasu.domain.gtin import normalize_gtin
 from uirasu.domain.url import CanonicalUrl
 
 __all__ = [
+    "DIRECTION_WORDS",
     "NOISE_PHRASES",
     "NOISE_WORDS",
     "STOP_WORDS",
@@ -79,7 +80,6 @@ NOISE_WORDS: frozenset[str] = frozenset(
         "desconto",
         "descuento",
         "discount",
-        "off",
         "sale",
         "deal",
         "deals",
@@ -96,7 +96,6 @@ NOISE_WORDS: frozenset[str] = frozenset(
         "frete",
         "gratis",
         "gratuito",
-        "free",
         "shipping",
     }
 )
@@ -110,7 +109,13 @@ NOISE_PHRASES: tuple[tuple[str, ...], ...] = (
     ("pronta", "entrega"),
     ("queima", "de", "estoque"),
     ("lowest", "price"),
+    ("free", "shipping"),
+    ("free", "delivery"),
 )
+
+# Words that point the rest of their phrase in one direction: "HDMI para VGA" is not "VGA para
+# HDMI". Every later token of the same phrase gets the ``to`` prefix, so sorting keeps the sides.
+DIRECTION_WORDS: frozenset[str] = frozenset({"para", "pra", "to"})
 
 # Multi-letter function words with no identity (Portuguese, Spanish, and English). Single letters
 # are kept on purpose: they tell "USB-A" from "USB-C" and "Galaxy A 55" from "Galaxy 55".
@@ -157,17 +162,45 @@ STOP_WORDS: frozenset[str] = frozenset(
 # of a number: without it, a long digit run makes the engine retry from each digit (quadratic).
 _NUMBER_START = r"(?<![a-z0-9.,])"
 _UNIT_SUFFIX = r"(tb|gb|mb|kb|ghz|mhz|hz|mah|wh|w|v|mm|cm|ms|ml|kg|g|l|fps|rpm)\b"
-_CURRENCY_PREFIX_RE = re.compile(
-    r"(?:r\$|us\$|u\$|\$|€|£|\bbrl\b|\busd\b|\beur\b|\bgbp\b)\s*"
+# Money written either way, "R$ 50" or "50 reais", in one left-to-right pass.
+_MONEY = (
+    r"(?:(?P<sign>r\$|us\$|u\$|\$|€|£|\bbrl\b|\busd\b|\beur\b|\bgbp\b)\s*"
     # A capacity such as "USD 128GB" must keep its digits, even with a spaced unit.
     + r"(?!\d[\d.,]* ?"
     + _UNIT_SUFFIX
-    + r")\d[\d.,]*"
+    + r")(?P<amount>\d[\d.,]*)"
+    + r"|"
+    + _NUMBER_START
+    + r"(?P<amount_first>\d[\d.,]*)\s*"
+    + r"(?P<word>€|£|\breais\b|\beuros?\b|\bdollars?\b|\bbrl\b|\busd\b|\beur\b|\bgbp\b))"
 )
-_CURRENCY_SUFFIX_RE = re.compile(
-    _NUMBER_START
-    + r"\d[\d.,]*\s*(?:€|£|\breais\b|\beuros?\b|\bdollars?\b|\bbrl\b|\busd\b|\beur\b|\bgbp\b)"
+_MONEY_RE = re.compile(_MONEY)
+# A money discount ("R$ 50 OFF", "50 reais de desconto") is noise as a whole, "off" included.
+_MONEY_DISCOUNT_RE = re.compile(
+    _MONEY + r"\s*(?:off\b|de\s+desconto\b|desconto\b|de\s+descuento\b|descuento\b|discount\b)"
 )
+# In a gift card title the first amount is the face value, which identifies the product ("Gift
+# Card Steam R$ 50" is not the R$ 100 card); later amounts are the offer price and stay noise.
+_GIFT_CARD_RE = re.compile(
+    r"\bgift ?cards?\b|\bgiftcards?\b|\bvouchers?\b|\b(?:cartao|vale)(?: de)?[ -]presente\b"
+)
+_CURRENCY_CODES: dict[str, str] = {
+    "r$": "brl",
+    "reais": "brl",
+    "brl": "brl",
+    "us$": "usd",
+    "u$": "usd",
+    "$": "usd",
+    "dollar": "usd",
+    "dollars": "usd",
+    "usd": "usd",
+    "€": "eur",
+    "euro": "eur",
+    "euros": "eur",
+    "eur": "eur",
+    "£": "gbp",
+    "gbp": "gbp",
+}
 # Only discounts are noise ("15% OFF", "-15%", "15% de desconto"); other percentages identify the
 # product (a 65% keyboard is not a 75% keyboard, 70% chocolate is not 85%) and become "65pct".
 # A minus sign is a discount only when it is glued to the number and starts a word ("-15%"); a
@@ -192,6 +225,8 @@ _UNIT_RE = re.compile(r"(?<![a-z0-9.])(\d+(?:\.\d+)?) " + _UNIT_SUFFIX)
 _MULTIPLIER_RE = re.compile(r"(?<![a-z0-9.])(\d+) ?[x\u00d7] ?(?=\d)")
 _LETTER_DOT_DIGIT_RE = re.compile(r"(?<=[a-z])\.(?=\d)")  # "m.2" -> "m2"
 _NON_TOKEN_RE = re.compile(r"[^a-z0-9.]+")
+# Phrases end at punctuation or at a spaced dash or slash ("Adaptador HDMI para VGA - 1080p").
+_PHRASE_BREAK_RE = re.compile(r"[,;|()\[\]{}]| [-\u2013\u2014/] ")
 _STRAY_DOT_RE = re.compile(r"(?<!\d)\.|\.(?!\d)")
 _TOKEN_CHARS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789.")
 _NATIVE_VALUE_RE = re.compile(r"[a-z0-9_]+:\S+")
@@ -224,6 +259,48 @@ def _drop_phrases(tokens: list[str]) -> list[str]:
     return kept
 
 
+def _amount_text(raw: str) -> str:
+    """A written amount as plain digits: ``"1.000,00"`` -> ``1000``, ``"47,90"`` -> ``47.9``."""
+    raw = raw.rstrip(".,")
+    cut = max(raw.rfind(","), raw.rfind("."))
+    whole, fraction = raw, ""
+    if cut != -1 and len(raw) - cut - 1 in (1, 2):  # one or two digits after the mark: cents
+        whole, fraction = raw[:cut], raw[cut + 1 :]
+    digits = whole.replace(",", "").replace(".", "").lstrip("0") or "0"
+    fraction = fraction.rstrip("0")
+    return f"{digits}.{fraction}" if fraction else digits
+
+
+def _face_value(match: re.Match[str]) -> str:
+    """The token of a gift card face value: amount and currency code, as in ``50brl``."""
+    sign = match.group("sign") or match.group("word")
+    amount = match.group("amount") or match.group("amount_first")
+    return _amount_text(amount) + _CURRENCY_CODES[sign]
+
+
+def _strip_money(text: str) -> str:
+    """Remove prices and money discounts; a gift card keeps its first amount, the face value."""
+    text = _MONEY_DISCOUNT_RE.sub(" ", text)
+    face = _MONEY_RE.search(text) if _GIFT_CARD_RE.search(text) else None
+    if face is None:
+        return _MONEY_RE.sub(" ", text)
+    rest = _MONEY_RE.sub(" ", text[face.end() :])
+    return f"{text[: face.start()]} {_face_value(face)} {rest}"
+
+
+def _phrase_tokens(phrase: str) -> list[str]:
+    """Identifying tokens of one phrase; after a direction word they carry the ``to`` prefix."""
+    words = _STRAY_DOT_RE.sub(" ", _NON_TOKEN_RE.sub(" ", phrase)).split()
+    tokens: list[str] = []
+    prefix = ""
+    for word in _drop_phrases(words):
+        if word in DIRECTION_WORDS:
+            prefix = "to"
+        elif word not in NOISE_WORDS and word not in STOP_WORDS:
+            tokens.append(prefix + word)
+    return tokens
+
+
 def title_signature(title: str) -> str:
     """Deterministic signature of a product title, insensitive to the order of its words.
 
@@ -233,14 +310,20 @@ def title_signature(title: str) -> str:
     joined by spaces. Joins happen in the title's own word order, in a single pass: a unit only
     joins the number written right before it (``"27 polegadas"`` -> ``27in``).
 
+    Three things keep distinct products apart (issue #241): a gift card keeps its face value
+    (``"Gift Card Steam R$ 50"`` -> ``50brl``), while later amounts are the offer price; ``off``
+    and ``free`` are noise only inside a discount or shipping phrase (``Off-White``, ``Free Run``
+    are names); and a direction word (``para``, ``pra``, ``to``) prefixes the rest of its phrase
+    with ``to``, so ``"HDMI para VGA"`` and ``"VGA para HDMI"`` differ. Words may move freely
+    within either side of a direction word and between phrases, never across the direction word.
+
     Raises:
         ProductKeyError: if ``title`` is not a string or has no identifying token left.
     """
     if not isinstance(title, str):
         raise ProductKeyError(f"Expected title string, got {type(title).__name__}.")
     text = " ".join(_fold(title).split())
-    text = _CURRENCY_PREFIX_RE.sub(" ", text)
-    text = _CURRENCY_SUFFIX_RE.sub(" ", text)
+    text = _strip_money(text)
     text = _DISCOUNT_RE.sub(" ", text)
     text = _PERCENT_RE.sub(r" \1pct ", text)
     text = " ".join(_DECIMAL_COMMA_RE.sub(".", text).split())
@@ -248,11 +331,7 @@ def title_signature(title: str) -> str:
     text = _UNIT_RE.sub(r"\1\2", text)
     text = _MULTIPLIER_RE.sub(r"\1x", text)
     text = _LETTER_DOT_DIGIT_RE.sub("", text)
-    text = _NON_TOKEN_RE.sub(" ", text)
-    text = _STRAY_DOT_RE.sub(" ", text)
-    tokens = [
-        t for t in _drop_phrases(text.split()) if t not in NOISE_WORDS and t not in STOP_WORDS
-    ]
+    tokens = [t for phrase in _PHRASE_BREAK_RE.split(text) for t in _phrase_tokens(phrase)]
     if not tokens:
         raise ProductKeyError(f"Title has no identifying tokens: {title!r}")
     return " ".join(sorted(tokens))
@@ -322,8 +401,10 @@ def resolve_product_key(
     ``gtin`` is a barcode as an official API returns it; an invalid or store-internal one is
     ignored. ``extra_keys`` is the seam for other layers, such as curated aliases.
     The title is only read when no other key exists, so a noisy post title never blocks an
-    Offer that already has a native identifier. Among keys of the same precedence, the smallest
-    value wins, so the result never depends on the order (or hashing) of ``extra_keys``.
+    Offer that already has a native identifier. A retailer id outside the native key format
+    (``loja-x``) is not a native key, so the Offer falls back to the title instead of failing.
+    Among keys of the same precedence, the smallest value wins, so the result never depends on
+    the order (or hashing) of ``extra_keys``.
 
     Raises:
         ProductKeyError: if no key can be resolved.
@@ -340,8 +421,9 @@ def resolve_product_key(
         normalized = normalize_gtin(gtin)
         if normalized is not None:
             candidates.append(ProductKey(ProductKeyKind.GTIN, normalized))
-    if url is not None and url.native_key is not None:
-        candidates.append(ProductKey(ProductKeyKind.NATIVE, url.native_key))
+    native = url.native_key if url is not None else None
+    if native is not None and _NATIVE_VALUE_RE.fullmatch(native):
+        candidates.append(ProductKey(ProductKeyKind.NATIVE, native))
     if not candidates and title is not None:
         candidates.append(ProductKey(ProductKeyKind.TITLE, title_signature(title)))
     if not candidates:
