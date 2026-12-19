@@ -33,6 +33,7 @@ dependencies = [
 dev = [
     "coverage[toml]>=7.6",
     "hypothesis>=6.100",
+    "jsonschema>=4.23",
     "pip-audit>=2.7",
     "pytest>=8.3",
     "pytest-cov>=6.0",
@@ -58,6 +59,7 @@ rss = "uirasu.sources.rss_feed:rss_source"
 
 [project.entry-points."uirasu.publishers"]
 terminal = "uirasu.adapters.terminal_publisher:terminal_publisher"
+offer_outbox = "uirasu.adapters.offer_outbox_publisher:offer_outbox_publisher"
 
 [project.entry-points."uirasu.affiliators"]
 example = "uirasu.adapters.example_affiliator:example_affiliator"
@@ -71,6 +73,8 @@ packages = ["src/uirasu"]
 # The sample configuration ships inside the package, so the offline demo runs after `pip install`.
 [tool.hatch.build.targets.wheel.force-include]
 "config/examples" = "uirasu/examples"
+# The Offer Outbox JSON Schema ships too, so a reader can validate against the installed version.
+"schemas" = "uirasu/schemas"
 
 [tool.ruff]
 target-version = "py311"

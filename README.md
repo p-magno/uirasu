@@ -48,6 +48,10 @@ Research of 2026-12-17 over the 28 recognized retailers found **no usable offici
 
 The private Telegram Publisher should read `message.action` to label its button; until then it keeps showing "Ver oferta" with the same URL.
 
+## Offer Outbox for the video project
+
+The `offer_outbox` Publisher ([ADR 0054](./docs/adr/0054-offer-outbox-for-the-sister-video-project.md), [ADR 0091](./docs/adr/0091-offer-outbox-line-contract.md), #149) appends every alert routed to its Destination as one line of a JSON Lines file, the Offer Outbox, which the owner's video project only reads. The Destination's `target` is the file path. Each line follows [`schemas/offer-outbox/v1.schema.json`](./schemas/offer-outbox/v1.schema.json) (also shipped in the package as `uirasu/schemas`) and carries `schema_version`, the alert's text parts and its facts (store, price in minor units, reference price, recent median); an amount below one minor unit (an Offer at R$ 0,005) or a store id over 1000 characters is left out of the facts, and the alert still reaches every Destination with its price text. A Phase 2 edit appends a new line with the same `publication_id` and the next `revision`; readers keep the highest revision and ignore fields they do not know. A write that fails half-way leaves a cut last line; the Publisher then refuses every later write (`OfferOutboxDamagedError`) and never rewrites the file, until the incomplete line is removed by hand. The publication id the engine stores is `<target>#outbox-<32 hex>` and must fit 200 characters, so a `target` longer than 160 characters is refused before anything is written. It is off in the sample configuration (`config/examples/routing.toml` shows how to add it). Run `uv run pytest tests/integration/test_offer_outbox.py` to validate written lines against the schema.
+
 ## Core Design Principles
 
 Every concept below maps directly to [`GLOSSARY.md`](./GLOSSARY.md) and an accepted ADR in [`docs/adr/`](./docs/adr/):
