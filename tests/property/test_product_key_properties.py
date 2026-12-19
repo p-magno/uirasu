@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 
 import pytest
 from hypothesis import assume, given
@@ -24,8 +25,17 @@ _SIGNATURE_RE = re.compile(r"^[a-z0-9.]+( [a-z0-9.]+)*$")
 # word points the rest of its phrase one way, and gift card words make the first amount identity.
 _POSITIONAL_WORDS = frozenset({"para", "pra", "to", "gift", "giftcard", "giftcards", "voucher"})
 _POSITIONAL_WORDS |= {"vouchers", "presente", "card", "cards", "por", "for"}
+_POSITIONAL_WORDS |= {"apenas", "somente"}
+
+
+def _plain(word: str) -> str:
+    """The word as the signature sees it: no accents, case folded ("Pôr" is "por")."""
+    decomposed = unicodedata.normalize("NFKD", word)
+    return "".join(ch for ch in decomposed if not unicodedata.combining(ch)).casefold()
+
+
 _WORD = st.from_regex(r"[A-Za-zÀ-ÖØ-öø-ÿ]{2,10}", fullmatch=True).filter(  # letters only
-    lambda word: word.casefold() not in _POSITIONAL_WORDS
+    lambda word: _plain(word) not in _POSITIONAL_WORDS
 )
 _MODEL = st.from_regex(r"[A-Za-z]{1,3}[0-9]{2,5}[A-Za-z]{0,2}", fullmatch=True)
 _CAPACITY_UNIT = st.sampled_from(["GB", "TB", "MB", "MHz", "GHz", "Hz", "W", "mAh"])

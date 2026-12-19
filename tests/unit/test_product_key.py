@@ -378,6 +378,12 @@ class TestIssue241Regressions:
             ("Gift Card Steam (por R$ 45) R$ 50", "Gift Card Steam (por R$ 45) R$ 100"),
             ("R$ 499 Off-White Tênis", "R$ 499 White Tênis"),
             ("Gift-Card Steam R$ 50", "Gift-Card Steam R$ 100"),
+            (
+                "Gift Card Steam por 45 BRL 10% OFF (R$ 50)",
+                "Gift Card Steam por 45 BRL 10% OFF (R$ 100)",
+            ),
+            ("Gift Card Steam (por: R$ 45) R$ 50", "Gift Card Steam (por: R$ 45) R$ 100"),
+            ("Gift Card Steam R$ \u0665\u0660", "Gift Card Steam R$ \u0661\u0660\u0660"),
         ],
     )
     def test_distinct_products_stay_apart(self, left: str, right: str) -> None:
@@ -404,6 +410,13 @@ class TestIssue241Regressions:
             ("Gift Card Steam (por R$ 45) R$ 50", "Gift Card Steam (por R$ 40) R$ 50"),
             ("SSD 1TB -15% OFF", "SSD 1TB"),
             ("Camiseta para corrida M", "Camiseta M para corrida"),
+            (
+                "Gift Card Steam por 45 BRL 10% OFF (R$ 50)",
+                "Gift Card Steam por 40 BRL 10% OFF (R$ 50)",
+            ),
+            ("Gift Card Steam (por: R$ 45) R$ 50", "Gift Card Steam (por: R$ 40) R$ 50"),
+            ("Gift Card Steam apenas R$ 45 - R$ 50", "Gift Card Steam apenas R$ 40 - R$ 50"),
+            ("Memória \u0661\u0666GB DDR4", "Memória 16GB DDR4"),
         ],
     )
     def test_same_product_keeps_its_signature(self, left: str, right: str) -> None:

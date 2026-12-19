@@ -166,10 +166,11 @@ _NUMBER_START = r"(?<![a-z0-9.,])(?<!\d)"
 _UNIT_SUFFIX = r"(tb|gb|mb|kb|ghz|mhz|hz|mah|wh|w|v|mm|cm|ms|ml|kg|g|l|fps|rpm)\b"
 _CURRENCY_PREFIX = (
     r"(?P<sign>r\$|us\$|u\$|\$|€|£|\bbrl\b|\busd\b|\beur\b|\bgbp\b)\s*"
-    # A capacity such as "USD 128GB" must keep its digits, even with a spaced unit.
+    # A capacity such as "USD 128GB" keeps its digits, even with a spaced unit, and "BRL 10%" is a
+    # percentage, not ten reais.
     + r"(?!\d[\d.,]* ?"
     + _UNIT_SUFFIX
-    + r")(?P<amount>\d[\d.,]*)"
+    + r"|\d[\d.,]*\s*%)(?P<amount>\d[\d.,]*)"
 )
 _CURRENCY_SUFFIX = (
     _NUMBER_START
@@ -189,8 +190,8 @@ _MONEY_DISCOUNT_RE = re.compile(
 )
 # In a gift card title the first amount is the face value, which identifies the product ("Gift
 # Card Steam R$ 50" is not the R$ 100 card); other amounts are the offer price and stay noise.
-# "por R$ 45" is the offer price, even in a gift card title.
-_PRICE_MARK_RE = re.compile(r"\b(?:por|for)\s*$")
+# "por R$ 45", "(por: R$ 45)" and "apenas R$ 45" are the offer price, even in a gift card title.
+_PRICE_MARK_RE = re.compile(r"\b(?:por|for|apenas|somente)\s*[:-]?\s*$")
 _GIFT_CARD_RE = re.compile(
     r"\bgift[ -]?cards?\b|\bvouchers?\b|\b(?:cartao|vale)(?: de)?[ -]presente\b"
 )
@@ -246,11 +247,19 @@ _INCH_MARKS = str.maketrans(dict.fromkeys("”“″〃", '"'))
 
 
 def _fold(text: str) -> str:
-    """Lowercase ASCII-ish text: diacritics stripped, compatibility forms and quotes unified."""
+    """Lowercase ASCII-ish text: diacritics stripped, compatibility forms and quotes unified.
+
+    Decimal digits of any script become 0-9, so "16GB" written in Arabic-Indic digits is "16gb"
+    and a gift card face value written in them keeps its value.
+    """
     # Quotes and primes become '"' before NFKD, which would split the double prime into two primes.
     unified = text.translate(_MARKS).translate(_INCH_MARKS)
     decomposed = unicodedata.normalize("NFKD", unified)
-    stripped = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+    stripped = "".join(
+        str(unicodedata.decimal(ch)) if ch.isdecimal() else ch
+        for ch in decomposed
+        if not unicodedata.combining(ch)
+    )
     return stripped.casefold()
 
 
@@ -293,8 +302,8 @@ def _gift_card_face(text: str, amounts: list[re.Match[str]]) -> re.Match[str] | 
     if not _GIFT_CARD_RE.search(text):
         return None
     for match in sorted(amounts, key=lambda m: m.start()):
-        # A bounded look back keeps this linear; "(por R$ 45)" and "por  R$ 45" both fit in it.
-        if not _PRICE_MARK_RE.search(text[max(0, match.start() - 8) : match.start()]):
+        # A bounded look back keeps this linear; "(somente: R$ 45)" still fits in it.
+        if not _PRICE_MARK_RE.search(text[max(0, match.start() - 12) : match.start()]):
             return match
     return None
 
