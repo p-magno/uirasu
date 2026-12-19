@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Decided
 
+- ADR 0092: the code review eval set lives in `.claude/code-review/eval/`, with three pull requests that shipped a bug (#120, #194, #82) and one with no known bug (#88); runs are started by hand. First baseline: 2 of 3 bugs caught.
 - ADR 0087 (#207): the core offers `attach_watch_chat` and the private motor wires the token, invite code and flags (D1 B); `RecipientBlockedError` joins the Publisher port and `my_chat_member` updates mark blocks and unblocks (D2 A + D); each subscriber's owner id is random (`s-` + 16 hex) and the Telegram id lives only in the `subscribers` table (D3 B).
 - ADR 0074: external feature flags behind `FeatureFlagPort` with PostHog Cloud local evaluation and fail-safe fallback (1C / A), private Telegram admin alerts behind `OpsAlertPort` (2A), and the 3A `OpsWatcher` with 3C shadow mode to measure false positives before granting broader autonomy (#199, #200).
 - ADR 0073: the `SonarQube Cloud` CI job fails closed when `SONAR_TOKEN` is missing (Dependabot runs use the Dependabot `SONAR_TOKEN` secret), preventing silent false greens.
