@@ -357,3 +357,99 @@ class TestGtinLayer:
     def test_error_names_every_layer(self) -> None:
         with pytest.raises(ProductKeyError, match="GTIN, retailer native ID, or title"):
             resolve_product_key(gtin="bad")
+
+
+@pytest.mark.unit
+class TestIssue241Regressions:
+    """Cases from issue #241: distinct products must not share a title signature."""
+
+    @pytest.mark.parametrize(
+        ("left", "right"),
+        [
+            ("Gift Card Steam R$ 50", "Gift Card Steam R$ 100"),
+            ("Cartao Presente 50 reais", "Cartao Presente 100 reais"),
+            ("Vale-presente Netflix R$ 35", "Vale-presente Netflix R$ 70"),
+            ("Tenis Off-White", "Tenis White"),
+            ("Nike Free Run", "Nike Run"),
+            ("Adaptador HDMI para VGA", "Adaptador VGA para HDMI"),
+            ("Cabo USB-C para USB-A", "Cabo USB-A para USB-C"),
+            ("Adapter HDMI to VGA", "Adapter VGA to HDMI"),
+            ("iPhone 15 BRL 4999", "iPhone 16 BRL 4999"),
+            ("Gift Card Steam (por R$ 45) R$ 50", "Gift Card Steam (por R$ 45) R$ 100"),
+            ("R$ 499 Off-White Tênis", "R$ 499 White Tênis"),
+            ("Gift-Card Steam R$ 50", "Gift-Card Steam R$ 100"),
+            (
+                "Gift Card Steam por 45 BRL 10% OFF (R$ 50)",
+                "Gift Card Steam por 45 BRL 10% OFF (R$ 100)",
+            ),
+            ("Gift Card Steam (por: R$ 45) R$ 50", "Gift Card Steam (por: R$ 45) R$ 100"),
+            ("Gift Card Steam R$ \u0665\u0660", "Gift Card Steam R$ \u0661\u0660\u0660"),
+        ],
+    )
+    def test_distinct_products_stay_apart(self, left: str, right: str) -> None:
+        assert title_signature(left) != title_signature(right)
+
+    @pytest.mark.parametrize(
+        ("left", "right"),
+        [
+            ("Monitor LG 27in por R$ 999", "Monitor LG 27in por R$ 899"),
+            ("Gift Card Steam R$ 50 por R$ 47,90", "Gift Card Steam R$ 50 por R$ 45"),
+            ("Gift Card Steam R$ 50", "Gift Card Steam R$50,00"),
+            ("Cartão Presente 50 reais", "Cartao presente R$ 50"),
+            ("Gift Card Steam R$ 1.000", "Gift Card Steam R$ 1000,00"),
+            ("Tênis Nike Air R$ 50 OFF", "Tênis Nike Air"),
+            ("Nike Run - Free Shipping", "Nike Run"),
+            ("Adaptador HDMI para VGA", "HDMI Adaptador para VGA"),
+            ("Adaptador HDMI para VGA, 1080p", "Adaptador 1080p HDMI, para VGA"),
+            ("Capa para iPhone 15 preta", "Capa preta para iPhone 15"),
+            ("Mouse sem fio para PC", "Mouse para PC sem fio"),
+            ("Notebook Dell 8GB para estudo", "Notebook Dell para estudo 8GB"),
+            ("Gift Card Steam R$ 50 por R$ 45", "Gift Card Steam por R$ 45 - R$ 50"),
+            ("iPhone 15 BRL 4999", "iPhone 15 BRL 4299"),
+            ("iPhone 15 BRL 4999", "iPhone 15"),
+            ("Gift Card Steam (por R$ 45) R$ 50", "Gift Card Steam (por R$ 40) R$ 50"),
+            ("SSD 1TB -15% OFF", "SSD 1TB"),
+            ("Camiseta para corrida M", "Camiseta M para corrida"),
+            (
+                "Gift Card Steam por 45 BRL 10% OFF (R$ 50)",
+                "Gift Card Steam por 40 BRL 10% OFF (R$ 50)",
+            ),
+            ("Gift Card Steam (por: R$ 45) R$ 50", "Gift Card Steam (por: R$ 40) R$ 50"),
+            ("Gift Card Steam apenas R$ 45 - R$ 50", "Gift Card Steam apenas R$ 40 - R$ 50"),
+            ("Memória \u0661\u0666GB DDR4", "Memória 16GB DDR4"),
+        ],
+    )
+    def test_same_product_keeps_its_signature(self, left: str, right: str) -> None:
+        assert title_signature(left) == title_signature(right)
+
+    def test_gift_card_face_value_is_a_token(self) -> None:
+        assert "50brl" in title_signature("Gift Card Steam R$ 50").split()
+
+    def test_offer_price_is_not_a_token(self) -> None:
+        assert title_signature("Monitor LG 27in por R$ 999") == "27in lg monitor"
+
+    def test_direction_marks_its_target(self) -> None:
+        assert title_signature("Adaptador HDMI para VGA") == "adaptador hdmi tovga"
+        assert title_signature("Cabo USB-C para USB-A 1m") == "1m c cabo toa tousb usb"
+
+    def test_unicode_digit_runs_are_linear(self) -> None:
+        start = time.perf_counter()
+        title_signature("ssd r$ " + "\u0661" * 20_000)
+        assert time.perf_counter() - start < 1.0
+
+    def test_price_after_por_is_not_the_face_value(self) -> None:
+        signature = title_signature("Gift Card Steam por R$ 45 (cartao 50 reais)").split()
+        assert "50brl" in signature
+        assert "45brl" not in signature
+
+    def test_retailer_id_with_hyphen_falls_back_to_the_title(self) -> None:
+        value = CanonicalUrl.parse("https://www.example.com/p/123").value
+        url = CanonicalUrl(value=value, retailer="loja-x", native_id="123")
+        key = resolve_product_key(url=url, title="SSD Kingston NV2 1TB")
+        assert key == ProductKey(ProductKeyKind.TITLE, title_signature("SSD Kingston NV2 1TB"))
+
+    def test_retailer_id_with_hyphen_and_no_title_has_no_key(self) -> None:
+        value = CanonicalUrl.parse("https://www.example.com/p/123").value
+        url = CanonicalUrl(value=value, retailer="loja-x", native_id="123")
+        with pytest.raises(ProductKeyError, match="GTIN, retailer native ID, or title"):
+            resolve_product_key(url=url, title=None)

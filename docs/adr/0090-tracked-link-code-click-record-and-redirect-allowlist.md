@@ -34,7 +34,11 @@ The owner decided them on 2026-12-18.
 4. **Click retention:** clicks are kept for 395 days (13 months), then the daily cleanup deletes
    them.
 
-**User rationale:** Motivo do dono: (a preencher)
+**User rationale:** A random code made by the engine arrives ready with the post and gives nobody a way to
+count the links or guess the next one. Country, referring site and device are enough to see which
+channel works and to leave bots out, without keeping the IP address. The fixed list of hosts stops the
+Worker from sending a visitor anywhere else, even if the push secret leaks. Thirteen months of clicks
+allow a comparison with the same month of the year before.
 
 ## Considered Options
 

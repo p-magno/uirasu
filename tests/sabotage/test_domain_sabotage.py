@@ -23,10 +23,12 @@ intake stays closed without the flag or while PostHog fails, ``/parar`` and a bl
 and a replayed Telegram update has one effect (ADR 0086, ADR 0087); Source Provenance, where
 only a sole first poster votes for an upstream and a tie names none (ADR 0044); and the Offer
 Score, where a missing criterion is left out instead of counting as zero and every sub-score
-stays from 0 to 100 (ADR 0059); and the Offer Outbox, where an edit adds the next revision of the
+stays from 0 to 100 (ADR 0059); the Offer Outbox, where an edit adds the next revision of the
 same publication, a cut line is never written after, a publication id is checked before the line
 is written, and every amount is at least one whole minor unit, while a smaller Offer price or an
-overlong store id is left out of the facts instead of stopping the alert (ADR 0091).
+overlong store id is left out of the facts instead of stopping the alert (ADR 0091); and the
+Product Key, where a gift card keeps its face value, so it never shares price history with a card
+of another value (issue #241).
 
 The child pytest runs isolated from the parent: ``PYTEST_ADDOPTS`` and coverage variables are
 removed, the coverage plugin is disabled, and ``PYTHONPATH`` points at the copy.
@@ -95,8 +97,19 @@ _WATCH_CHAT_TESTS = (
 )
 _SCORE_TESTS = ("tests/unit/test_offer_score.py",)
 _MONEY_TESTS = ("tests/unit/test_money.py", "tests/property/test_money_properties.py")
+_PRODUCT_KEY_TESTS = (
+    "tests/unit/test_product_key.py",
+    "tests/property/test_product_key_properties.py",
+)
 
 CATALOG = [
+    Defect(
+        "a gift card loses its face value and shares price history with other values",
+        "src/uirasu/domain/product_key.py",
+        "    if not _GIFT_CARD_RE.search(text):\n        return None\n",
+        "    return None\n",
+        _PRODUCT_KEY_TESTS,
+    ),
     Defect(
         "a missing Offer Score criterion counts as zero instead of being left out",
         "src/uirasu/domain/offer_score.py",
