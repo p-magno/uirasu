@@ -38,6 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Dependencies: Vitest and its Istanbul coverage provider move to 5.1 in the Worker, `sonarqube-scan-action` to 9.0.0, `upload-pages-artifact` to 5.0.1, and Hypothesis, Ruff and MkDocs Material to their latest releases. TypeScript stays on 6 because `typescript-eslint` supports `<6.1.0`, and the container stays on Python 3.13 because CI does not test 3.15.
 - Without a state file, the runner keeps the price history in memory, so `[great_deals.price_drop]` and the anomaly detector work in the demo too.
 - The niche tag of an alert is in the market language (`#perifericos`, `#moda`), from a per-locale table; a Niche with no tag in that language gets none, never its English id (ADR 0032).
 - The short-link resolver stops at the first product link it finds in a redirect and takes it from the `Location` header, without requesting the store page or its `robots.txt` (ADR 0065).
