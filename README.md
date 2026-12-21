@@ -127,6 +127,35 @@ summaries of new and edited watches offer evidence-backed variants (`EvidenceWat
 Run `uv run pytest tests/integration/test_watch_chat_intake.py tests/integration/test_telegram_watch_chat.py`
 for the offline end-to-end flow with synthetic Telegram traffic.
 
+### Offer Score
+
+For outlets that take only a few Offers a day, `score_offer` gives each Offer a total from
+0 to 100 and explains it criterion by criterion: the sub-score, its weight and its points
+(ADR 0048). Each criterion has a fixed scale from `scoring.toml` (ADR 0059), and a criterion
+without data is left out with the other weights renormalized, so little data is never a
+penalty. The general channel still uses Great Deal.
+
+```python
+from decimal import Decimal
+from uirasu.config.scoring import load_score_rules
+from uirasu.domain.offer_score import Criterion, ScoreInputs, score_offer
+from uirasu.domain.seller import ReliabilityLevel
+
+rules = load_score_rules("config/examples")
+inputs = ScoreInputs(
+    discount_percent=Decimal(25),  # below the Product's usual price
+    seller_reliability=ReliabilityLevel.VERIFIED,
+    commission_percent=Decimal(5),
+    purchase_comments=1,
+    store="amazon",
+)
+score = score_offer(inputs, rules)
+assert score.total == Decimal("64.75")
+assert score.of(Criterion.DISCOUNT).points == 20
+```
+
+Run `uv run pytest tests/unit/test_offer_score.py` to check the scales and the properties.
+
 ## Release Roadmap
 
 Uirasu is organized into five incremental milestones ([ADR 0010](./docs/adr/0010-incremental-release-cuts-and-international-expansion.md)):
@@ -134,7 +163,7 @@ Uirasu is organized into five incremental milestones ([ADR 0010](./docs/adr/0010
 | Milestone | Focus | Status | Specification |
 | --- | --- | --- | --- |
 | **`v0.1.0`** | Quality pipeline, pure domain core (`Money`, `Market`, `CanonicalUrl`, `ProductKey`, `Niche`, `SellerReliability`, `NetMargin` radar, self-referral guard), ports, `entry_points`, and zero-credential offline demo | Released as `v0.1.0` | [001 spec](./specs/001-v0-1-domain-core-and-quality-pipeline/spec.md) |
-| **`v0.2.0`** | SQLite price history (`PRAGMA user_version` migrations), continuous `Discovered Product` tracking, historical anomaly detection, and legitimate Egress HTTP Gateway (`aiohttp` + `protego`) | Core done (in `v0.1.0`); embeddings and gateway docs pending | [002 spec](./specs/002-v0-2-price-history-anomaly-egress-gateway/spec.md) |
+| **`v0.2.0`** | SQLite price history (`PRAGMA user_version` migrations), continuous `Discovered Product` tracking, historical anomaly detection, and legitimate Egress HTTP Gateway (`aiohttp` + `protego`) | Core done (in `v0.1.0`); embeddings pending; gateway documented in [`docs/egress-gateway.md`](./docs/egress-gateway.md) | [002 spec](./specs/002-v0-2-price-history-anomaly-egress-gateway/spec.md) |
 | **`v0.3.0`** | Official retail/affiliate APIs, EAN/GTIN identity, optional local embeddings, supervised ML (`scikit-learn` + `skops`), async LLM enrichment + model router/budget guard, read-only MCP assistant, OpenTelemetry telemetry, and gated `Affiliator` | In progress (EAN/GTIN identity done) | [003 spec](./specs/003-v0-3-official-apis-ai-ml-and-affiliates/spec.md) |
 | **`v0.4.0`** | Distribution in Brazil: more affiliate programs, Telegram sources with provenance, Perks, Storefront and Tracked Links, per-channel commission, private dashboard, Offer Score, Offer Cards, Buffer | Specified & planned | [004 spec](./specs/004-v0-4-distribution-in-brazil/spec.md) |
 | **`v0.5.0`** | International expansion (`PT`, `EU`, `US`), non-Telegram publishers (Discord webhooks first, gated X API v2), and multi-handle `(Market, Niche)` routing | In progress (RSS/Atom feed Source done) | [005 spec](./specs/005-v0-5-international-expansion-and-routing/spec.md) |
@@ -192,6 +221,12 @@ docker compose up --build
 ```
 
 It prints a curated Resale Opportunity sent to the personal radar with the clean link, a Possible Price Bug, a Resale Opportunity suppressed for a `caution` seller, the reminder for an `unreported` seller, a Great Deal confirmed by purchase comments and one at its target price reaching the general channel, and a Phase 2 edit. Start with [`GLOSSARY.md`](./GLOSSARY.md) and the decisions in [`docs/adr/`](./docs/adr/).
+
+### Perks
+
+The optional `[perks]` table in [classification.toml](config/examples/classification.toml) matches whole phrases in the extracted title, ignoring case and accents. The first matching kind wins. A matching post needs a link and can leave the raw price empty. The engine skips expired benefits and any Perk whose canonical link it already published within the deduplication window of this run, and routes the rest through the `perk` rules in [routing.toml](config/examples/routing.toml). Use a wildcard for the general channel and a named Niche for each related channel. Source republication permissions still apply.
+
+Run `uv run pytest tests/unit/test_perk_routing.py` for offline examples.
 
 ---
 

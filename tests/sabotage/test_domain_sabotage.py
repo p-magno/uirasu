@@ -20,7 +20,11 @@ state a restart must keep, its comments, seller, and published alerts (ADR 0038)
 DTD is always refused and a title gives a price only when it holds exactly one, not an installment
 (ADR 0039, ADR 0041); and the pilot's door, where only the invite code lets a newcomer in, the
 intake stays closed without the flag or while PostHog fails, ``/parar`` and a block stop delivery,
-and a replayed Telegram update has one effect (ADR 0086, ADR 0087).
+and a replayed Telegram update has one effect (ADR 0086, ADR 0087); Source Provenance, where
+only a sole first poster votes for an upstream and a tie names none (ADR 0044); and the Offer
+Score, where a missing criterion is left out instead of counting as zero and every sub-score
+stays from 0 to 100 (ADR 0059); and the Product Key, where a gift card keeps its face value, so
+it never shares price history with a card of another value (issue #241).
 
 The child pytest runs isolated from the parent: ``PYTEST_ADDOPTS`` and coverage variables are
 removed, the coverage plugin is disabled, and ``PYTHONPATH`` points at the copy.
@@ -72,6 +76,7 @@ _PILOT_TESTS = (
     "tests/integration/test_telegram_watch_chat.py",
 )
 _EVIDENCE_CHAT_TESTS = ("tests/integration/test_evidence_watch_chat.py",)
+_PROVENANCE_TESTS = ("tests/unit/test_source_provenance.py",)
 _WATCH_TEMPLATE_TESTS = (
     "tests/unit/test_watch_template.py",
     "tests/integration/test_watch_templates.py",
@@ -81,7 +86,12 @@ _WATCH_CHAT_TESTS = (
     "tests/unit/test_watch_chat.py",
     "tests/property/test_watch_chat_properties.py",
 )
+_SCORE_TESTS = ("tests/unit/test_offer_score.py",)
 _MONEY_TESTS = ("tests/unit/test_money.py", "tests/property/test_money_properties.py")
+_PRODUCT_KEY_TESTS = (
+    "tests/unit/test_product_key.py",
+    "tests/property/test_product_key_properties.py",
+)
 
 CATALOG = [
     Defect(
@@ -90,6 +100,41 @@ CATALOG = [
         "head = _CONTEXT.split(title, maxsplit=1)[0]",
         "head = title",
         ("tests/unit/test_primary_product.py",),
+    ),
+    Defect(
+        "a gift card loses its face value and shares price history with other values",
+        "src/uirasu/domain/product_key.py",
+        "    if not _GIFT_CARD_RE.search(text):\n        return None\n",
+        "    return None\n",
+        _PRODUCT_KEY_TESTS,
+    ),
+    Defect(
+        "a missing Offer Score criterion counts as zero instead of being left out",
+        "src/uirasu/domain/offer_score.py",
+        "    share = sum((rules.weights.of(c) for c in known), _ZERO)",
+        "    share = MAX_POINTS",
+        _SCORE_TESTS,
+    ),
+    Defect(
+        "an unreported seller penalizes the Offer Score",
+        "src/uirasu/domain/offer_score.py",
+        "    seller: Decimal | None = None\n",
+        "    seller: Decimal | None = _ZERO\n",
+        _SCORE_TESTS,
+    ),
+    Defect(
+        "the discount scale is not capped at 100",
+        "src/uirasu/domain/offer_score.py",
+        "    if value >= full_at:\n        return MAX_POINTS\n",
+        "",
+        _SCORE_TESTS,
+    ),
+    Defect(
+        "a price above the usual price lowers the Offer Score below zero",
+        "src/uirasu/domain/offer_score.py",
+        "    if value <= 0:\n        return _ZERO\n",
+        "",
+        _SCORE_TESTS,
     ),
     Defect(
         "a stale offer still opens the cart",
@@ -338,9 +383,30 @@ CATALOG = [
     Defect(
         "the general channel receives every offer, not only great deals",
         "src/uirasu/domain/routing.py",
-        "and (great_deal or not self.great_deals_only)",
+        "and (kind is AlertKind.PERK or great_deal or not self.great_deals_only)",
         "and True",
         ("tests/unit/test_routing.py",),
+    ),
+    Defect(
+        "a Perk needs a Great Deal verdict",
+        "src/uirasu/domain/routing.py",
+        "and (kind is AlertKind.PERK or great_deal or not self.great_deals_only)",
+        "and (great_deal or not self.great_deals_only)",
+        ("tests/unit/test_perk_routing.py",),
+    ),
+    Defect(
+        "a replayed Perk is published again",
+        "src/uirasu/app/engine.py",
+        "if key in self._perks_published:",
+        "if False:",
+        ("tests/unit/test_perk_routing.py",),
+    ),
+    Defect(
+        "a Perk matching no rule is still a Perk",
+        "src/uirasu/domain/classification.py",
+        "                return kind\n    return None",
+        "                return kind\n    return PerkKind.FREE_GAME",
+        ("tests/unit/test_perk_routing.py",),
     ),
     Defect(
         "the community signal needs one comment more than configured",
@@ -575,6 +641,20 @@ CATALOG = [
         "if key.lower() == param and _is_store_product_link(value):",
         "if key.lower() == param:",
         ("tests/integration/test_egress_gateway.py",),
+    ),
+    Defect(
+        "shopee affiliate landing /opaanlp/<shop>/<item> is not a product link",
+        "src/uirasu/domain/url.py",
+        "    landing = _SHOPEE_AFFILIATE_LANDING_RE.match(path)\n    if landing:",
+        "    landing = None\n    if landing:",
+        ("tests/unit/test_url.py", "tests/integration/test_egress_gateway.py"),
+    ),
+    Defect(
+        "shopee affiliate landing keeps its affiliate query",
+        "src/uirasu/domain/url.py",
+        "        raw_query = []  # the landing's query",
+        "        pass  # the landing's query",
+        ("tests/unit/test_url.py", "tests/property/test_url_properties.py"),
     ),
     Defect(
         "netshoes affiliate query parameters leak into the canonical url",
@@ -827,6 +907,27 @@ CATALOG = [
         "summary is None or not timedelta() <= self._now() - summary.window_end < _FRESH",
         "summary is None",
         _EVIDENCE_CHAT_TESTS,
+    ),
+    Defect(
+        "a shared first post votes for an upstream",
+        "src/uirasu/provenance/__init__.py",
+        "            if len(leaders) == 1:",
+        "            if leaders:",
+        _PROVENANCE_TESTS,
+    ),
+    Defect(
+        "a tie between upstream votes still names an origin",
+        "src/uirasu/provenance/__init__.py",
+        "    if not top or (len(top) == 2 and top[0][1] == top[1][1]):",
+        "    if not top:",
+        _PROVENANCE_TESTS,
+    ),
+    Defect(
+        "a replayed later post moves a source's first sighting",
+        "src/uirasu/adapters/sqlite_repository.py",
+        '"SELECT product_key, source, MIN(observed_at) FROM price_observations "',
+        '"SELECT product_key, source, MAX(observed_at) FROM price_observations "',
+        _PROVENANCE_TESTS,
     ),
 ]
 

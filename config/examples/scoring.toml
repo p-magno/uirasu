@@ -1,0 +1,35 @@
+# Offer Score weights and scales (ADR 0048, ADR 0059, ADR 0025). Synthetic example.
+# Percentages and points are strings so they stay exact. A criterion without data for an Offer
+# is left out and the remaining weights are renormalized.
+
+# Share of each criterion in the score, in percent. Must total 100.
+[weights]
+discount = "40"
+seller_reliability = "25"
+commission_rate = "15"
+community_signal = "12.5"
+store = "7.5"
+
+# Discount against the Product's own price history: 0 without discount, 100 at this percentage
+# or more below its usual price.
+[discount]
+full_at_percent = "50"
+
+# Seller Reliability points; `unreported` is left out (ADR 0059, amended 2026-12-15).
+[seller_reliability]
+verified = "100"
+caution = "20"
+
+# Commission rate: 0% is 0, this percentage or more is 100.
+[commission_rate]
+full_at_percent = "10"
+
+# Purchase comments inside the Great Deal window (routing.toml) that give 100.
+[community_signal]
+full_at_comments = 2
+
+# Points per store id (the retailer id of sellers.toml). A store not listed is left out.
+[store.points]
+amazon = "80"
+mercado_livre = "70"
+kabum = "60"

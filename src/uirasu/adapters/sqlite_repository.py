@@ -294,6 +294,17 @@ class SqlitePriceHistoryRepository:
             )
         return cursor.rowcount == 1
 
+    def first_sightings(self) -> dict[ProductKey, dict[str, datetime]]:
+        """Earliest observation per product and source, regardless of baseline eligibility."""
+        result: dict[ProductKey, dict[str, datetime]] = {}
+        rows = self.connection.execute(
+            "SELECT product_key, source, MIN(observed_at) FROM price_observations "
+            "GROUP BY product_key, source"
+        )
+        for key, source, time in rows:
+            result.setdefault(_product_key(key), {})[source] = _moment(time)
+        return result
+
     def clean_observations(
         self, product_key: ProductKey, currency: str, *, since: datetime | None = None
     ) -> tuple[PriceObservation, ...]:

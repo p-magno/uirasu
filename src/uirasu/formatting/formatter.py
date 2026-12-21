@@ -29,6 +29,7 @@ from collections.abc import Mapping, Sequence
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from uirasu.domain.anomaly import PriceAnomaly
+from uirasu.domain.classification import Perk
 from uirasu.domain.coupon import SAO_PAULO, Coupon
 from uirasu.domain.money import MARKET_BR, Market, Money, format_price
 from uirasu.domain.niche import UNCATEGORIZED
@@ -171,6 +172,31 @@ class Formatter:
             warnings=tuple(warnings),
             details=tuple(lines),
             action=action,
+        )
+
+    def perk(
+        self, perk: Perk, *, link: str, niche: str, market: Market = MARKET_BR
+    ) -> AlertMessage:
+        """Use the benefit label in the summary line, with no invented price."""
+        catalog = catalog_for(market.locale, self._catalogs)
+        details = ()
+        if perk.valid_until is not None:
+            local = perk.valid_until.astimezone(SAO_PAULO)
+            details = (
+                phrase(
+                    catalog,
+                    "coupon_valid_until",
+                    date=local.strftime("%d/%m"),
+                    time=local.strftime("%Hh%M"),
+                ),
+            )
+        return AlertMessage(
+            kind=AlertKind.PERK,
+            title=perk.title,
+            price=phrase(catalog, perk.kind.value),
+            link=link,
+            niche=self._niche_tag(market.locale, niche),
+            details=details,
         )
 
     def coupon(

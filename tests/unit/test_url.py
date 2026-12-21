@@ -291,6 +291,57 @@ class TestRetailerNativeIdExtraction:
         assert "tracking_id" not in canonical.value
 
     @pytest.mark.parametrize(
+        "raw_url",
+        [
+            "https://shopee.com.br/opaanlp/123456/987654",
+            "https://shopee.com.br/opaanlp/123456/987654"
+            "?__mobile__=1&extraParams=%7B%22x%22%3A1%7D&mmp_pid=an_123"
+            "&utm_medium=affiliates&utm_source=an_123&uls_trackid=abc",
+            "https://shopee.com.br/opaanlp/123456/987654/",
+            "HTTPS://SHOPEE.COM.BR/OPAANLP/123456/987654?UTM_SOURCE=an_1",
+            "https://shopee.com.br//opaanlp//123456//987654",
+        ],
+    )
+    def test_shopee_affiliate_landing_is_the_product_link(self, raw_url: str) -> None:
+        """s.shopee.com.br short links land on /opaanlp/<shop>/<item>."""
+        canonical = CanonicalUrl.parse(raw_url)
+        product = CanonicalUrl.parse("https://shopee.com.br/product/123456/987654")
+        assert canonical.retailer == "shopee"
+        assert canonical.native_id == "123456.987654"
+        assert canonical == product
+        assert canonical.value == "https://shopee.com.br/product/123456/987654"
+
+    @pytest.mark.parametrize(
+        "raw_url",
+        [
+            "https://shopee.com.br/opaanlp/123456",
+            "https://shopee.com.br/opaanlp/",
+            "https://shopee.com.br/opaanlp/abc/987654",
+            "https://shopee.com.br/opaanlp/123456/98765x",
+            "https://shopee.com.br/opaanlp/-1/987654",
+            "https://shopee.com.br/opaanlp/123456/987654/extra",
+            "https://shopee.com.br/opaanlp/\u0661\u0662/987654",
+            "https://shopee.com.br/x/opaanlp/123456/987654",
+            "https://shopee.com.br/opaanlpx/123456/987654",
+        ],
+    )
+    def test_shopee_affiliate_landing_needs_two_ascii_ids(self, raw_url: str) -> None:
+        canonical = CanonicalUrl.parse(raw_url)
+        assert canonical.retailer == "shopee"
+        assert canonical.native_id is None
+
+    def test_shopee_shortener_is_not_a_product_even_with_a_landing_path(self) -> None:
+        raw = "https://s.shopee.com.br/opaanlp/1/2?next=abc"
+        canonical = CanonicalUrl.parse(raw)
+        assert canonical.native_id is None
+        assert canonical.value == raw
+
+    def test_shopee_affiliate_landing_on_another_host_is_not_shopee(self) -> None:
+        canonical = CanonicalUrl.parse("https://notshopee.com.br/opaanlp/1/2")
+        assert canonical.retailer is None
+        assert canonical.native_id is None
+
+    @pytest.mark.parametrize(
         ("raw_url", "expected_id"),
         [
             (
