@@ -66,7 +66,13 @@ markdown_extensions:
 nav:
   - Home: index.md
   - Architecture & Roadmap: architecture.md
+  - Read-only MCP server: mcp-server.md
+  - Agent plugin: agent-plugin.md
   - Egress HTTP Gateway: egress-gateway.md
+  - Phase 2 enrichment: enrichment.md
+  - Offer traces: telemetry.md
+  - Offline ML Classifiers: ml-classifier.md
+  - "Benchmark: Rules, ML and LLM": ml-benchmark.md
   - Design System: DESIGN-SYSTEM.md
   - Glossary: glossary.md
   - Architecture Decisions:

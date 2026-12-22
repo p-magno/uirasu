@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Context, Decimal, localcontext
@@ -35,7 +35,7 @@ from uirasu.domain.offer import Offer
 from uirasu.domain.product_key import ProductKey, ProductKeyKind
 from uirasu.domain.routing import AlertKind
 from uirasu.domain.seller import SellerInfo
-from uirasu.domain.url import CanonicalUrl
+from uirasu.domain.url import AFFILIATE_SHORTENER_HOSTS, CanonicalUrl
 from uirasu.ports.coupon_repository import (
     COUPON_DEFAULT_VALIDITY,
     StoredCoupon,
@@ -55,6 +55,7 @@ from uirasu.ports.price_history import (
     UnknownProductError,
     aware_utc,
     check_currency,
+    title_words,
 )
 from uirasu.ports.source import check_ids
 
@@ -267,6 +268,57 @@ class SqlitePriceHistoryRepository:
         return DiscoveredProduct(
             product_key, title, _market(country, currency, locale), _moment(first), _moment(last)
         )
+
+    def search_products(
+        self, query: str, market: Market, *, limit: int
+    ) -> tuple[DiscoveredProduct, ...]:
+        words = title_words(query)
+        if not words or limit <= 0:
+            return ()
+        rows = self.connection.execute(
+            "SELECT product_key, title, first_seen, last_seen FROM discovered_products "
+            "WHERE market_country=? AND market_currency=? AND market_locale=? "
+            "ORDER BY last_seen DESC, product_key",
+            (market.country, market.currency, market.locale),
+        )
+        found = []
+        for key, title, first, last in rows:
+            if words <= title_words(title):
+                found.append(
+                    DiscoveredProduct(
+                        _product_key(key), title, market, _moment(first), _moment(last)
+                    )
+                )
+                if len(found) == limit:
+                    break
+        return tuple(found)
+
+    def latest_urls(
+        self, keys: Iterable[ProductKey], market: Market
+    ) -> Mapping[ProductKey, CanonicalUrl]:
+        wanted = {_key(key): key for key in keys}
+        if not wanted:
+            return {}
+        rows = self.connection.execute(
+            "SELECT json_extract(offer, '$.product_key'), json_extract(offer, '$.url') "
+            "FROM offer_posts WHERE json_extract(offer, '$.product_key') "
+            "IN (SELECT value FROM json_each(?)) "
+            "AND json_extract(offer, '$.market') = json_array(?, ?, ?) "
+            "AND json_extract(offer, '$.url') IS NOT NULL "
+            "ORDER BY posted_at DESC, rowid DESC",
+            (json.dumps(list(wanted)), market.country, market.currency, market.locale),
+        )
+        links: dict[ProductKey, CanonicalUrl] = {}
+        for raw_key, raw_url in rows:
+            key = wanted[raw_key]
+            if key in links:
+                continue
+            url = CanonicalUrl.parse(raw_url)
+            if url.host not in AFFILIATE_SHORTENER_HOSTS:
+                links[key] = url
+                if len(links) == len(wanted):
+                    break
+        return links
 
     def record(self, observation: PriceObservation) -> bool:
         if not isinstance(observation, PriceObservation):

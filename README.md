@@ -67,6 +67,8 @@ do not open it to test, since that counts as a click.
 
 Every concept below maps directly to [`GLOSSARY.md`](./GLOSSARY.md) and an accepted ADR in [`docs/adr/`](./docs/adr/):
 
+- [Offline Stage 2 classifiers](./docs/ml-classifier.md) train and evaluate Niches and comment signals with `uirasu[ml]`.
+- [Rules vs. trained ML vs. LLM](./docs/ml-benchmark.md): a reproducible benchmark on the same synthetic titles, with F1, confusion matrices, latency and cost.
 - **Exact multi-currency domain model:** Prices and **Net Margins** use `Money(amount: Decimal, currency: str)` (ISO 4217) and `Market` / `Locale` parsing — never floating-point math ([ADR 0004](./docs/adr/0004-resale-before-affiliates-and-hybrid-radar.md), [ADR 0010](./docs/adr/0010-incremental-release-cuts-and-international-expansion.md)).
 - **Clean identity & deduplication:** **Canonical URL** strips tracking and third-party affiliate parameters; cascading **Product Key** resolves native retailer IDs first and falls back to normalized title signatures, with EAN/GTIN planned for `v0.3.0` ([ADR 0006](./docs/adr/0006-canonical-url-and-affiliator-self-referral-guard.md), [ADR 0007](./docs/adr/0007-cascading-product-key-and-ean-evolution.md)).
 - **Honest uncertainty:** **Seller Reliability** explicitly distinguishes `verified`, `caution`, and `unreported` instead of conflating missing metadata with failed trust checks. **Possible Price Bugs** are flagged with cancellation/receipt warnings and excluded from historical baselines ([ADR 0005](./docs/adr/0005-promotion-vs-price-bug-and-seller-reliability.md)).
@@ -189,7 +191,11 @@ Uirasu is organized into five incremental milestones ([ADR 0010](./docs/adr/0010
 
 | Resource | Purpose |
 | --- | --- |
+| [`enrichment.md`](./docs/enrichment.md) | Optional Phase 2 routing, response cache and daily USD budget |
+| [`telemetry.md`](./docs/telemetry.md) | Optional OpenTelemetry traces for Offer latency, token usage and estimated cost |
 | [`GLOSSARY.md`](./GLOSSARY.md) | Canonical Ubiquitous Language shared across docs, specs, and code |
+| [`docs/mcp-server.md`](./docs/mcp-server.md) | Read-only price history, resale queries and the local assistant with `uirasu[mcp]` |
+| [`docs/agent-plugin.md`](./docs/agent-plugin.md) | Installable read-only plugin: the MCP server and the `uirasu-deals` skill for Claude Code, Antigravity and Orca |
 | [`docs/adr/`](./docs/adr/) | Accepted Architecture Decision Records with options and owner rationale ([index](./docs/adr/index.md)) |
 | [`specs/`](./specs/) | Feature specifications, implementation plans, and vertical-slice TDD tasks for `v0.1.0–v0.5.0` |
 | [`SECURITY.md`](./SECURITY.md) | Private vulnerability reporting policy and security boundaries |

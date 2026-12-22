@@ -48,6 +48,8 @@ _ALLOWED_SCHEMES = frozenset({"http", "https"})
 _DEFAULT_PORTS = {"http": 80, "https": 443}
 _DOTTED_QUAD = re.compile(r"\d+(?:\.\d+){3}")
 _LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+# Segments no client or server rewrites: no dot segments, escapes, parameters, or empty segments.
+_PLAIN_PATH = re.compile(r"(?:/[A-Za-z0-9_-][A-Za-z0-9._~:-]*)*")
 _MAX_NAME = 253
 _MAX_PORT = 65535
 
@@ -145,7 +147,36 @@ def _is_localhost(host: str) -> bool:
     return name == "localhost" or name.endswith(".localhost")
 
 
-def check_url(url: str) -> str:
+def is_loopback_literal(host: str) -> bool:
+    """Only 127/8 and ::1, including on Python versions treating mapped addresses as local."""
+    if "%" in host:
+        return False
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    if isinstance(address, ipaddress.IPv6Address):
+        return str(address) == "::1"
+    return address.is_loopback
+
+
+def loopback_origin(url: str) -> str | None:
+    """Recognize only literal loopback or exact localhost, never DNS aliases (ADR 0020)."""
+    parts = urlsplit(url)
+    host = parts.hostname or ""
+    if parts.scheme not in _ALLOWED_SCHEMES or parts.username is not None:
+        return None
+    if host != "localhost" and not is_loopback_literal(host):
+        return None
+    authority = f"[{host}]" if ":" in host else host
+    if parts.port is not None:
+        authority += f":{parts.port}"
+    if authority != parts.netloc.lower():
+        return None
+    return f"{parts.scheme}://{authority}"
+
+
+def check_url(url: str, *, local_origin: str | None = None) -> str:
     """Refuse a URL whose host is a non-public address or a ``localhost`` name.
 
     Returns the URL when it may be requested (its name, if any, still has to pass
@@ -177,6 +208,8 @@ def check_url(url: str) -> str:
         raise SsrfViolationError("URL has an invalid port", url=url) from None
     if port is not None and not 1 <= port <= _MAX_PORT:
         raise SsrfViolationError("URL has an invalid port", url=url)
+    if local_origin is not None and loopback_origin(url) == local_origin:
+        return url
     host, address = _canonical_host(raw_host, url)
     if address is not None and not is_public_address(address):
         raise SsrfViolationError(f"host {raw_host!r} is the non-public address {address}", url=url)
@@ -186,6 +219,43 @@ def check_url(url: str) -> str:
     if port is not None and port != _DEFAULT_PORTS[scheme]:
         netloc = f"{netloc}:{port}"
     return urlunsplit((scheme, netloc, parts.path or "/", parts.query, parts.fragment))
+
+
+@dataclass(frozen=True, slots=True)
+class ApiScope:
+    """The one API address called with the owner's credentials, exempt from robots.txt (ADR 0103).
+
+    Build it with ``parse``. An address it does not cover is not refused, it only gets the
+    ordinary robots.txt check.
+    """
+
+    origin: str
+    path: str
+
+    @classmethod
+    def parse(cls, base_url: str, *, local_origin: str | None = None) -> ApiScope:
+        """The scope of ``base_url``: HTTPS, or the loopback origin already allowed.
+
+        Raises:
+            SsrfViolationError: if ``check_url`` refuses the address.
+            ValueError: for plain HTTP, a query, a fragment, or a path with dot segments or escapes.
+        """
+        parts = urlsplit(check_url(base_url, local_origin=local_origin))
+        path = parts.path.rstrip("/")
+        if parts.scheme != "https" and loopback_origin(base_url) is None:
+            raise ValueError("The API base URL must be HTTPS or the allowed loopback origin.")
+        if "?" in base_url or "#" in base_url or not _PLAIN_PATH.fullmatch(path):
+            raise ValueError("The API base URL must have a plain path, no query and no fragment.")
+        return cls(f"{parts.scheme}://{parts.netloc}", path)
+
+    def covers(self, checked_url: str) -> bool:
+        """Same scheme, host and port, and a path under the base, compared by whole segments."""
+        parts = urlsplit(checked_url)
+        if f"{parts.scheme}://{parts.netloc}" != self.origin:
+            return False
+        if not _PLAIN_PATH.fullmatch(parts.path):
+            return False
+        return parts.path == self.path or parts.path.startswith(self.path + "/")
 
 
 def check_resolved(url: str, addresses: Iterable[str | IPAddress]) -> tuple[IPAddress, ...]:
