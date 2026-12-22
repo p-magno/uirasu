@@ -16,6 +16,10 @@ Destination (ADR 0006). Network adapters are asynchronous (ADR 0015, ADR 0024).
 ``AlertMessage.facts`` (ADR 0091) carries the structured facts behind the text (store, price,
 reference price, recent median) for Publishers that hand alerts to another program, such as the
 Offer Outbox; a Publisher that shows text ignores it.
+
+``AlertMessage.preview_url`` (ADR 0099) is set only when ``link`` carries an affiliate id: it is the
+clean Canonical URL, and a Publisher that builds a link preview, or fetches anything from the link,
+must use it instead. The person still clicks ``link``.
 """
 
 from __future__ import annotations
@@ -100,6 +104,8 @@ class AlertMessage:
     action: ShopperAction | None = None
     # Optional (ADR 0091): structured facts for Publishers that hand alerts to another program.
     facts: AlertFacts | None = None
+    # Optional (ADR 0099): the clean URL to preview when ``link`` is an Affiliate Link.
+    preview_url: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.kind, AlertKind):
@@ -113,8 +119,10 @@ class AlertMessage:
                 raise ValueError("link must equal action.url.")
         for name in ("title", "price"):
             _text(getattr(self, name), name)
-        for name in ("link", "coupon", "niche", "seller"):
+        for name in ("link", "coupon", "niche", "seller", "preview_url"):
             _text(getattr(self, name), name, optional=True)
+        if self.preview_url is not None and (self.link is None or self.link == self.preview_url):
+            raise ValueError("preview_url is only for a link that differs from it.")
         object.__setattr__(self, "warnings", _texts(self.warnings, "warnings"))
         object.__setattr__(self, "details", _texts(self.details, "details"))
 

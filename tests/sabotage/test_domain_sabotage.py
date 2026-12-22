@@ -86,6 +86,7 @@ _SHOPEE_LINK_TESTS = (
     "tests/property/test_shopee_affiliator_properties.py",
     "tests/integration/test_affiliators.py",
 )
+_PREVIEW_TESTS = ("tests/integration/test_clean_preview_url.py",)
 _OUTBOX_TESTS = (
     "tests/integration/test_offer_outbox.py",
     "tests/unit/test_formatter.py",
@@ -1082,6 +1083,35 @@ CATALOG = [
         '_ATTRIBUTION_TAG_RE = re.compile(r"[a-z0-9]{1,50}")',
         '_ATTRIBUTION_TAG_RE = re.compile(r"[a-z0-9-]{1,50}")',
         _SHOPEE_LINK_TESTS,
+    ),
+    Defect(
+        "an alert with a tagged link has no clean URL to preview",
+        "src/uirasu/app/engine.py",
+        "            return _clean_preview(message, link, url)\n",
+        "            return message\n",
+        _PREVIEW_TESTS,
+    ),
+    Defect(
+        "a perk with a tagged link has no clean URL to preview",
+        "src/uirasu/app/engine.py",
+        "                link,\n                perk.link,\n",
+        "                perk.link.value,\n                perk.link,\n",
+        _PREVIEW_TESTS,
+    ),
+    Defect(
+        "an edit drops the clean preview URL",
+        "src/uirasu/app/engine.py",
+        "            message = _clean_preview(message, link, stored.offer.url)"
+        "  # type: ignore[arg-type]\n",
+        "",
+        _PREVIEW_TESTS,
+    ),
+    Defect(
+        "the preview URL is the tagged link itself",
+        "src/uirasu/app/engine.py",
+        "replace(message, preview_url=url.value)",
+        "replace(message, preview_url=link + ' ')",
+        _PREVIEW_TESTS,
     ),
 ]
 
