@@ -35,6 +35,7 @@ def _run(tree: Path) -> int:
         if not k.startswith(("COV_", "COVERAGE", "PYTEST_ADDOPTS"))
     }
     env["PYTHONPATH"] = str(tree / "src")
+    env["PYTHONDONTWRITEBYTECODE"] = "1"  # a defect of the same size would reuse a .pyc
     return subprocess.run(
         [sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cov", "test_ml_guards.py"],
         cwd=tree,
