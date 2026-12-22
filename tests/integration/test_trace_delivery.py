@@ -1,0 +1,177 @@
+"""Offline delivery and OTLP wire checks (ADR 0023)."""
+
+import asyncio
+import socket
+import subprocess
+import sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from statistics import median
+from threading import Thread
+from time import perf_counter_ns
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+from test_two_phase_enrichment import make_engine, post
+from uirasu.adapters.otel_telemetry import configured
+from uirasu.app.telemetry import InMemoryTracer, NoopTelemetry, trace
+
+from uirasu.config.enrichment import EnrichmentConfig
+from uirasu.enrichment.dispatcher import Dispatcher
+from uirasu.enrichment.openai_compatible import OpenAICompatible
+from uirasu.ports.http_client import HttpResponse
+
+pytestmark = pytest.mark.integration
+BASE = "OTEL_EXPORTER_OTLP_ENDPOINT"
+END = "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"
+
+
+@pytest.fixture(autouse=True)
+def isolated(monkeypatch: pytest.MonkeyPatch) -> None:
+    import os
+
+    for key in list(os.environ):
+        if key.startswith("OTEL_"):
+            monkeypatch.delenv(key)
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+
+
+def test_optional() -> None:
+    with configured() as tracer:
+        assert isinstance(tracer, NoopTelemetry)
+    code = """
+import sys,os
+sys.modules["opentelemetry"]=None
+import uirasu, uirasu.app.runner, uirasu.app.model_router
+import uirasu.enrichment.openai_compatible, uirasu.enrichment.dispatcher
+from uirasu.adapters.otel_telemetry import configured
+os.environ["OTEL_EXPORTER_OTLP_ENDPOINT"]="http://127.0.0.1:1"
+with configured():
+    pass
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True
+    )
+    assert "uirasu[observability]" in result.stderr
+
+
+@pytest.mark.parametrize("point", ["open", "set", "close"])
+def test_broken(point: str, caplog: pytest.LogCaptureFixture) -> None:
+    engine, publisher = make_engine(None)
+    engine.telemetry = MagicMock()
+    scope = engine.telemetry.span.return_value
+    target = {
+        "open": scope.__enter__,
+        "set": scope.__enter__.return_value.set,
+        "close": scope.__exit__,
+    }[point]
+    target.side_effect = RuntimeError("sensitive")
+    asyncio.run(engine.handle(post(1)))
+    publisher.publish.assert_awaited_once()
+    assert caplog.text.count("Tracing failed") == 1
+    assert "sensitive" not in caplog.text
+
+
+def test_pause() -> None:
+    async def run() -> None:
+        client = AsyncMock()
+        client.fetch.return_value = HttpResponse(429, {}, b"", "https://example.org")
+        settings = EnrichmentConfig()
+        tracer = InMemoryTracer()
+        async with Dispatcher(OpenAICompatible(client, settings, ()), settings) as dispatcher:
+            engine, publisher = make_engine(dispatcher)
+            engine.telemetry = tracer
+            await engine.handle(post(1))
+            await engine.handle(post(2))
+        assert publisher.publish.await_count == 2
+        parents = [s for s in tracer.spans if s.name == "offer"]
+        children = [s for s in tracer.spans if s.name == "enrich"]
+        assert [s.parent for s in children] == [s.ref for s in parents]
+        assert all(s.attributes["paused"] for s in children)
+        [llm] = [s for s in tracer.spans if s.name == "llm"]
+        assert llm.parent == children[0].ref
+        assert "cost_usd" not in llm.attributes
+
+    asyncio.run(run())
+
+
+def test_wire(monkeypatch: pytest.MonkeyPatch) -> None:
+    pytest.importorskip("opentelemetry.exporter.otlp.proto.http.trace_exporter")
+    from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
+    from opentelemetry.trace import get_tracer_provider
+
+    original = get_tracer_provider()
+    packets = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            packets.append((self.path, self.rfile.read(int(self.headers["Content-Length"]))))
+            self.send_response(200)
+            self.end_headers()
+
+    with HTTPServer(("127.0.0.1", 0), Handler) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        monkeypatch.setenv(BASE, f"http://127.0.0.1:{server.server_port}")
+        monkeypatch.setenv("OTEL_RESOURCE_ATTRIBUTES", "host.name=sensitive")
+        try:
+            with configured() as tracer:
+                engine, publisher = make_engine(None)
+                engine.telemetry = tracer
+                asyncio.run(engine.handle(post(1)))
+                publisher.publish.assert_awaited_once()
+                with (
+                    pytest.raises(ValueError, match="sensitive"),
+                    trace(
+                        "llm", telemetry=tracer, model="Bearer sensitive", title="Nebula"
+                    ) as span,
+                ):
+                    span.set(cost_usd=0.001)
+                    raise ValueError("sensitive")
+        finally:
+            server.shutdown()
+            thread.join()
+    assert get_tracer_provider() is original
+    spans = {}
+    for path, packet in packets:
+        assert path == "/v1/traces"
+        assert b"sensitive" not in packet
+        assert b"Nebula" not in packet
+        for resource in ExportTraceServiceRequest.FromString(packet).resource_spans:
+            assert {a.key for a in resource.resource.attributes} == {
+                "service.name",
+                "service.version",
+            }
+            spans.update({s.name: s for scope in resource.scope_spans for s in scope.spans})
+    assert set(spans) == {"offer", "normalize", "classify", "publish", "llm"}
+    assert spans["publish"].parent_span_id == spans["offer"].span_id
+    assert not spans["llm"].events
+    assert {a.key: a.value.string_value for a in spans["llm"].attributes}["model"] == "[redacted]"
+
+
+def test_interleaved(monkeypatch: pytest.MonkeyPatch) -> None:
+    pytest.importorskip("opentelemetry.exporter.otlp.proto.http.trace_exporter")
+
+    async def run() -> None:
+        with socket.socket() as offline:
+            offline.bind(("127.0.0.1", 0))
+            monkeypatch.setenv(END, f"http://127.0.0.1:{offline.getsockname()[1]}/v1/traces")
+            with configured() as otel:
+                assert not isinstance(otel, NoopTelemetry)
+                cases = []
+                for tracer in (NoopTelemetry(), InMemoryTracer(), otel):
+                    engine, publisher = make_engine(None)
+                    engine.telemetry = tracer
+                    cases.append((engine, publisher, []))
+                for i in range(201):
+                    event = post(i)
+                    for engine, _, samples in cases:
+                        start = perf_counter_ns()
+                        await engine.handle(event)
+                        samples.append((perf_counter_ns() - start) / 1e6)
+                    cases.append(cases.pop(0))
+                for engine, publisher, samples in cases:
+                    assert publisher.publish.await_count == 201
+                    assert publisher.publish.await_args_list == cases[0][1].publish.await_args_list
+                    print(type(engine.telemetry).__name__, median(samples), "ms")
+
+    asyncio.run(run())
