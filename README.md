@@ -194,6 +194,7 @@ Uirasu is organized into five incremental milestones ([ADR 0010](./docs/adr/0010
 | [`enrichment.md`](./docs/enrichment.md) | Optional Phase 2 summaries with local Ollama or a compatible provider |
 | [`GLOSSARY.md`](./GLOSSARY.md) | Canonical Ubiquitous Language shared across docs, specs, and code |
 | [`docs/mcp-server.md`](./docs/mcp-server.md) | Read-only price history, resale queries and the local assistant with `uirasu[mcp]` |
+| [`docs/agent-plugin.md`](./docs/agent-plugin.md) | Installable read-only plugin: the MCP server and the `uirasu-deals` skill for Claude Code, Antigravity and Orca |
 | [`docs/adr/`](./docs/adr/) | Accepted Architecture Decision Records with options and owner rationale ([index](./docs/adr/index.md)) |
 | [`specs/`](./specs/) | Feature specifications, implementation plans, and vertical-slice TDD tasks for `v0.1.0–v0.5.0` |
 | [`SECURITY.md`](./SECURITY.md) | Private vulnerability reporting policy and security boundaries |

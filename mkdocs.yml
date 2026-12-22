@@ -67,6 +67,7 @@ nav:
   - Home: index.md
   - Architecture & Roadmap: architecture.md
   - Read-only MCP server: mcp-server.md
+  - Agent plugin: agent-plugin.md
   - Egress HTTP Gateway: egress-gateway.md
   - Phase 2 enrichment: enrichment.md
   - Offline ML Classifiers: ml-classifier.md
