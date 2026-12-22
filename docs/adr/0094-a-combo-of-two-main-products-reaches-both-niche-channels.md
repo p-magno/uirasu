@@ -42,7 +42,9 @@ The Router applies the rules of both Niches. The guards stay:
 - a great-deals-only rule still takes only Great Deals, and once;
 - a channel reached by both Niches, under one Destination id or two with the same
   publisher and target, receives the Offer once;
-- Sources that did not opt in to republication reach no third-party channel.
+- a Source that is not eligible for republication reaches no third-party channel: a
+  monitored Telegram Source is eligible unless it is turned off, and every other
+  Source has to opt in (ADR 0044).
 
 The owner decided the behaviour. The recognition rules and the `combo_keywords`
 key were chosen by the implementer and are pending his review.

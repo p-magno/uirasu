@@ -3,6 +3,7 @@
 - **Date:** 2026-12-12
 - **Status:** Accepted
 - **Amends:** ADR 0006 (item 4 default)
+- **Amended by:** ADR 0109 (item 2, the public title)
 
 ## Context
 

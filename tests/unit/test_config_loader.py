@@ -104,13 +104,59 @@ class TestSellerFloors:
 
 @pytest.mark.unit
 class TestRepublicationPolicy:
-    """Third-party republication is opt-in per Source (ADR 0006)."""
+    """Per-Source eligibility: opt-in (ADR 0006), except monitored Telegram (ADR 0044)."""
 
     def test_opt_in_default_false_and_unknown_sources(self) -> None:
         config = load_config(EXAMPLES)
         assert config.republishes_to_third_party("example") is True
         assert config.republishes_to_third_party("curated-channel") is False
         assert config.republishes_to_third_party("never-declared") is False
+
+    def test_only_the_telegram_plugin_is_eligible_without_the_key(self, config_dir: Path) -> None:
+        _write(
+            config_dir,
+            "sources.toml",
+            """
+            [[sources]]
+            id = "monitored"
+            plugin = "telegram"
+            [[sources]]
+            id = "switched-on"
+            plugin = "telegram"
+            third_party_republication = true
+            [[sources]]
+            id = "switched-off"
+            plugin = "telegram"
+            third_party_republication = false
+            [[sources]]
+            id = "telegram"
+            [[sources]]
+            id = "feed"
+            plugin = "rss"
+            [[sources]]
+            id = "lookalike"
+            plugin = "telegram-copy"
+            [[sources]]
+            id = "opted-in"
+            plugin = "example"
+            third_party_republication = true
+            """,
+        )
+        config = load_config(config_dir)
+        eligible = {"monitored", "switched-on", "opted-in"}
+        assert config.router().third_party_sources == eligible
+        assert {s.id for s in config.sources if config.republishes_to_third_party(s.id)} == eligible
+
+    @pytest.mark.parametrize("value", ['"false"', '"yes"', "0", "1"])
+    def test_an_invalid_telegram_switch_is_an_error_not_the_default(
+        self, config_dir: Path, value: str
+    ) -> None:
+        _write(
+            config_dir,
+            "sources.toml",
+            f'[[sources]]\nid = "a"\nplugin = "telegram"\nthird_party_republication = {value}',
+        )
+        assert "sources.toml: sources[0].third_party_republication" in _error(config_dir)
 
 
 @pytest.mark.unit

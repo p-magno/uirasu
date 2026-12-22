@@ -16,7 +16,7 @@ channel; personal Destinations are not an audience and are kept.
 
 Two guards are enforced here, in the domain, so no adapter can skip them:
 
-- **Republication policy:** offers from a Source that did not opt in (``sources.toml``) are never
+- **Republication policy:** offers from a Source that is not eligible (``sources.toml``) are never
   routed to ``third_party`` Destinations.
 - **Self-referral guard:** a ``personal`` Destination always receives the Canonical URL; passing an
   Affiliate Link for it raises ``SelfReferralError``, since that would be a self-referral and can
@@ -220,7 +220,7 @@ class Router:
     ) -> tuple[Destination, ...]:
         """Destinations for an alert, in rule order, without repeats.
 
-        ``third_party`` Destinations are dropped when ``source`` did not opt in to republication.
+        ``third_party`` Destinations are dropped when ``source`` is not eligible for republication.
         Every matching rule contributes (a specific niche rule adds to a ``*`` rule); a great-deals
         rule contributes only when ``great_deal`` is true (ADR 0030). When a Great Deal is confirmed
         later (the community signal), routing again with ``great_deal=True`` gives the Destinations
