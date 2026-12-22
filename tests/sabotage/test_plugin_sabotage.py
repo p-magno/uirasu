@@ -12,6 +12,10 @@ from uirasu.plugin.manifest import BUNDLE_ROOT, PluginError, load_bundle
 
 pytestmark = harness.pytestmark
 CODE = "src/uirasu/plugin/manifest.py"
+SKILL = "src/uirasu/plugin/bundle/skills/uirasu-deals/SKILL.md"
+SCHEMAS = (
+    "tests/test_plugin_bundle.py::test_skill_cites_only_arguments_fields_and_states_in_the_schemas"
+)
 GUARDS = "tests/unit/test_plugin_manifest.py"
 MANIFEST = ".claude-plugin/plugin.json"
 
@@ -20,7 +24,7 @@ BUNDLE_DEFECTS = {
     "write access": (MANIFEST, '"read-only"', '"read-write"'),
     "path out of the bundle": (MANIFEST, '"./skills/', '"./../skills/'),
     "another version": (MANIFEST, '"version": "', '"version": "9'),
-    "another command": (".mcp.json", '"python"', '"bash"'),
+    "another command": (".mcp.json", ":-python}", ":-bash}"),
     "network server": (".mcp.json", '"stdio"', '"http"'),
     "secret in env": (".mcp.json", '"type"', '"env": {"API_KEY": "synthetic"}, "type"'),
     "tool the server lacks": ("skills/uirasu-deals/SKILL.md", "`search_offers(", "`find("),
@@ -40,6 +44,16 @@ def test_bundle_defect_is_caught(defect: tuple[str, str, str], tmp_path: Path) -
 
 
 CODE_DEFECTS = (
+    harness.Defect("skill cites an old argument", SKILL, "purchase_price,", "price,", (SCHEMAS,)),
+    harness.Defect("skill cites an old field", SKILL, "`last_at`", "`last_date`", (SCHEMAS,)),
+    harness.Defect("skill cites an old state", SKILL, "`missing`", "`unknown`", (SCHEMAS,)),
+    harness.Defect(
+        "failed export leaves files behind",
+        CODE,
+        "for path in reversed(created):",
+        "for path in ():",
+        ("tests/test_plugin_bundle.py::test_failed_export_removes_only_what_it_created",),
+    ),
     harness.Defect(
         "version is not compared", CODE, "manifest.version != __version__", "False", (GUARDS,)
     ),

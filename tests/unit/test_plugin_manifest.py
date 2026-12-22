@@ -70,6 +70,8 @@ def test_wrong_manifest(
     ("change", "message"),
     [
         (lambda d: server(d).update(command="bash"), "command"),
+        (lambda d: server(d).update(command="python"), "command"),
+        (lambda d: server(d).update(command="${UIRASU_PYTHON:-bash}"), "command"),
         (lambda d: server(d).update(args=["-m", "uirasu"]), "args"),
         (lambda d: server(d)["args"].append("--write"), "args"),
         (lambda d: server(d).update(type="http"), "type"),

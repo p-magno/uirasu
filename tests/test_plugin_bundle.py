@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import errno
 import json
 import os
 import re
@@ -12,7 +13,7 @@ import sys
 import zipfile
 from contextlib import closing
 from pathlib import Path
-from string import Template
+from typing import Any
 
 import pytest
 from jsonschema import Draft202012Validator
@@ -40,26 +41,42 @@ def test_plugin_manifest_declares_readonly_mcp_and_skill() -> None:
     assert bundle.manifest.metadata.access == "read-only"
     assert tuple(bundle.manifest.metadata.tools) == READ_ONLY_TOOLS == TOOLS
     assert bundle.server.type == "stdio"
-    assert [bundle.server.command, *bundle.server.args[:2]] == ["python", "-m", "uirasu.mcp"]
+    assert bundle.server.command == "${UIRASU_PYTHON:-python}"
+    assert bundle.server.args[:2] == ("-m", "uirasu.mcp")
     assert bundle.server.env == {}
     assert bundle.skill.name == "uirasu-deals"
     assert bundle.skill_path == BUNDLE_ROOT / "skills" / "uirasu-deals" / "SKILL.md"
 
 
-def test_mcp_entrypoint_starts_and_lists_tools(tmp_path: Path) -> None:
+def expand(text: str, user: dict[str, str]) -> str:
+    """Expand ``${VAR}`` and ``${VAR:-default}`` the way Claude Code documents it."""
+
+    def value(match: re.Match[str]) -> str:
+        name, default = match.groups()
+        return user[name] if default is None else user.get(name, default)
+
+    return re.sub(r"\$\{(\w+)(?::-([^}]*))?\}", value, text)
+
+
+@pytest.mark.parametrize("absolute", [False, True], ids=["python on PATH", "UIRASU_PYTHON"])
+def test_mcp_entrypoint_starts_and_lists_tools(tmp_path: Path, absolute: bool) -> None:
     sdk = pytest.importorskip("mcp")
     database = tmp_path / "synthetic.db"
     with closing(connect(database)) as db:
         migrate(db)
     declared = json.loads((BUNDLE_ROOT / ".mcp.json").read_text("utf-8"))["mcpServers"]["uirasu"]
     user = {"UIRASU_DATABASE": str(database), "UIRASU_CONFIG": str(ROOT / "config" / "examples")}
-    # What the client does: expand ${VAR} and find `python` on the PATH of the environment
-    # where uirasu[mcp] is installed. PYTHONPATH keeps the server on the code under test.
+    # Either the environment with uirasu[mcp] is first on PATH, or PATH has no such Python and the
+    # user names it. PYTHONPATH keeps the server on the code under test.
+    path = str(Path(sys.executable).parent)
+    if absolute:
+        user["UIRASU_PYTHON"] = sys.executable
+        path = str(tmp_path)
     parameters = sdk.StdioServerParameters(
-        command=declared["command"],
-        args=[Template(argument).substitute(user) for argument in declared["args"]],
+        command=expand(declared["command"], user),
+        args=[expand(argument, user) for argument in declared["args"]],
         env={
-            "PATH": os.pathsep.join((str(Path(sys.executable).parent), os.environ["PATH"])),
+            "PATH": path,
             "PYTHONPATH": str(Path(uirasu.__file__).parents[1]),
         },
     )
@@ -77,18 +94,50 @@ def test_mcp_entrypoint_starts_and_lists_tools(tmp_path: Path) -> None:
     asyncio.run(check())
 
 
-def test_skill_names_exactly_the_published_tools_in_order() -> None:
+def published_tools() -> dict[str, Any]:
     pytest.importorskip("mcp")
     from uirasu.adapters.memory_price_history import InMemoryPriceHistoryRepository
     from uirasu.app.deal_queries import DealQueries
     from uirasu.mcp.server import create_server
 
     server = create_server(DealQueries(InMemoryPriceHistoryRepository()))
-    published = {tool.name for tool in asyncio.run(server.list_tools())}
+    return {tool.name: tool for tool in asyncio.run(server.list_tools())}
+
+
+def schema_names(node: object) -> set[str]:
+    """Every property name and enumerated value in a JSON Schema."""
+    if isinstance(node, list):
+        return set().union(*map(schema_names, node))
+    if not isinstance(node, dict):
+        return set()
+    own = {*node.get("properties", ()), *node.get("enum", ())}
+    return own.union(*map(schema_names, node.values()))
+
+
+def test_skill_names_exactly_the_published_tools_in_order() -> None:
     body = load_bundle().skill.body
     called = re.findall(r"^\d\. `(\w+)\(", body, re.MULTILINE)
     assert called == list(TOOLS)
-    assert set(called) == published
+    assert set(called) == set(published_tools())
+
+
+def test_skill_cites_only_arguments_fields_and_states_in_the_schemas() -> None:
+    tools = published_tools()
+    body = load_bundle().skill.body
+    calls = re.findall(r"`(\w+)\(([^)`]*)\)`", body)
+    assert len(calls) == len(TOOLS)
+    for name, arguments in calls:
+        cited = set(arguments.split(", "))
+        schema = tools[name].input_schema
+        assert set(schema["required"]) <= cited <= set(schema["properties"])
+
+    inputs = set().union(*(schema_names(tool.input_schema) for tool in tools.values()))
+    outputs = {name: schema_names(tool.output_schema) for name, tool in tools.items()}
+    words = set(re.findall(r"`([a-z_]+)`", body)) - set(tools) - {"uirasu"}
+    assert words <= inputs.union(*outputs.values())
+    assert "last_at" in words & outputs["search_offers"] & outputs["get_price_history"]
+    states = tools["check_resale_margin"].output_schema["properties"]["status"]["enum"]
+    assert set(states) <= words
 
 
 @pytest.mark.parametrize(
@@ -178,6 +227,49 @@ def test_export_reports_an_unwritable_target(
     (tmp_path / "file").write_text("")
     assert main(["export", "--out", str(tmp_path / "file" / "child")]) == 1
     assert "Cannot write" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("existing", [False, True], ids=["new folder", "empty folder"])
+def test_failed_export_removes_only_what_it_created(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    existing: bool,
+) -> None:
+    out = tmp_path / "parent" / "plugin"
+    if existing:
+        out.mkdir(parents=True)
+    make = Path.mkdir
+
+    def full_disk(path: Path, *args: Any, **kwargs: Any) -> None:
+        if path.name == "uirasu-deals":
+            raise OSError(errno.ENOSPC, "No space left on device")
+        make(path, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "mkdir", full_disk)
+        assert main(["export", "--out", str(out)]) == 1
+    assert "No space left" in capsys.readouterr().err
+    assert [p.name for p in tmp_path.rglob("*")] == (["parent", "plugin"] if existing else [])
+    assert main(["export", "--out", str(out)]) == 0
+
+
+def test_failed_export_keeps_a_file_that_appeared_meanwhile(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    out = tmp_path / "plugin"
+    make = Path.mkdir
+
+    def other_program(path: Path, *args: Any, **kwargs: Any) -> None:
+        make(path, *args, **kwargs)
+        if path.name == "uirasu-deals":
+            (path / "SKILL.md").write_text("theirs")
+
+    monkeypatch.setattr(Path, "mkdir", other_program)
+    with pytest.raises(PluginError, match="Cannot write"):
+        export_bundle(out)
+    assert [p for p in out.rglob("*") if p.is_file()] == [out / "skills/uirasu-deals/SKILL.md"]
+    assert (out / "skills/uirasu-deals/SKILL.md").read_text() == "theirs"
 
 
 def test_commands_run_without_the_mcp_extra(tmp_path: Path) -> None:
