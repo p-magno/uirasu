@@ -68,6 +68,10 @@ _Avoid_: Store score, merchant rating, trust level
 A topical vertical (such as hardware, fashion, or sports) assigned to an **Offer** to filter relevance and determine which **Destinations** receive it.
 _Avoid_: Category, tag, vertical, topic
 
+**Suggested Niche**:
+The **Niche** a **Source** proposes for one of its Offers, used only when no Niche rule matches the title and only if the taxonomy has it.
+_Avoid_: Default category, fallback tag, source niche
+
 ### Links & Compliance
 
 **Canonical URL**:

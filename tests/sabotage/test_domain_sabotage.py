@@ -28,7 +28,9 @@ same publication, a cut line is never written after, a publication id is checked
 is written, and every amount is at least one whole minor unit, while a smaller Offer price or an
 overlong store id is left out of the facts instead of stopping the alert (ADR 0091); and the
 Product Key, where a gift card keeps its face value, so it never shares price history with a card
-of another value (issue #241).
+of another value (issue #241); and the
+suggested Niche, which fills only what no rule decided, only with a known Niche, and survives a
+restart (ADR 0098).
 
 The child pytest runs isolated from the parent: ``PYTEST_ADDOPTS`` and coverage variables are
 removed, the coverage plugin is disabled, and ``PYTHONPATH`` points at the copy.
@@ -1112,6 +1114,48 @@ CATALOG = [
         "replace(message, preview_url=url.value)",
         "replace(message, preview_url=link + ' ')",
         _PREVIEW_TESTS,
+    ),
+    Defect(
+        "the suggestion overrides a rule that decided",
+        "src/uirasu/domain/niche.py",
+        "if not assigned.is_uncategorized or suggested not in known:",
+        "if suggested not in known:",
+        ("tests/unit/test_niche_classifier.py",),
+    ),
+    Defect(
+        "an unknown suggested niche is accepted",
+        "src/uirasu/domain/niche.py",
+        "if not assigned.is_uncategorized or suggested not in known:",
+        "if not assigned.is_uncategorized or suggested is None:",
+        ("tests/integration/test_suggested_niche.py",),
+    ),
+    Defect(
+        "the engine ignores the suggestion",
+        "src/uirasu/app/engine.py",
+        "assigned = fill_uncategorized(assigned, offer.suggested_niche, self._niche_ids)",
+        "assigned = assigned",
+        ("tests/integration/test_suggested_niche.py",),
+    ),
+    Defect(
+        "the normalizer drops the suggestion",
+        "src/uirasu/domain/offer.py",
+        'suggested_niche=_optional_text(raw.suggested_niche, "suggested_niche"),',
+        "suggested_niche=None,",
+        ("tests/integration/test_suggested_niche.py",),
+    ),
+    Defect(
+        "a restart forgets the suggestion",
+        "src/uirasu/adapters/sqlite_repository.py",
+        '"suggested_niche": offer.suggested_niche,',
+        '"suggested_niche": None,',
+        ("tests/integration/test_suggested_niche.py",),
+    ),
+    Defect(
+        "a record written before the suggestion no longer loads",
+        "src/uirasu/adapters/sqlite_repository.py",
+        'data.get("suggested_niche")',
+        'data["suggested_niche"]',
+        ("tests/integration/test_suggested_niche.py",),
     ),
 ]
 

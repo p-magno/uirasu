@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Decided
 
 - ADR 0099: a link preview uses the clean Canonical URL, never an Affiliate Link.
+- ADR 0098: a Source may suggest a Niche for an Offer; the engine uses it only when no Niche rule decides.
 - ADR 0097: the advertising notice stays in each channel's description, not in each post; Shopee requires content that earns commission to be identified, so this may not be enough.
 - ADR 0096: coupons copied from other channels keep being published for every store; the owner accepts the risk of losing commission on them.
 - ADR 0095 (#46, #136): Shopee Affiliate Links are built from the affiliate id now and through the official API later, with one Attribution Tag (`sub_id`) per channel.
@@ -58,6 +59,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `AlertMessage.preview_url` (ADR 0099): set only when the link carries an affiliate id, for Publishers that build a link preview. Nothing changes without an id, and the Offer Outbox line is unchanged.
+- `RawOffer.suggested_niche` (ADR 0098): an optional Niche from the Source, used for Offers and watch alerts only when no rule of `niches.toml` matches the title. Perks ignore it, a Niche outside the taxonomy is ignored with a warning, and records stored before the field still load.
 - **Shopee Affiliator (#46, ADR 0095):** `--affiliator shopee` with `SHOPEE_AFFILIATE_ID` set tags product links of `shopee.com.br` for third-party Destinations, with the Destination's `attribution_tag` from `routing.toml` as `sub_id`. Off without the id. **Breaking for Affiliator plugins:** `affiliate(url, destination)` receives the Destination and may return `None` to leave a link as it is.
 - A combo of two main products of different niches ("Tablet e notebook") reaches both niche channels; bonuses, compatibilities and two-in-ones do not count, and single-channel stores still get one channel. `niches.toml` names the main products in the new optional `combo_keywords` key (ADR 0094).
 - Offer Cards and official product images (#146, ADR 0049), off by default (`enable_offer_cards`), in the `uirasu[cards]` extra. The card is drawn in the owner's visual identity (ADR 0100): harpy header, Newsreader, square photo plate, no advertising label (ADR 0097).

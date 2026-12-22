@@ -133,6 +133,13 @@ class TestNormalizer:
         offer = BR.normalize(raw(coupon="  ", payment_terms="", store=" "))
         assert (offer.coupon, offer.payment_terms, offer.store) == (None, None, "amazon")
 
+    def test_the_suggested_niche_is_kept_and_blank_means_none(self) -> None:
+        assert BR.normalize(raw(suggested_niche=" hardware ")).suggested_niche == "hardware"
+        assert BR.normalize(raw(suggested_niche="  ")).suggested_niche is None
+        assert BR.normalize(raw()).suggested_niche is None
+        with pytest.raises(OfferError, match="suggested_niche must be a string"):
+            BR.normalize(raw(suggested_niche=5))
+
     def test_only_raw_offers_are_normalized(self) -> None:
         with pytest.raises(OfferError):
             BR.normalize({"title": "SSD"})  # type: ignore[arg-type]
