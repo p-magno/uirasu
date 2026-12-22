@@ -88,6 +88,7 @@ class OpenAICompatible:
         }
         payload = {
             "model": self.config.model,
+            "max_tokens": self.config.routing.max_output,
             "messages": [
                 {"role": "system", "content": _SYSTEM},
                 {"role": "user", "content": json.dumps(facts)},
@@ -102,6 +103,10 @@ class OpenAICompatible:
             timeout_seconds=self.config.timeout_seconds,
             max_body_bytes=_MAX_BYTES,
         )
+
+    def input_bound(self, offer: Offer) -> int:
+        """Charge one token per serialized byte including the chat envelope (ADR 0021)."""
+        return len(self._request(offer).body or b"")
 
     async def enrich(self, offer: Offer) -> Enrichment:
         try:
