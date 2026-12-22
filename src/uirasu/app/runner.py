@@ -293,11 +293,32 @@ def main(argv: Sequence[str] | None = None) -> int:
         if not settings.enabled:
             await consume()
             return
+        from contextlib import closing
+        from decimal import Decimal
+
+        from uirasu.adapters.sqlite_enrichment import SqliteEnrichment
+        from uirasu.app.model_router import ModelRouter
         from uirasu.enrichment.dispatcher import Dispatcher
         from uirasu.enrichment.openai_compatible import OpenAICompatible
         from uirasu.gateway.client import EgressHttpGateway
         from uirasu.gateway.ssrf import RedirectPolicy
 
+        try:
+            settings.validate_budget()
+        except ValueError as error:
+            parser.error(str(error))
+        if Decimal(settings.budget.daily_usd) and (
+            not args.database or str(args.database) == ":memory:"
+        ):
+            parser.error("A daily enrichment budget requires --database for persistent spend")
+        classifier = None
+        if settings.routing.local_path:
+            try:
+                from uirasu.ml.model import TrainedNicheClassifier
+
+                classifier = TrainedNicheClassifier(args.config / settings.routing.local_path)
+            except (ImportError, OSError, ValueError):
+                pass  # ModelRouter logs the fallback once.
         product = "Uirasu"
         async with EgressHttpGateway(
             user_agent=product,
@@ -309,9 +330,20 @@ def main(argv: Sequence[str] | None = None) -> int:
         ) as gateway:
             niches = tuple(n.id for n in engine.config.niches)
             adapter = OpenAICompatible(gateway, settings, niches)
-            async with Dispatcher(adapter, settings) as dispatcher:
-                engine.dispatcher = dispatcher
-                await consume()
+            strong = None
+            if settings.routing.strong:
+                strong = OpenAICompatible(
+                    gateway, settings.model_copy(update={"model": settings.routing.strong}), niches
+                )
+            with closing(connect(args.database or ":memory:")) as db:
+                migrate(db)
+                store = SqliteEnrichment(db)
+                router = ModelRouter(
+                    settings, niches, adapter, store, store, strong=strong, classifier=classifier
+                )
+                async with Dispatcher(router, settings) as dispatcher:
+                    engine.dispatcher = dispatcher
+                    await consume()
 
     asyncio.run(run_all())
     return 0
