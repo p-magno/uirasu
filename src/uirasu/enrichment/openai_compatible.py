@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from pydantic import BaseModel, ConfigDict, Field
 
 from uirasu.config.enrichment import EnrichmentConfig
+from uirasu.domain.money import format_price
 from uirasu.domain.offer import Offer
 from uirasu.enrichment.guard import safe_summary
 from uirasu.gateway.rate_limit import retry_after
@@ -83,7 +84,7 @@ class OpenAICompatible:
         facts = {
             "title": offer.title,
             "store": offer.store,
-            "price": str(offer.price),
+            "price": format_price(offer.price, offer.market),
             "niches": self.niches,
         }
         payload = {
