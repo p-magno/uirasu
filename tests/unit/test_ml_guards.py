@@ -95,3 +95,13 @@ def test_invalid_metadata(
     sio.dump(bundle, path)
     with pytest.raises(ValueError, match=error):
         model_module.TrainedCommentSignalClassifier(path)
+
+
+@pytest.mark.parametrize("archive", [{}, ["niche"]])
+def test_unsupported_archive(tmp_path: Path, model_module: ModuleType, archive: object) -> None:
+    import skops.io as sio
+
+    path = tmp_path / "foreign.skops"
+    sio.dump(archive, path)
+    with pytest.raises(model_module.UnsafeModelError, match="unsupported"):
+        model_module.TrainedNicheClassifier(path)
