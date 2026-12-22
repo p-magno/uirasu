@@ -16,6 +16,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 FACTS = "tests/unit/test_facts_only_guard.py"
+ALERT = f"{FACTS}::test_no_alert_shows_a_post_carried_by_the_offer"
+SUBSCRIBER = f"{FACTS}::test_no_subscriber_watch_line_shows_a_post_carried_by_the_offer"
 POLICY = "tests/unit/test_config_loader.py::TestRepublicationPolicy"
 ENGINE = "app/engine.py"
 FORMATTER = "formatting/formatter.py"
@@ -43,6 +45,61 @@ DEFECTS = {
         "        lines += list(details)\n",
         "        lines += [*details, *filter(None, [offer.payment_terms])]\n",
         FACTS,
+    ),
+    "a Possible Price Bug warning quotes the post": (
+        FORMATTER,
+        'warnings += [phrase(catalog, "price_bug_warning"), phrase(catalog, "physical_receipt")]',
+        'warnings += [phrase(catalog, "price_bug_warning"), phrase(catalog, "physical_receipt")]\n'
+        '            warnings += filter(None, [getattr(offer, "post_text", None)])',
+        f"{ALERT}[_price_bug-live]",
+    ),
+    "a resale line quotes the post": (
+        FORMATTER,
+        "item=resale.item.name)",
+        'item=getattr(resale.offer, "post_text", resale.item.name))',
+        f"{ALERT}[_resale-live]",
+    ),
+    "a Price Anomaly line quotes the post": (
+        FORMATTER,
+        "samples=str(anomaly.samples),",
+        'samples=getattr(offer, "post_text", str(anomaly.samples)),',
+        f"{ALERT}[_anomaly-live]",
+    ),
+    "a Watch Match line quotes the post": (
+        FORMATTER,
+        "_default_watch_line(catalog, watch.rule.name, ",
+        '_default_watch_line(catalog, getattr(watch.offer, "post_text", watch.rule.name), ',
+        f"{ALERT}[_watch-live]",
+    ),
+    "a subscriber's default line quotes the post": (
+        FORMATTER,
+        "_default_watch_line(catalog, draft.name, ",
+        '_default_watch_line(catalog, getattr(offer, "post_text", draft.name), ',
+        f"{SUBSCRIBER}[default]",
+    ),
+    "a subscriber's template reads the post": (
+        FORMATTER,
+        '"product": offer.title,',
+        '"product": getattr(offer, "post_text", offer.title),',
+        f"{SUBSCRIBER}[template]",
+    ),
+    "a Coupon message quotes the post it carries": (
+        FORMATTER,
+        'title=phrase(catalog, "coupon_title", store=STORE_NAMES[coupon.store]),',
+        'title=getattr(coupon, "post_text", STORE_NAMES[coupon.store]),',
+        f"{FACTS}::test_no_coupon_message_shows_a_post_carried_by_the_coupon",
+    ),
+    "a Perk message quotes the post it carries": (
+        FORMATTER,
+        "title=perk.title,",
+        'title=getattr(perk, "post_text", perk.title),',
+        f"{FACTS}::test_no_perk_message_shows_a_post_carried_by_the_perk",
+    ),
+    "an unknown suggested Niche is shown": (
+        FORMATTER,
+        "niche=self._niche_tag(offer.market.locale, niche),",
+        "niche=self._niche_tag(offer.market.locale, niche) or offer.suggested_niche,",
+        f"{FACTS}::test_source_material_never_changes_what_the_engine_sends",
     ),
     "a source photo in the message": (
         FORMATTER,
@@ -92,6 +149,8 @@ def _run(tree: Path, *guards: str) -> int:
         if not key.startswith(("COV_", "COVERAGE")) and key != "PYTEST_ADDOPTS"
     }
     environment["PYTHONPATH"] = str(tree / "src")
+    # Two defects of the same length planted within one second would share stale bytecode.
+    environment["PYTHONDONTWRITEBYTECODE"] = "1"
     options = ["-q", "-x", "-p", "no:cacheprovider", "-p", "no:cov", "-o", "pythonpath=src"]
     return subprocess.run(  # noqa: S603 - fixed arguments
         [sys.executable, "-m", "pytest", *options, *guards],
