@@ -432,6 +432,20 @@ class TestIssue241Regressions:
         assert title_signature("Adaptador HDMI para VGA") == "adaptador hdmi tovga"
         assert title_signature("Cabo USB-C para USB-A 1m") == "1m c cabo toa tousb usb"
 
+    @pytest.mark.parametrize("letter", ["\u00de", "\u00d8", "\u00c6", "\u00d0", "\u0414"])
+    @pytest.mark.parametrize("piece", ["TO{}", "{}TO", "PARA{}", "PRA{}"])
+    def test_piece_of_a_longer_word_is_not_a_direction(self, letter: str, piece: str) -> None:
+        word = piece.format(letter)
+        assert title_signature(f"AA {word}") == title_signature(f"{word} AA")
+
+    @pytest.mark.parametrize("written", ["to", "to:", "\U0001f525to", "to_", "to.", "to\u200b"])
+    def test_punctuation_does_not_hide_a_direction_word(self, written: str) -> None:
+        assert title_signature(f"HDMI {written} VGA") == "hdmi tovga"
+
+    def test_pieces_of_longer_words_do_not_make_a_noise_phrase(self) -> None:
+        assert title_signature("1GB black\u00de friday\u00de") == "1gb black friday"
+        assert title_signature("1GB Black-Friday") == "1gb"
+
     def test_unicode_digit_runs_are_linear(self) -> None:
         start = time.perf_counter()
         title_signature("ssd r$ " + "\u0661" * 20_000)

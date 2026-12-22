@@ -6,10 +6,11 @@ import re
 import unicodedata
 
 import pytest
-from hypothesis import assume, given
+from hypothesis import assume, example, given
 from hypothesis import strategies as st
 
 from uirasu.domain.product_key import (
+    NOISE_PHRASES,
     ProductKey,
     ProductKeyError,
     ProductKeyKind,
@@ -26,6 +27,8 @@ _SIGNATURE_RE = re.compile(r"^[a-z0-9.]+( [a-z0-9.]+)*$")
 _POSITIONAL_WORDS = frozenset({"para", "pra", "to", "gift", "giftcard", "giftcards", "voucher"})
 _POSITIONAL_WORDS |= {"vouchers", "presente", "card", "cards", "por", "for"}
 _POSITIONAL_WORDS |= {"apenas", "somente"}
+# A noise phrase is noise only in its written order: "Prime Day" goes away, "day prime" stays.
+_POSITIONAL_WORDS |= {word for phrase in NOISE_PHRASES for word in phrase}
 
 
 def _plain(word: str) -> str:
@@ -60,6 +63,8 @@ def test_any_text_gives_a_canonical_signature_or_a_clear_error(text: str) -> Non
 
 @pytest.mark.property
 @given(_TITLE)
+@example("AA TO\u00de")
+@example("\u00d8PARA AA")
 def test_signature_ignores_case_order_and_spacing(title: str) -> None:
     """Whole words may move; a unit is only joined to the number written right before it."""
     try:
