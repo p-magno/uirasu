@@ -617,3 +617,37 @@ def test_a_failing_close_is_logged_and_never_hides_the_run(
     [entry] = [e for e in entries(logs) if e["message"] == "publisher did not close"]
     assert entry["error_type"] == "OSError"
     assert "abc" not in logs.getvalue()
+
+
+@pytest.mark.integration
+def test_publishers_are_closed_only_after_every_source_stopped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    steps: list[str] = []
+    busy = asyncio.Event()
+
+    class Slow(TerminalPublisher):
+        async def publish(self, destination: Destination, message: AlertMessage) -> str:
+            steps.append("publishing")
+            busy.set()
+            try:
+                await asyncio.sleep(60)
+            finally:
+                steps.append("stopped")
+            return "never"
+
+        async def close(self) -> None:
+            steps.append("closed")
+
+    class FailsMeanwhile(ScriptedSource):
+        async def events(self) -> AsyncIterator[SourceEvent]:
+            await asyncio.wait_for(busy.wait(), timeout=5)
+            raise ZeroDivisionError
+            yield  # pragma: no cover
+
+    slow = ScriptedSource(post("1", "Water Cooler 240mm ARGB"))
+    with pytest.raises(ZeroDivisionError):
+        run_main_with(monkeypatch, Slow(io.StringIO()), slow, FailsMeanwhile())
+    assert steps[0] == "publishing"
+    assert steps[-1] == "closed"
+    assert steps.count("publishing") == steps.count("stopped")
