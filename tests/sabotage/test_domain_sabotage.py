@@ -97,8 +97,15 @@ CATALOG = [
     Defect(
         "a compatible device competes with the main product",
         "src/uirasu/domain/primary_product.py",
-        "head = _CONTEXT.split(title, maxsplit=1)[0]",
+        'head = _CONTEXT.split(_LEADING_BONUS.sub("", title), maxsplit=1)[0]',
         "head = title",
+        ("tests/unit/test_primary_product.py",),
+    ),
+    Defect(
+        "a leading bonus is taken for the product that is bought",
+        "src/uirasu/domain/primary_product.py",
+        '_LEADING_BONUS.sub("", title)',
+        "title",
         ("tests/unit/test_primary_product.py",),
     ),
     Defect(

@@ -49,3 +49,39 @@ def test_ambiguous_cases_retain_baseline(title, reason):
     assert result.ambiguous
     assert result.assignment.niche == baseline.niche
     assert result.assignment.reason == f"{reason}, fallback: {baseline.reason}"
+
+
+PRODUCTS = RuleNicheClassifier(
+    (
+        Niche("computers", "Computers", ("notebook",)),
+        Niche("pointers", "Pointers", ("mouse",)),
+        Niche("offers", "Offers", ("cupom",)),
+    )
+)
+
+
+@pytest.mark.parametrize(
+    ("title", "niche"),
+    [
+        ("Mouse incluso com notebook", "computers"),
+        ("Mouse gamer inclusa na compra do notebook", "computers"),
+        ("Notebook grátis com mouse sem fio", "pointers"),
+        ("Mouse de brinde com notebook", "computers"),
+        ("Notebook brinde na compra de mouse", "pointers"),
+    ],
+)
+def test_a_leading_bonus_gives_way_to_the_product_after_it(title, niche):
+    assert assess(title, PRODUCTS).assignment.niche == niche
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Notebook com mouse incluso",
+        "Notebook com mouse de brinde",
+        "Notebook frete grátis com cupom",
+        "Notebook com mouse grátis com cupom",
+    ],
+)
+def test_a_trailing_bonus_or_free_shipping_keeps_the_first_product(title):
+    assert assess(title, PRODUCTS).assignment.niche == "computers"

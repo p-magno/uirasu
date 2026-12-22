@@ -14,10 +14,20 @@ from uirasu.domain.routing import AlertKind
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def wanted(row):
+    """The expected niches: one id, or a list for a combo of two main products."""
+    expected = row["expected"]
+    return {expected} if isinstance(expected, str) else set(expected)
+
+
+def right(row, field):
+    return {row[field]} == wanted(row)
+
+
 def metrics(rows, field, niche):
-    actual = sum(r["expected"] == niche for r in rows)
+    actual = sum(niche in wanted(r) for r in rows)
     predicted = sum(r[field] == niche for r in rows)
-    correct = sum(r["expected"] == r[field] == niche for r in rows)
+    correct = sum(r[field] == niche and niche in wanted(r) for r in rows)
     return {
         "precision": correct / predicted if predicted else None,
         "recall": correct / actual if actual else None,
@@ -50,7 +60,8 @@ def evaluate(cases):
         times["candidate"].append(perf_counter_ns() - middle)
         times["baseline"].append(middle - start)
         before, after = baseline.niche, result.assignment.niche
-        target = routes[case["expected"]]
+        target = {d for niche in wanted(case) for d in routes[niche]}
+        ok_before, ok_after = set(routes[before]) == target, set(routes[after]) == target
         rows.append(
             {
                 **case,
@@ -58,17 +69,21 @@ def evaluate(cases):
                 "candidate": after,
                 "reason": result.assignment.reason,
                 "ambiguous": result.ambiguous,
-                "routing_regression": routes[before] == target != routes[after],
-                "routing_fix": routes[before] != target == routes[after],
+                "routing_regression": ok_before and not ok_after,
+                "routing_fix": ok_after and not ok_before,
             }
         )
-    labels = sorted({r[k] for r in rows for k in ("expected", "baseline", "candidate")})
+    labels = sorted(set().union(*(wanted(r) | {r["baseline"], r["candidate"]} for r in rows)))
     return {
         "cases": rows,
         "similarity_candidates": [r["id"] for r in rows if r["ambiguous"]],
         "disagreements": sum(r["baseline"] != r["candidate"] for r in rows),
-        "corrections": sum(r["baseline"] != r["expected"] == r["candidate"] for r in rows),
-        "regressions": sum(r["baseline"] == r["expected"] != r["candidate"] for r in rows),
+        "corrections": sum(right(r, "candidate") and not right(r, "baseline") for r in rows),
+        "regressions": sum(right(r, "baseline") and not right(r, "candidate") for r in rows),
+        # A combo where the single prediction is only one of the two niches.
+        "partial": {
+            f: [r["id"] for r in rows if len(wanted(r)) > 1 and r[f] in wanted(r)] for f in times
+        },
         "routing_fixes": sum(r["routing_fix"] for r in rows),
         "routing_regressions": sum(r["routing_regression"] for r in rows),
         "by_category": {key: {f: metrics(rows, f, key) for f in times} for key in labels},

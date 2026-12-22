@@ -8,6 +8,14 @@ from dataclasses import dataclass
 from uirasu.domain.niche import NicheAssignment, RuleNicheClassifier, _words
 
 _CONTEXT = re.compile(r"\b(?:para|com|compatível|compativel|inclui|brinde)\b", re.IGNORECASE)
+# "Mouse incluso com notebook": up to three words marked as a bonus, then the product that is
+# bought. Free shipping ("frete grátis") is not a bonus item.
+_LEADING_BONUS = re.compile(
+    r"^\s*(?:(?!(?:com|para|frete)\b)\S+\s+){1,3}?"
+    r"(?:inclus[oa]|(?:de\s+)?brinde|gr[aá]tis)\s+"
+    r"(?:com|na\s+compra\s+d(?:e|o|a))\s+",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True)
@@ -18,7 +26,7 @@ class Assessment:
 
 def assess(title: str, rules: RuleNicheClassifier) -> Assessment:
     """Rank a product keyword above a brand. Abstain on ties and weak evidence."""
-    head = _CONTEXT.split(title, maxsplit=1)[0]
+    head = _CONTEXT.split(_LEADING_BONUS.sub("", title), maxsplit=1)[0]
     words = _words(head)
     present = frozenset(words)
     scores = {}

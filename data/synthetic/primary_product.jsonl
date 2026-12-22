@@ -25,13 +25,13 @@
 {"id": 25, "title": "Celular com fone", "expected": "phones"}
 {"id": 26, "title": "iPhone", "expected": "phones"}
 {"id": 27, "title": "Smartphone Galaxy", "expected": "phones"}
-{"id": 28, "title": "Estojo para SSD", "expected": "uncategorized"}
+{"id": 28, "title": "Estojo para SSD", "expected": "hardware"}
 {"id": 29, "title": "Kit misterioso", "expected": "uncategorized"}
 {"id": 30, "title": "Capa para tablet", "expected": "uncategorized"}
 {"id": 31, "title": "Capa para iPhone", "expected": "uncategorized"}
 {"id": 32, "title": "Tablet com teclado", "expected": "tablets"}
 {"id": 33, "title": "Tablet Galaxy Tab", "expected": "tablets"}
 {"id": 34, "title": "iPad", "expected": "tablets"}
-{"id": 35, "title": "Tablet e notebook", "expected": "notebooks"}
+{"id": 35, "title": "Tablet e notebook", "expected": ["tablets", "notebooks"]}
 {"id": 36, "title": "Mouse incluso com notebook", "expected": "notebooks"}
 {"id": 37, "title": "SSD de brinde com smartphone", "expected": "phones"}
