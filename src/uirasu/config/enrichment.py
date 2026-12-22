@@ -9,7 +9,6 @@ from uirasu.config.loader import _read_optional, _validate
 from uirasu.gateway.ssrf import check_url, loopback_origin
 from uirasu.ports.http_client import SsrfViolationError
 
-
 ENRICHMENT_FILE = "enrichment.toml"
 
 
