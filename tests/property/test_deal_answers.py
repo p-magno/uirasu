@@ -25,6 +25,6 @@ def test_numbers_only_from_history(title: str, amount: int) -> None:
     bot = DealAssistant(DealQueries(db))
     answer = asyncio.run(bot.ask("is there a deal for widget?", MARKET_US))
     assert (
-        answer.text
-        == f"Last price on 2025-01-01 USD {amount}. Median USD {amount}. Minimum USD {amount}. At the median."
+        answer.text == f"Last price on 2025-01-01 USD {amount}. Median USD {amount}."
+        f" Minimum USD {amount}. At the median."
     )

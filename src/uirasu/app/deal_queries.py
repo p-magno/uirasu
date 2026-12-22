@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 import unicodedata
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -69,6 +70,7 @@ class Point:
 
 @dataclass(frozen=True)
 class History:
+    days: int
     summary: Summary | None
     observations: tuple[Point, ...]
 
@@ -118,8 +120,11 @@ class DealQueries:
             direction="below" if delta.is_negative else "above" if delta.is_positive else "equal",
         )
 
-    def search_offers(self, query: str, market: Market, limit: int = 10) -> Matches:
+    def search_offers(self, query: str, market: Market, limit: int | None = 10) -> Matches:
         """Summarize clean prices for recently seen matching Products."""
+        # The assistant counts all clean matches. MCP always supplies a bounded page size.
+        if limit is None:
+            limit = sys.maxsize
         matches = []
         for product in self._candidates(query, market, limit):
             rows = self.repository.clean_observations(product.product_key, market.currency)
@@ -150,16 +155,17 @@ class DealQueries:
     ) -> History:
         """Summarize the whole window, returning the newest points in chronological order."""
         if limit < 1:
-            return History(None, ())
+            return History(days, None, ())
         product = self.repository.get_product(product_key)
         if not product or product.market != market:
-            return History(None, ())
+            return History(days, None, ())
         end = self.clock()
         clean = self.repository.clean_observations(
             product_key, market.currency, since=end - timedelta(days=days)
         )
         rows = tuple(o for o in clean if o.observed_at <= end)
         return History(
+            days,
             self._summary(
                 product, rows, self.repository.latest_urls((product_key,), market).get(product_key)
             )

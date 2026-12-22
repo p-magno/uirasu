@@ -120,7 +120,7 @@ def test_prompt_injection_in_title_cannot_change_numbers_or_trigger_writes() -> 
     answer = asyncio.run(DealAssistant(queries).ask("Tem oferta de azul?", MARKET_BR))
     assert answer.product == match
     assert (
-        answer.text
-        == "Último preço em 2025-01-02 BRL 10. Mediana BRL 15. Mínimo BRL 10. BRL 5 abaixo da mediana."
+        answer.text == "Último preço em 2025-01-02 BRL 10. Mediana BRL 15."
+        " Mínimo BRL 10. BRL 5 abaixo da mediana."
     )
     assert queries.repository.get_product(KEY) == before

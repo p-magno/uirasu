@@ -7,7 +7,7 @@ import re
 from dataclasses import dataclass
 from typing import Protocol
 
-from uirasu.app.deal_queries import DealQueries, History, Margin, Matches
+from uirasu.app.deal_queries import DealQueries, History, Margin, Matches, Summary
 from uirasu.domain.money import Market, Money
 from uirasu.domain.product_key import ProductKey
 from uirasu.formatting import deal_en, deal_pt_br
@@ -27,7 +27,6 @@ class Lookup:
 @dataclass(frozen=True, slots=True)
 class Estimate:
     query: str
-    purchase_price: Money
 
 
 Call = Search | Lookup | Estimate
@@ -52,21 +51,43 @@ class KeywordPlanner:
         return Search(query.rstrip("?").strip())
 
 
-def _answer(result: Result, text: dict[str, str]) -> str:
+@dataclass(frozen=True, slots=True)
+class DealAnswer:
+    """Keep the selected Product separate from trusted, localized facts."""
+
+    text: str
+    product: Summary | None = None
+    other_matches: int = 0
+
+
+def _answer(steps: Steps, text: dict[str, str]) -> DealAnswer:
+    if not steps:
+        return DealAnswer(text["empty"])
+    result = steps[-1][1]
     if isinstance(result, Margin):
         if result.status != "matched":
-            return text[result.status]
-        return text["margin"].format(amount=result.amount, percent=result.percent)
+            return DealAnswer(text[result.status])
+        return DealAnswer(text["margin"].format(amount=result.amount, percent=result.percent))
+    others = 0
+    context = ""
     if isinstance(result, History):
         summary = result.summary
+        context = text["day" if result.days == 1 else "days"].format(days=result.days)
     else:
         summary = result.matches[0] if result.matches else None
+        others = len(result.matches) - 1
     if summary is None:
-        return text["empty"]
+        return DealAnswer(text["empty"])
     facts = text["facts"].format(
-        last=summary.last_price, median=summary.median, minimum=summary.minimum
+        date=summary.last_at.date().isoformat(),
+        last=summary.last_price,
+        median=summary.median,
+        minimum=summary.minimum,
     )
-    return facts + text[summary.direction].format(difference=summary.difference)
+    difference = text[summary.direction].format(difference=summary.difference)
+    if others:
+        context = text["others"].format(count=others)
+    return DealAnswer(facts + difference + context, summary, others)
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,16 +97,18 @@ class DealAssistant:
     max_steps: int = 4
     timeout: float = 3.0
 
-    def _read(self, call: Call, market: Market) -> Result:
+    def _read(self, call: Call, market: Market, purchase_price: Money | None) -> Result:
         if isinstance(call, Search):
-            return self.queries.search_offers(call.query, market)
+            return self.queries.search_offers(call.query, market, limit=None)
         if isinstance(call, Lookup):
             return self.queries.get_price_history(call.product_key, market, call.days)
-        if isinstance(call, Estimate):
-            return self.queries.check_resale_margin(call.query, call.purchase_price, market)
+        if isinstance(call, Estimate) and purchase_price is not None:
+            return self.queries.check_resale_margin(call.query, purchase_price, market)
         raise ValueError("Unknown read request.")
 
-    async def ask(self, question: str, market: Market) -> str:
+    async def ask(
+        self, question: str, market: Market, purchase_price: Money | None = None
+    ) -> DealAnswer:
         """Permit at most max_steps reads and a final stop decision."""
         text = deal_pt_br.TEXT if market.locale == "pt-BR" else deal_en.TEXT
         steps: Steps = ()
@@ -94,13 +117,13 @@ class DealAssistant:
                 async with asyncio.timeout(self.timeout):
                     call = await self.planner.plan(question, steps)
                 if call is None:
-                    return _answer(steps[-1][1], text) if steps else text["empty"]
+                    return _answer(steps, text)
                 if len(steps) >= self.max_steps or any(call == past for past, _ in steps):
                     break
                 async with asyncio.timeout(self.timeout):
-                    result = await asyncio.to_thread(self._read, call, market)
+                    result = await asyncio.to_thread(self._read, call, market, purchase_price)
                 steps += ((call, result),)
         except Exception:
             # Planner and repository errors can contain private data.
-            return text["failed"]
-        return text["failed"]
+            return DealAnswer(text["failed"])
+        return DealAnswer(text["failed"])
