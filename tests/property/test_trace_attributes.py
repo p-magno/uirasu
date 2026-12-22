@@ -3,14 +3,21 @@
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
+
 from uirasu.app.telemetry import InMemoryTracer, trace
 
 pytestmark = pytest.mark.property
 
 
-@given(st.text(), st.text(), st.text())
-def test_secret(prefix: str, suffix: str, key: str) -> None:
-    secret = "sk-" + "Z" * 22
+@given(
+    st.text(),
+    st.text(),
+    st.text(),
+    st.sampled_from(
+        ["sk-" + "Z" * 22, "123456789:" + "a" * 32, "ghp_" + "y" * 22, "Bearer abcdefghi"]
+    ),
+)
+def test_secret(prefix: str, suffix: str, key: str, secret: str) -> None:
     tracer = InMemoryTracer()
     attrs = dict.fromkeys(
         [

@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from uirasu.app.telemetry import Span, trace
 from uirasu.config.enrichment import EnrichmentConfig
 from uirasu.domain.offer import Offer
 from uirasu.enrichment.guard import safe_summary
@@ -44,6 +45,10 @@ class _Choice(BaseModel):
 class _Counts(BaseModel):
     prompt_tokens: int = Field(ge=0)
     completion_tokens: int = Field(ge=0)
+
+
+class _Meter(BaseModel):
+    usage: _Counts
 
 
 class _Completion(BaseModel):
@@ -109,8 +114,13 @@ class OpenAICompatible:
         return len(self._request(offer).body or b"")
 
     async def enrich(self, offer: Offer) -> Enrichment:
+        request = self._request(offer)
+        with trace("llm", model=self.config.model, schema_error=False) as span:
+            return await self._fetch(request, offer, span)
+
+    async def _fetch(self, request: HttpRequest, offer: Offer, span: Span) -> Enrichment:
         try:
-            response = await self.client.fetch(self._request(offer))
+            response = await self.client.fetch(request)
         except RateLimitExhaustedError as error:
             raise ProviderLimitError(error.retry_after_seconds) from None
         except RobotsDisallowedError:
@@ -126,10 +136,25 @@ class OpenAICompatible:
             _log.warning("provider returned HTTP %d", response.status)
             raise EnrichmentError("Provider refused enrichment.")
         try:
+            self._measure(response, span)
             return self._decode(response, offer)
         except ValueError:
+            span.set(schema_error=True)
             _log.warning("invalid enrichment response")
             raise EnrichmentError("Invalid enrichment response.") from None
+
+    def _measure(self, response: HttpResponse, span: Span) -> None:
+        # Usage can be valid even when choices or the inner JSON are malformed.
+        if len(response.body) > _MAX_BYTES:
+            return
+        try:
+            counts = _Meter.model_validate_json(response.body, strict=True).usage
+        except ValueError:
+            return
+        span.set(input_tokens=counts.prompt_tokens, output_tokens=counts.completion_tokens)
+        price = self.config.prices.get(self.config.model)
+        if price is not None:
+            span.set(cost_usd=price.cost(counts.prompt_tokens, counts.completion_tokens))
 
     def _decode(self, response: HttpResponse, offer: Offer) -> Enrichment:
         if len(response.body) > _MAX_BYTES:

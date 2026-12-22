@@ -6,9 +6,9 @@ from decimal import Decimal
 from unittest.mock import AsyncMock, Mock
 
 import pytest
-from uirasu.app.telemetry import InMemoryTracer, trace
 
 from test_router_cache import OFFER, router
+from uirasu.app.telemetry import InMemoryTracer, trace
 from uirasu.config.enrichment import EnrichmentConfig, Price
 from uirasu.enrichment.openai_compatible import OpenAICompatible
 from uirasu.ports.enricher import EnrichmentError, ProviderLimitError
@@ -95,3 +95,21 @@ def test_local_cache_and_budget() -> None:
     with trace("enrich", telemetry=tracer):
         asyncio.run(r.enrich(OFFER))
     assert tracer.spans[-1].attributes == {"budget_exhausted": True}
+
+
+def test_unknown_span_dropped() -> None:
+    tracer = InMemoryTracer()
+    with trace("secret", telemetry=tracer) as span:
+        span.set(model="orbit")
+    assert tracer.spans == []
+
+
+def test_missing_key_never_starts_request(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("SYNTHETIC_KEY", raising=False)
+    tracer = InMemoryTracer()
+    client = AsyncMock()
+    adapter = OpenAICompatible(client, EnrichmentConfig(key_env="SYNTHETIC_KEY"), ())
+    with pytest.raises(EnrichmentError), trace("enrich", telemetry=tracer):
+        asyncio.run(adapter.enrich(OFFER))
+    client.fetch.assert_not_awaited()
+    assert [s.name for s in tracer.spans] == ["enrich"]

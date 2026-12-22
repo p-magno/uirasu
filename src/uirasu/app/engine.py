@@ -44,6 +44,7 @@ from uirasu.adapters.memory_coupon_repository import InMemoryCouponRepository
 from uirasu.app.delivery import DeliveryQueues
 from uirasu.app.retry import RetryPolicy
 from uirasu.app.subscriber_delivery import SubscriberDelivery, is_subscriber_receipt
+from uirasu.app.telemetry import NoopTelemetry, TelemetryPort, trace
 from uirasu.app.watch_evidence import WatchEvidenceService
 from uirasu.config.loader import UirasuConfig
 from uirasu.domain.anomaly import AnomalyRules, PriceAnomaly, detect_anomaly, drop_percent
@@ -154,6 +155,7 @@ class Engine:
     delivery: DeliveryQueues | None = None
     subscribers: SubscriberDelivery | None = None
     dispatcher: Dispatcher | None = None
+    telemetry: TelemetryPort = field(default_factory=NoopTelemetry)
 
     async def _send(
         self, destination: Destination, operation: Callable[[], Awaitable[T]], *, what: str
@@ -219,7 +221,8 @@ class Engine:
     async def handle(self, event: SourceEvent) -> None:
         """Run the pipeline for one Source event."""
         if isinstance(event, SourcePost):
-            await self._on_post(event)
+            with trace("offer", telemetry=self.telemetry):
+                await self._on_post(event)
         elif isinstance(event, NewComments):
             await self._on_comments(event)
         elif isinstance(event, PostText):
@@ -343,7 +346,8 @@ class Engine:
             await self._publish_perk(event, perk)
             return
         try:
-            offer = self._normalizer.normalize(event.offer)
+            with trace("normalize"):
+                offer = self._normalizer.normalize(event.offer)
         except OfferError as error:
             raise MalformedPostError(str(error)) from error
         self._posts_seen += 1
@@ -383,7 +387,8 @@ class Engine:
         finishing: int | None,
     ) -> None:
         """Record, decide, and publish an admitted post; ``finishing`` = publications it had."""
-        decision = self._decide(offer, seller_info)
+        with trace("classify"):
+            decision = self._decide(offer, seller_info)
         self._record_price(offer, decision.classification)  # idempotent on a replay
         if finishing is None:
             for name in (
@@ -406,7 +411,8 @@ class Engine:
             posted_at=event.posted_at,
             history=self._drop_history(offer),
         )
-        await self._publish(event.source, event.post_id, offer, decision, verdict.is_great_deal)
+        with trace("publish"):
+            await self._publish(event.source, event.post_id, offer, decision, verdict.is_great_deal)
         if finishing is not None:
             stored = self.offers.get(event.source, event.post_id)
             done = stored is not None and len(stored.publications) > finishing

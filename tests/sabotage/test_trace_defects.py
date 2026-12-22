@@ -14,7 +14,9 @@ PORT = "src/uirasu/app/telemetry.py"
 HTTP = "src/uirasu/enrichment/openai_compatible.py"
 GUARDS = ("tests/test_telemetry.py",)
 DEFECTS = [
-    harness.Defect("export raw", PORT, "**_clean(attributes)", "**attributes", GUARDS),
+    harness.Defect(
+        "export raw", PORT, "parent=parent, **clean", "parent=parent, **attributes", GUARDS
+    ),
     harness.Defect(
         "free unknown",
         HTTP,
