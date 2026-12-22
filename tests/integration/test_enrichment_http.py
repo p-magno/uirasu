@@ -24,6 +24,7 @@ pytestmark = pytest.mark.integration
     "case",
     [
         "success",
+        "echo",
         "extra",
         "bad",
         "unknown",
@@ -69,6 +70,8 @@ def test_chat(case: str, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCapt
         if case == "large":
             return web.Response(body=b"x" * 100000)
         data = {"summary": "Nebula", "niche": "lunar", "confidence": 0.8}
+        if case == "echo":
+            data["summary"] = credential
         if case == "extra":
             data["extra"] = credential
         if case == "unknown":

@@ -27,6 +27,9 @@ pytestmark = pytest.mark.unit
         "²",
         "\n",
         "www.x.test",
+        "shop。example",
+        "mailto:offer",
+        "tg:join",
         "t.me/foo",
     ],
 )
@@ -58,3 +61,7 @@ def test_optional_config(tmp_path: Path, setting: str) -> None:
 def test_probability() -> None:
     with pytest.raises(ValueError, match="confidence"):
         Enrichment(confidence=1.1)
+
+
+def test_bare_coupon() -> None:
+    assert safe_summary("Use MOON", "Box", "2.50", coupon="Moon") is None

@@ -12,7 +12,7 @@ from uirasu.domain.offer import OfferNormalizer, RawOffer
 from uirasu.enrichment.dispatcher import Dispatcher
 from uirasu.enrichment.guard import safe_summary
 from uirasu.enrichment.openai_compatible import OpenAICompatible
-from uirasu.gateway.client import EgressHttpGateway
+from uirasu.gateway.client import EgressHttpGateway, SsrfSafeResolver
 from uirasu.ports.enricher import Enrichment, EnrichmentError, ProviderLimitError
 from uirasu.ports.http_client import HttpRequest, HttpResponse, SsrfViolationError
 
@@ -100,5 +100,21 @@ def test_enqueue_to_await_and_pause_to_retry(
         assert b"secret-source" not in request.body
         assert "synthetic-credential" not in repr(request)
         assert "synthetic-credential" not in repr(error.value)
+
+    asyncio.run(scenario())
+
+
+def test_localhost_cannot_resolve_outside_loopback() -> None:
+    async def scenario() -> None:
+        inner = AsyncMock()
+        resolver = SsrfSafeResolver(inner, local_port=11434)
+        for addresses in [["8.8.8.8"], ["127.0.0.1", "10.0.0.1"], []]:
+            inner.resolve.return_value = [{"host": ip} for ip in addresses]
+            with pytest.raises(SsrfViolationError):
+                await resolver.resolve("localhost", 11434)
+        inner.resolve.return_value = [{"host": "::1"}, {"host": "127.0.0.2"}]
+        assert await resolver.resolve("localhost", 11434) == inner.resolve.return_value
+        with pytest.raises(SsrfViolationError):
+            await resolver.resolve("localhost", 123)
 
     asyncio.run(scenario())
