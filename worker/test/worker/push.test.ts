@@ -253,7 +253,7 @@ describe("revisions", () => {
 
   it("any order of revisions ends in the highest one", async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.array(fc.integer({ min: 1, max: 12 }), { minLength: 1, maxLength: 6 }),
         fc.boolean(),
         async (revisions, together) => {

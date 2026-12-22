@@ -22,7 +22,7 @@ function streamed(chunks: number[], headers: Record<string, string> = {}) {
     { highWaterMark: 0 },
   );
   const init = { method: "POST", body, headers, duplex: "half" };
-  return { request: new Request("https://w.example/api/offers", init as RequestInit), state };
+  return { request: new Request("https://w.example/api/offers", init), state };
 }
 
 describe("readLimitedBody", () => {

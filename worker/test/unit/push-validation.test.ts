@@ -91,6 +91,7 @@ describe("parsePush", () => {
     ["pushed_at", "2026-13-01T12:00:00Z"],
     ["pushed_at", "2026-12-22T24:00:00Z"],
     ["pushed_at", "x2026-12-22T12:00:00Z"],
+    ["pushed_at", "2026-12-22T12:00:00Zx"],
     ["kind", null],
     ["kind", "Promotion"],
     ["title", null],
@@ -164,8 +165,10 @@ describe("parsePush", () => {
   });
 
   it("does not read fields from the prototype", () => {
-    const { title: _title, ...rest } = offerBody();
-    const text = JSON.stringify(rest).replace("{", '{"__proto__":{"title":"x"},');
+    const text = JSON.stringify(offerBody({ title: undefined })).replace(
+      "{",
+      '{"__proto__":{"title":"x"},',
+    );
     expect(parse(text)).toEqual({ ok: false, field: "title" });
   });
 });
@@ -174,8 +177,8 @@ describe("properties", () => {
   const part = fc.string({ unit: "binary", minLength: 1, maxLength: 1000 });
   const optional = fc.option(part);
 
-  it("gives back every valid text exactly as sent", () => {
-    fc.assert(
+  it("gives back every valid text exactly as sent", async () => {
+    await fc.assert(
       fc.property(
         fc.record({
           title: part,
@@ -195,16 +198,16 @@ describe("properties", () => {
     );
   });
 
-  it("answers for any bytes without throwing, and never accepts them", () => {
-    fc.assert(
+  it("answers for any bytes without throwing, and never accepts them", async () => {
+    await fc.assert(
       fc.property(fc.uint8Array({ maxLength: 200 }), (bytes) => {
         expect(parsePush(new Uint8Array(bytes)).ok).toBe(false);
       }),
     );
   });
 
-  it("answers for any JSON value in any field without throwing", () => {
-    fc.assert(
+  it("answers for any JSON value in any field without throwing", async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom(...Object.keys(offerBody())),
         fc.jsonValue({ maxDepth: 3 }),
