@@ -45,11 +45,15 @@ question.
 same day the owner decided that an Offer with a doubtful title still reaches the owner's personal
 Destinations and never the channels or the Storefront; no reason was recorded for that either.
 
-## Open Question
+## Decided, Not Built Yet
 
-How a Source tells the engine that a title is doubtful is for the owner to decide, and nothing is
-implemented. The two options on the table are a field on the Offer, or two Sources, one public and one
-personal.
+The owner decided both points on 2026-12-22; nothing of them is implemented here.
+
+- **Personal-only mark:** the Offer itself carries an optional "personal only" mark. A marked Offer
+  reaches the personal Destinations and never a public one. It comes in a later pull request.
+- **Reading a doubtful title:** an AI reads the post and returns the name or "I do not know"; the code
+  accepts a name only when every word and every number of it is in the post, and "I do not know" reaches
+  only the owner. Decided, not built; the details go in a later ADR (0111).
 
 ## Considered Options
 
@@ -63,7 +67,7 @@ personal.
 ## Consequences
 
 - Offers whose product cannot be read safely are lost to the public Destinations.
-- Until the mechanism exists, the only way a Source can hold back a doubtful Offer is not to emit it,
+- Until the mark exists, the only way a Source can hold back a doubtful Offer is not to emit it,
   which keeps it from the personal Destinations too.
 - With invented posts, `tests/unit/test_facts_only_guard.py` checks that source material is never
   shown, by the engine and by each Formatter method, and that a pricing-error phrase in
