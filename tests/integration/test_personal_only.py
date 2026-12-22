@@ -164,9 +164,10 @@ def post(
     return SourcePost(source, post_id, at, raw)
 
 
-def bought(post_id: str = "1", source: str = "example") -> NewComments:
-    comments = (SourceComment(T0, "comprei"), SourceComment(T0, "peguei"))
-    return NewComments(source, post_id, T0, comments)
+def bought(post_id: str = "1", source: str = "example", minutes: float = 0) -> NewComments:
+    at = T0 + timedelta(minutes=minutes)
+    comments = (SourceComment(at, "comprei"), SourceComment(at, "peguei"))
+    return NewComments(source, post_id, at, comments)
 
 
 # ------------------------------------------------------------------ never public
@@ -311,7 +312,7 @@ def test_a_good_title_after_a_marked_one_still_reaches_the_channels(world: World
     world.handle(post(marked=True))
     world.handle(post("2", source="other", minutes=10))
     world.handle(post("2", source="other", minutes=10))  # a replay adds nothing
-    world.handle(bought("2", "other"))
+    world.handle(bought("2", "other", 10))
     assert world.recorder.reached == ["owner-dm", "public-hardware", "public-general"]
     assert world.observations() == 1  # one price per window, as before
 
@@ -366,7 +367,7 @@ def test_a_second_marked_one_is_a_duplicate_of_the_first(world: World) -> None:
 def test_a_marked_price_does_not_count_in_the_decision_about_its_twin(world: World) -> None:
     """Four old prices are too few for a Price Anomaly; the marked twin is not the fifth."""
     for day in range(4):
-        old = post(f"old-{day}", price="999,00", minutes=-(day + 2) * 1440)
+        old = post(f"old-{day}", price="999,00", minutes=(day - 6) * 1440)
         world.handle(old)
     world.recorder.published.clear()
     world.handle(post(marked=True, price="100,00"))
@@ -388,7 +389,7 @@ def test_a_stored_public_post_sent_again_with_the_mark_is_not_published(world: W
     world.handle(post("2", source="other", minutes=10))  # a duplicate, stored without the mark
     world.recorder.published.clear()
     engine = world.handle(post("2", marked=True, source="other", minutes=400))
-    world.handle(bought("2", "other"))
+    world.handle(bought("2", "other", 10))
     assert world.recorder.reached == []
     assert any("sent again as personal only" in note for note in engine.notes)
 

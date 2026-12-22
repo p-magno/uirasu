@@ -27,7 +27,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Protocol, runtime_checkable
 
 from uirasu.domain.great_deal import SourceComment
@@ -186,6 +186,11 @@ class OfferRepository(Protocol):
 
     def get(self, source: str, post_id: str) -> StoredOffer | None:
         """The stored post, or ``None``."""
+        ...
+
+    def personal_only_twins(self, offer: Offer, window: timedelta) -> tuple[StoredOffer, ...]:
+        """The admitted posts marked personal only (ADR 0111) of the same Product at the same
+        price, observed less than ``window`` before or after ``offer``."""
         ...
 
     def mark_admitted(self, source: str, post_id: str) -> None:

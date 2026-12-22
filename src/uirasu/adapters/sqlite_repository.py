@@ -67,6 +67,9 @@ __all__ = [
 ]
 
 
+_PERSONAL_ONLY = "personal_only:"  # no Product Key kind has this name
+
+
 def _time(moment: datetime) -> str:
     return moment.astimezone(UTC).isoformat(timespec="microseconds")
 
@@ -108,6 +111,7 @@ def _offer_json(offer: Offer) -> str:
             "coupon": offer.coupon,
             "payment_terms": offer.payment_terms,
             "suggested_niche": offer.suggested_niche,
+            "personal_only": offer.personal_only,
         },
         ensure_ascii=False,
         sort_keys=True,
@@ -128,6 +132,7 @@ def _offer(text: str) -> Offer:
         coupon=data["coupon"],
         payment_terms=data["payment_terms"],
         suggested_niche=data.get("suggested_niche"),  # absent before ADR 0098
+        personal_only=data.get("personal_only", False),  # absent before ADR 0111
     )
 
 
@@ -445,6 +450,21 @@ class SqliteOfferRepository:
             comments,
         )
 
+    def personal_only_twins(self, offer: Offer, window: timedelta) -> tuple[StoredOffer, ...]:
+        rows = self.connection.execute(
+            "SELECT source, post_id FROM offer_posts WHERE admitted = 1 "
+            "AND json_extract(offer, '$.personal_only') = 1 "
+            "AND json_extract(offer, '$.product_key') = ? ORDER BY rowid",
+            (_key(offer.product_key),),
+        ).fetchall()
+        posts = [post for row in rows if (post := self.get(*row)) is not None]
+        return tuple(
+            post
+            for post in posts
+            if post.offer.dedup_key == offer.dedup_key
+            and abs(post.offer.observed_at - offer.observed_at) < window
+        )
+
     def add_comments(self, source: str, post_id: str, comments: Iterable[SourceComment]) -> None:
         check_ids(source, post_id)
         new = check_comments(comments)
@@ -503,7 +523,11 @@ class SqliteOfferRepository:
 
 @dataclass
 class SqliteDeduplicator:
-    """The domain Deduplicator rule, kept in SQLite so it survives restarts."""
+    """The domain Deduplicator rule, kept in SQLite so it survives restarts.
+
+    An Offer marked personal only (ADR 0111) has a row of its own, under a prefixed product key,
+    so the table needs no migration.
+    """
 
     connection: sqlite3.Connection
     window: timedelta
@@ -513,17 +537,25 @@ class SqliteDeduplicator:
             raise ValueError("window must be a positive timedelta.")
 
     @staticmethod
-    def _row_key(offer: Offer) -> tuple[str, str, str]:
+    def _row_key(offer: Offer, personal_only: bool) -> tuple[str, str, str]:
         if not isinstance(offer, Offer):
             raise TypeError(f"expected Offer, got {type(offer).__name__}.")
-        return (_key(offer.product_key), _amount_key(offer.price.amount), offer.price.currency)
+        key = f"{_PERSONAL_ONLY}{offer.product_key}" if personal_only else _key(offer.product_key)
+        return (key, _amount_key(offer.price.amount), offer.price.currency)
 
     def is_duplicate(self, offer: Offer) -> bool:
         """Whether ``offer`` would be dropped now (does not change any state)."""
+        return self._recent(offer, False) or (offer.personal_only and self._recent(offer, True))
+
+    def has_personal_only_twin(self, offer: Offer) -> bool:
+        """Whether the same Product at the same price was admitted as personal only (ADR 0111)."""
+        return self._recent(offer, True)
+
+    def _recent(self, offer: Offer, personal_only: bool) -> bool:
         row = self.connection.execute(
             "SELECT admitted_at FROM dedup_admissions "
             "WHERE product_key = ? AND amount_key = ? AND currency = ?",
-            self._row_key(offer),
+            self._row_key(offer, personal_only),
         ).fetchone()
         return row is not None and offer.observed_at < _moment(row[0]) + self.window
 
@@ -536,7 +568,7 @@ class SqliteDeduplicator:
                 "INSERT INTO dedup_admissions VALUES (?, ?, ?, ?) "
                 "ON CONFLICT (product_key, amount_key, currency) "
                 "DO UPDATE SET admitted_at = excluded.admitted_at",
-                (*self._row_key(offer), _time(offer.observed_at)),
+                (*self._row_key(offer, offer.personal_only), _time(offer.observed_at)),
             )
         return True
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import replace
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from uirasu.domain.great_deal import SourceComment
 from uirasu.domain.offer import Offer
@@ -52,6 +52,16 @@ class InMemoryOfferRepository:
     def get(self, source: str, post_id: str) -> StoredOffer | None:
         check_ids(source, post_id)
         return self._posts.get((source, post_id))
+
+    def personal_only_twins(self, offer: Offer, window: timedelta) -> tuple[StoredOffer, ...]:
+        return tuple(
+            post
+            for post in self._posts.values()
+            if post.admitted
+            and post.offer.personal_only
+            and post.offer.dedup_key == offer.dedup_key
+            and abs(post.offer.observed_at - offer.observed_at) < window
+        )
 
     def mark_admitted(self, source: str, post_id: str) -> None:
         check_ids(source, post_id)

@@ -95,8 +95,8 @@ class SubscriberDelivery:
         served: set[str],
         evidence: Callable[[], tuple[str, ...]],
     ) -> None:
-        if not self._open():
-            return
+        if offer.personal_only or not self._open():
+            return  # a subscriber is not the owner (ADR 0111)
         details = None
         for match in self.matcher.matches(offer, niche=niche):
             owner = match.recipient
