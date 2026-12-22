@@ -47,7 +47,7 @@ def test_margin_requires_unique_item() -> None:
     planner = AsyncMock()
     planner.plan.side_effect = [Estimate("CUBE blue", usd("70")), None]
     bot = DealAssistant(service, planner)
-    assert asyncio.run(bot.ask("999", MARKET_US)) == "Net margin USD 14 (20%)."
+    assert asyncio.run(bot.ask("999", MARKET_US)) == "Net margin USD 14 (20.00%)."
     planner.plan.side_effect = [Estimate("cube", usd("70")), None]
     assert asyncio.run(bot.ask("999", MARKET_US)) == "Multiple matching items."
 
@@ -109,3 +109,31 @@ def test_tool_timeout_discards_partial_result(monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setattr(asyncio, "to_thread", pending)
     bot = DealAssistant(DealQueries(InMemoryPriceHistoryRepository()), timeout=0.01)
     assert asyncio.run(bot.ask("cube", MARKET_US)) == "Query unavailable."
+
+
+@pytest.mark.parametrize("limit", [0, -1])
+def test_nonpositive_page_sizes_are_empty(limit: int) -> None:
+    repo = InMemoryPriceHistoryRepository()
+    repo.upsert_product(KEY, "Cube", MARKET_US, NOW)
+    for i in range(2):
+        repo.record(PriceObservation(KEY, usd("4"), NOW - timedelta(hours=i), "demo"))
+    service = DealQueries(repo, clock=lambda: NOW)
+    assert not service.search_offers("cube", MARKET_US, limit).matches
+    history = service.get_price_history(KEY, MARKET_US, 1, limit)
+    assert not history.observations
+    assert history.summary is None
+
+
+def test_decomposed_title_preserves_accents() -> None:
+    repo = InMemoryPriceHistoryRepository()
+    repo.upsert_product(KEY, "Cafe\u0301\u200b", MARKET_US, NOW)
+    repo.record(PriceObservation(KEY, usd("4"), NOW, "demo"))
+    assert DealQueries(repo).search_offers("cafe", MARKET_US).matches[0].title == "Café"
+
+
+def test_margin_display_rounds_only_the_percentage() -> None:
+    service = DealQueries(InMemoryPriceHistoryRepository(), (item("Blue cube"),))
+    result = service.check_resale_margin("blue", usd("73.50"), MARKET_US)
+    assert result.amount == "USD 10.50"
+    assert result.percent == "14.29"
+    assert service.check_resale_margin("blue", usd("64"), MARKET_US).percent == "31.25"
