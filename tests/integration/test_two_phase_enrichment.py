@@ -368,3 +368,31 @@ def test_cli_drains_before_exit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
     assert enrich.await_count > 0
     base = EnrichmentConfig().base_url
     assert options == [(base, base)]  # the only gateway exempt from robots.txt (ADR 0103)
+
+
+def test_phase_one_publishes_at_cap(caplog: pytest.LogCaptureFixture) -> None:
+    from decimal import Decimal
+    from unittest.mock import Mock
+
+    from uirasu.adapters.memory_enrichment import MemoryEnrichment
+    from uirasu.app.model_router import ModelRouter
+
+    config = EnrichmentConfig.model_validate(
+        {"budget": {"daily_usd": "1"}, "prices": {"local-model": {"input": "1", "output": "2"}}}
+    )
+    store = MemoryEnrichment()
+    assert store.reserve(NOW.date().isoformat(), Decimal(1), Decimal(1))
+    provider = Mock(input_bound=Mock(return_value=10), enrich=AsyncMock())
+    router = ModelRouter(config, (), provider, store, store, clock=lambda: NOW)
+
+    async def run() -> None:
+        async with Dispatcher(router, config) as dispatcher:
+            engine, publisher = make_engine(dispatcher)
+            await engine.handle(post(1))
+            await engine.handle(post(2))
+        assert publisher.publish.await_count == 2
+        publisher.edit.assert_not_awaited()
+        provider.enrich.assert_not_awaited()
+        assert caplog.text.count("Daily enrichment budget insufficient") == 1
+
+    asyncio.run(run())

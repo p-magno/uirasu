@@ -216,7 +216,7 @@ def test_a_version_3_database_upgrades_to_4_and_keeps_its_data() -> None:
         ("native:amazon:B0BBWH1R8H", "299.9", "BRL", admitted_at),
     )
 
-    assert migrate(connection) == 4
+    assert migrate(connection) == 5
     row = connection.execute(
         "SELECT product_key, amount_key, currency, admitted_at FROM dedup_admissions"
     ).fetchone()

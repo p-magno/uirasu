@@ -10,14 +10,14 @@ from aiohttp import web
 from aiohttp.test_utils import TestServer
 
 from uirasu.config.enrichment import EnrichmentConfig
-from uirasu.domain.money import MARKET_BR
+from uirasu.domain.money import MARKET_BR, MARKET_US, Market
 from uirasu.domain.offer import OfferNormalizer, RawOffer
 from uirasu.enrichment.dispatcher import Dispatcher
 from uirasu.enrichment.openai_compatible import OpenAICompatible
 from uirasu.gateway.client import EgressHttpGateway
 from uirasu.gateway.rate_limit import RateLimiter
 from uirasu.ports.enricher import EnrichmentError, ProviderLimitError, Usage
-from uirasu.ports.http_client import HttpResponse
+from uirasu.ports.http_client import HttpRequest, HttpResponse
 
 PRODUCT = "Test"
 pytestmark = pytest.mark.integration
@@ -132,13 +132,33 @@ def test_chat(case: str, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCapt
             assert "Nebula" not in messages[0]["content"]
             assert json.loads(messages[1]["content"]) == {
                 "title": offer.title,
-                "price": "BRL 73.15",
+                "price": "R$ 73,15",
                 "store": "lunar",
                 "niches": ["lunar"],
             }
         assert credential not in caplog.text
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    ("market", "price"), [(MARKET_BR, "1.973,15"), (MARKET_US, "1,973.15")], ids=["BR", "US"]
+)
+def test_summary_may_repeat_the_price_of_the_request(market: Market, price: str) -> None:
+    async def echo(request: HttpRequest) -> HttpResponse:
+        facts = json.loads(json.loads(request.body or b"")["messages"][1]["content"])
+        content = {"niche": None, "confidence": None, "summary": f"Nebula {facts['price']}"}
+        body = json.dumps({"choices": [{"message": {"content": json.dumps(content)}}]})
+        return HttpResponse(200, {}, body.encode(), request.url)
+
+    offer = OfferNormalizer(market).normalize(
+        RawOffer("Nebula", price, "example", datetime(2026, 1, 1, tzinfo=UTC))
+    )
+    client = AsyncMock()
+    client.fetch.side_effect = echo
+    result = asyncio.run(OpenAICompatible(client, EnrichmentConfig(), ()).enrich(offer))
+    assert result.summary is not None
+    assert price in result.summary
 
 
 @pytest.mark.parametrize(

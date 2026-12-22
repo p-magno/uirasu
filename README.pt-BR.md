@@ -56,6 +56,7 @@ O Publisher privado do Telegram deve ler `message.action` para rotular o botão;
 Cada conceito abaixo corresponde diretamente ao [`GLOSSARY.md`](./GLOSSARY.md) e a um ADR aceito em [`docs/adr/`](./docs/adr/):
 
 - [Classificadores offline do Estágio 2](./docs/ml-classifier.md) permitem treinar e avaliar nichos e sinais de comentários com `uirasu[ml]`.
+- [Regras x ML treinado x LLM](./docs/ml-benchmark.md): um benchmark reproduzível nos mesmos títulos sintéticos, com F1, matrizes de confusão, latência e custo.
 - **Modelo de domínio exato para várias moedas:** preços e **Net Margins** usam `Money(amount: Decimal, currency: str)` (ISO 4217) e a interpretação de `Market` / `Locale` — nunca aritmética de ponto flutuante ([ADR 0004](./docs/adr/0004-resale-before-affiliates-and-hybrid-radar.md), [ADR 0010](./docs/adr/0010-incremental-release-cuts-and-international-expansion.md)).
 - **Identidade limpa e deduplicação:** a **Canonical URL** remove parâmetros de rastreamento e de afiliados terceiros; a **Product Key** em cascata resolve primeiro os IDs nativos do varejista e recorre a assinaturas de título normalizadas, com EAN/GTIN planejado para a `v0.3.0` ([ADR 0006](./docs/adr/0006-canonical-url-and-affiliator-self-referral-guard.md), [ADR 0007](./docs/adr/0007-cascading-product-key-and-ean-evolution.md)).
 - **Incerteza honesta:** a **Seller Reliability** distingue explicitamente `verified`, `caution` e `unreported`, em vez de confundir metadados ausentes com verificações de confiança reprovadas. **Possible Price Bugs** são sinalizados com avisos de cancelamento/recebimento e excluídos das linhas de base históricas ([ADR 0005](./docs/adr/0005-promotion-vs-price-bug-and-seller-reliability.md)).
@@ -189,7 +190,7 @@ O Uirasu é organizado em cinco marcos incrementais ([ADR 0010](./docs/adr/0010-
 
 | Recurso | Para que serve |
 | --- | --- |
-| [`enrichment.md`](./docs/enrichment.md) | Resumos opcionais na fase 2 com Ollama local ou um fornecedor compatível |
+| [`enrichment.md`](./docs/enrichment.md) | Roteamento opcional na fase 2, cache de respostas e teto diário em USD |
 | [`GLOSSARY.md`](./GLOSSARY.md) | Linguagem ubíqua canônica, compartilhada entre documentos, specs e código |
 | [`docs/mcp-server.md`](./docs/mcp-server.md) | Histórico de preços e margem de revenda em modo de leitura e assistente local com `uirasu[mcp]` |
 | [`docs/agent-plugin.md`](./docs/agent-plugin.md) | Plugin instalável, só de leitura: o servidor MCP e a skill `uirasu-deals` para Claude Code, Antigravity e Orca |

@@ -71,6 +71,7 @@ nav:
   - Egress HTTP Gateway: egress-gateway.md
   - Phase 2 enrichment: enrichment.md
   - Offline ML Classifiers: ml-classifier.md
+  - "Benchmark: Rules, ML and LLM": ml-benchmark.md
   - Design System: DESIGN-SYSTEM.md
   - Glossary: glossary.md
   - Architecture Decisions:
