@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -96,6 +97,7 @@ class DealAssistant:
     planner: Planner = KeywordPlanner()
     max_steps: int = 4
     timeout: float = 3.0
+    interrupt: Callable[[], None] | None = None
 
     def _read(self, call: Call, market: Market, purchase_price: Money | None) -> Result:
         if isinstance(call, Search):
@@ -105,6 +107,22 @@ class DealAssistant:
         if isinstance(call, Estimate) and purchase_price is not None:
             return self.queries.check_resale_margin(call.query, purchase_price, market)
         raise ValueError("Unknown read request.")
+
+    async def _timed_read(self, call: Call, market: Market, purchase_price: Money | None) -> Result:
+        """Keep the thread awaitable alive until an interrupted read releases its connection."""
+        task = asyncio.create_task(asyncio.to_thread(self._read, call, market, purchase_price))
+        try:
+            async with asyncio.timeout(self.timeout):
+                return await asyncio.shield(task)
+        except (TimeoutError, asyncio.CancelledError):
+            # An interrupt between SQL statements has no effect. Retry until the worker exits.
+            while not task.done() and self.interrupt is not None:
+                self.interrupt()
+                await asyncio.wait((task,), timeout=0.01)
+            if self.interrupt is None:
+                task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            raise
 
     async def ask(
         self, question: str, market: Market, purchase_price: Money | None = None
@@ -120,8 +138,7 @@ class DealAssistant:
                     return _answer(steps, text)
                 if len(steps) >= self.max_steps or any(call == past for past, _ in steps):
                     break
-                async with asyncio.timeout(self.timeout):
-                    result = await asyncio.to_thread(self._read, call, market, purchase_price)
+                result = await self._timed_read(call, market, purchase_price)
                 steps += ((call, result),)
         except Exception:
             # Planner and repository errors can contain private data.
