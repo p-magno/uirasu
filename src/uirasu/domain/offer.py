@@ -80,13 +80,14 @@ class Offer:
     store: str | None = None
     coupon: str | None = None
     payment_terms: str | None = None
+    suggested_niche: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.title, str) or not self.title.strip():
             raise OfferError("title must be a non-empty string.")
         if len(self.title) > _MAX_TITLE_LENGTH:
             raise OfferError(f"title is longer than {_MAX_TITLE_LENGTH} characters.")
-        for name in ("store", "coupon", "payment_terms"):
+        for name in ("store", "coupon", "payment_terms", "suggested_niche"):
             value = getattr(self, name)
             if value is not None and (not isinstance(value, str) or not value.strip()):
                 raise OfferError(f"{name} must be a non-empty string or None.")
@@ -128,6 +129,7 @@ class RawOffer:
     coupon: str | None = None
     payment_terms: str | None = None
     valid_until: datetime | None = None
+    suggested_niche: str | None = None  # used only when no Niche rule decides (ADR 0098)
 
 
 @dataclass(frozen=True, slots=True)
@@ -199,6 +201,7 @@ class OfferNormalizer:
             store=store if store is not None else (url.retailer if url is not None else None),
             coupon=_optional_text(raw.coupon, "coupon"),
             payment_terms=_optional_text(raw.payment_terms, "payment_terms"),
+            suggested_niche=_optional_text(raw.suggested_niche, "suggested_niche"),
         )
 
 
