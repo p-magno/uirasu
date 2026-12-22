@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Protocol, runtime_checkable
@@ -138,8 +139,10 @@ class PriceHistoryRepository(Protocol):
         """Match all words in the latest title, newest first, breaking ties by key."""
         ...
 
-    def latest_url(self, product_key: ProductKey) -> CanonicalUrl | None:
-        """Latest Canonical URL seen for this Product, ignoring linkless posts."""
+    def latest_urls(
+        self, keys: Iterable[ProductKey], market: Market
+    ) -> Mapping[ProductKey, CanonicalUrl]:
+        """Newest store URL per Product in this Market, skipping affiliate shorteners."""
         ...
 
     def record(self, observation: PriceObservation) -> bool:

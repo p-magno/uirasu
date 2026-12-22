@@ -13,6 +13,7 @@ from typing import Literal
 from uirasu.domain.money import Market, Money
 from uirasu.domain.product_key import ProductKey
 from uirasu.domain.resale import CuratedItem, net_margin
+from uirasu.domain.url import CanonicalUrl
 from uirasu.ports.price_history import (
     DiscoveredProduct,
     PriceHistoryRepository,
@@ -85,7 +86,12 @@ class DealQueries:
     items: tuple[CuratedItem, ...] = ()
     clock: Callable[[], datetime] = _now
 
-    def _summary(self, product: DiscoveredProduct, rows: tuple[PriceObservation, ...]) -> Summary:
+    def _summary(
+        self,
+        product: DiscoveredProduct,
+        rows: tuple[PriceObservation, ...],
+        url: CanonicalUrl | None,
+    ) -> Summary:
         last = rows[-1]
         currency = product.market.currency
         amounts = [o.price.amount for o in rows]
@@ -94,7 +100,6 @@ class DealQueries:
             middle = Money(median(amounts), currency)
             delta = last.price - middle
             difference = price_text(abs(delta))
-        url = self.repository.latest_url(product.product_key)
         return Summary(
             title=_title(product.title),
             product_key=str(product.product_key),
@@ -118,10 +123,13 @@ class DealQueries:
         for product in self._candidates(query, market, limit):
             rows = self.repository.clean_observations(product.product_key, market.currency)
             if rows:
-                matches.append(self._summary(product, rows))
+                matches.append((product, rows))
                 if len(matches) == limit:
                     break
-        return Matches(tuple(matches))
+        urls = self.repository.latest_urls((p.product_key for p, _ in matches), market)
+        return Matches(
+            tuple(self._summary(p, rows, urls.get(p.product_key)) for p, rows in matches)
+        )
 
     def _candidates(self, query: str, market: Market, limit: int) -> Iterator[DiscoveredProduct]:
         """Extend the prefix only if bug-only products crowded out clean matches."""
@@ -149,7 +157,11 @@ class DealQueries:
         )
         rows = tuple(o for o in clean if o.observed_at <= end)
         return History(
-            self._summary(product, rows) if rows else None,
+            self._summary(
+                product, rows, self.repository.latest_urls((product_key,), market).get(product_key)
+            )
+            if rows
+            else None,
             tuple(Point(o.observed_at, price_text(o.price)) for o in rows[-limit:]),
         )
 

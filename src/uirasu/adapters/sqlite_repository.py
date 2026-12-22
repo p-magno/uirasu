@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Context, Decimal, localcontext
@@ -35,7 +35,7 @@ from uirasu.domain.offer import Offer
 from uirasu.domain.product_key import ProductKey, ProductKeyKind
 from uirasu.domain.routing import AlertKind
 from uirasu.domain.seller import SellerInfo
-from uirasu.domain.url import CanonicalUrl
+from uirasu.domain.url import AFFILIATE_SHORTENER_HOSTS, CanonicalUrl
 from uirasu.ports.coupon_repository import (
     COUPON_DEFAULT_VALIDITY,
     StoredCoupon,
@@ -293,15 +293,32 @@ class SqlitePriceHistoryRepository:
                     break
         return tuple(found)
 
-    def latest_url(self, product_key: ProductKey) -> CanonicalUrl | None:
-        row = self.connection.execute(
-            "SELECT json_extract(offer, '$.url') FROM offer_posts "
-            "WHERE json_extract(offer, '$.product_key') = ? "
+    def latest_urls(
+        self, keys: Iterable[ProductKey], market: Market
+    ) -> Mapping[ProductKey, CanonicalUrl]:
+        wanted = {_key(key): key for key in keys}
+        if not wanted:
+            return {}
+        rows = self.connection.execute(
+            "SELECT json_extract(offer, '$.product_key'), json_extract(offer, '$.url') "
+            "FROM offer_posts WHERE json_extract(offer, '$.product_key') "
+            "IN (SELECT value FROM json_each(?)) "
+            "AND json_extract(offer, '$.market') = json_array(?, ?, ?) "
             "AND json_extract(offer, '$.url') IS NOT NULL "
-            "ORDER BY posted_at DESC, rowid DESC LIMIT 1",
-            (_key(product_key),),
-        ).fetchone()
-        return None if row is None else CanonicalUrl.parse(row[0])
+            "ORDER BY posted_at DESC, rowid DESC",
+            (json.dumps(list(wanted)), market.country, market.currency, market.locale),
+        )
+        links: dict[ProductKey, CanonicalUrl] = {}
+        for raw_key, raw_url in rows:
+            key = wanted[raw_key]
+            if key in links:
+                continue
+            url = CanonicalUrl.parse(raw_url)
+            if url.host not in AFFILIATE_SHORTENER_HOSTS:
+                links[key] = url
+                if len(links) == len(wanted):
+                    break
+        return links
 
     def record(self, observation: PriceObservation) -> bool:
         if not isinstance(observation, PriceObservation):

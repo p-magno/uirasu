@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 
 from uirasu.domain.money import Market
 from uirasu.domain.product_key import ProductKey
-from uirasu.domain.url import CanonicalUrl
+from uirasu.domain.url import AFFILIATE_SHORTENER_HOSTS, CanonicalUrl
 from uirasu.ports.price_history import (
     DiscoveredProduct,
     PriceObservation,
@@ -24,7 +25,9 @@ __all__ = ["InMemoryPriceHistoryRepository"]
 class InMemoryPriceHistoryRepository:
     """Keeps Discovered Products and observations in memory (no persistence)."""
 
-    urls: dict[ProductKey, CanonicalUrl] = field(default_factory=dict, kw_only=True)
+    urls: list[tuple[ProductKey, Market, datetime, CanonicalUrl]] = field(
+        default_factory=list, kw_only=True
+    )
     _products: dict[ProductKey, DiscoveredProduct] = field(default_factory=dict)
     _observations: dict[ProductKey, list[PriceObservation]] = field(default_factory=dict)
 
@@ -65,8 +68,17 @@ class InMemoryPriceHistoryRepository:
         matches.sort(key=lambda p: p.last_seen, reverse=True)
         return tuple(matches[:limit])
 
-    def latest_url(self, product_key: ProductKey) -> CanonicalUrl | None:
-        return self.urls.get(product_key)
+    def latest_urls(
+        self, keys: Iterable[ProductKey], market: Market
+    ) -> Mapping[ProductKey, CanonicalUrl]:
+        wanted = set(keys)
+        links: dict[ProductKey, CanonicalUrl] = {}
+        for key, region, _, url in sorted(
+            reversed(self.urls), key=lambda row: row[2], reverse=True
+        ):
+            if region == market and key in wanted and url.host not in AFFILIATE_SHORTENER_HOSTS:
+                links.setdefault(key, url)
+        return links
 
     def record(self, observation: PriceObservation) -> bool:
         if not isinstance(observation, PriceObservation):
