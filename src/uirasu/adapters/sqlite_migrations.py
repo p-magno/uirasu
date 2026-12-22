@@ -24,6 +24,7 @@ __all__ = [
     "MigrationError",
     "bundled_migrations",
     "connect",
+    "connect_readonly",
     "load_migrations",
     "migrate",
 ]
@@ -134,3 +135,22 @@ def migrate(connection: sqlite3.Connection, migrations: Sequence[Migration] | No
                 raise MigrationError(f"{migration.name} failed: {error}") from error
             raise
     return connection.execute("PRAGMA user_version").fetchone()[0]
+
+
+def connect_readonly(path: str | Path) -> sqlite3.Connection:
+    """Open an existing current schema without running migrations (ADRs 0014, 0022).
+
+    The assistant offloads reads to a thread. Only share this connection for reads.
+    """
+    uri = Path(path).expanduser().resolve().as_uri() + "?mode=ro"
+    db = sqlite3.connect(uri, uri=True, isolation_level=None, check_same_thread=False)
+    try:
+        db.execute("PRAGMA query_only=ON")
+        actual = db.execute("PRAGMA user_version").fetchone()[0]
+        expected = len(bundled_migrations())
+        if actual != expected:
+            raise MigrationError(f"Expected schema version {expected}, found {actual}.")
+        return db
+    except BaseException:
+        db.close()
+        raise
