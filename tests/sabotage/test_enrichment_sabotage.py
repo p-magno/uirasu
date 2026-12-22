@@ -1,12 +1,19 @@
 """Exact origin -> any private host; validated summary -> invented number (ADR 0020)."""
 
 import asyncio
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock
 
 import pytest
 
+from uirasu.config.enrichment import EnrichmentConfig
+from uirasu.domain.money import MARKET_BR
+from uirasu.domain.offer import OfferNormalizer, RawOffer
+from uirasu.enrichment.dispatcher import Dispatcher
 from uirasu.enrichment.guard import safe_summary
+from uirasu.enrichment.openai_compatible import OpenAICompatible
 from uirasu.gateway.client import EgressHttpGateway
+from uirasu.ports.enricher import Enrichment, EnrichmentError, ProviderLimitError
 from uirasu.ports.http_client import HttpRequest, HttpResponse, SsrfViolationError
 
 PRODUCT = "Test"
@@ -50,3 +57,48 @@ def test_local_scope() -> None:
 
 def test_invented_discount() -> None:
     assert safe_summary("50% off", "Nebula 500", "150.00") is None
+
+
+@pytest.mark.parametrize("delay", [None, 90])
+def test_enqueue_to_await_and_pause_to_retry(
+    delay: int | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def scenario() -> None:
+        now = [1000.0]
+        monkeypatch.setattr(asyncio.get_running_loop(), "time", lambda: now[0])
+        llm = AsyncMock()
+        llm.enrich.side_effect = [ProviderLimitError(delay), Enrichment()]
+        engine = AsyncMock()
+        settings = EnrichmentConfig(pause_seconds=24)
+        offer = OfferNormalizer(MARKET_BR).normalize(
+            RawOffer(
+                title="Lunar",
+                source="secret-source",
+                price="27,14",
+                observed_at=datetime(2026, 1, 1, tzinfo=UTC),
+            )
+        )
+        async with Dispatcher(llm, settings) as dispatcher:
+            assert dispatcher.submit(engine, "secret-source", "1", offer) is None
+            llm.enrich.assert_not_called()
+            await asyncio.sleep(0)
+            now[0] += (delay or 24) - 1
+            dispatcher.submit(engine, "secret-source", "2", offer)
+            await asyncio.sleep(0)
+            llm.enrich.assert_awaited_once()
+            now[0] += 1
+            dispatcher.submit(engine, "secret-source", "3", offer)
+        assert llm.enrich.await_count == 2
+        engine.add_details.assert_not_called()
+        http = AsyncMock()
+        http.fetch.side_effect = ValueError("synthetic-credential")
+        monkeypatch.setenv("FAKE_KEY", "synthetic-credential")
+        adapter = OpenAICompatible(http, EnrichmentConfig(api_key_env="FAKE_KEY"), ())
+        with pytest.raises(EnrichmentError) as error:
+            await adapter.enrich(offer)
+        request = http.fetch.await_args.args[0]
+        assert b"secret-source" not in request.body
+        assert "synthetic-credential" not in repr(request)
+        assert "synthetic-credential" not in repr(error.value)
+
+    asyncio.run(scenario())

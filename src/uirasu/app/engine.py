@@ -37,7 +37,7 @@ import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
-from typing import Protocol, TypeVar
+from typing import TYPE_CHECKING, Protocol, TypeVar
 from weakref import WeakValueDictionary
 
 from uirasu.adapters.memory_coupon_repository import InMemoryCouponRepository
@@ -78,6 +78,10 @@ from uirasu.ports.source import NewComments, PostText, SourceEvent, SourcePost
 
 T = TypeVar("T")
 __all__ = ["Engine", "MalformedPostError"]
+
+
+if TYPE_CHECKING:
+    from uirasu.enrichment.dispatcher import Dispatcher
 
 
 class MalformedPostError(ValueError):
@@ -144,6 +148,7 @@ class Engine:
 
     delivery: DeliveryQueues | None = None
     subscribers: SubscriberDelivery | None = None
+    dispatcher: Dispatcher | None = None
 
     async def _send(
         self, destination: Destination, operation: Callable[[], Awaitable[T]], *, what: str
@@ -685,12 +690,25 @@ class Engine:
     async def _publish(
         self, source: str, post_id: str, offer: Offer, decision: _Decision, great_deal: bool
     ) -> None:
-        if self.delivery is None:
+        if self.delivery is None and self.dispatcher is None:
             await self._route_post(source, post_id, offer, decision, great_deal)
             return
         # Concurrent replays must see the receipts of the first dispatch.
         async with self._publishing.setdefault((source, post_id), asyncio.Lock()):
-            await self._route_post(source, post_id, offer, decision, great_deal)
+            if self.dispatcher is None:
+                await self._route_post(source, post_id, offer, decision, great_deal)
+                return
+            before = self.offers.get(source, post_id)
+            try:
+                await self._route_post(source, post_id, offer, decision, great_deal)
+            finally:
+                after = self.offers.get(source, post_id)
+                previous = before.destination_ids if before else ()
+                if after and any(
+                    d not in previous and not is_subscriber_receipt(d)
+                    for d in after.destination_ids
+                ):
+                    self.dispatcher.submit(self, source, post_id, offer)
 
     async def _route_post(
         self, source: str, post_id: str, offer: Offer, decision: _Decision, great_deal: bool
@@ -780,6 +798,8 @@ class Engine:
         alert, or whose curated item no longer gives a Resale Opportunity, is edited as the
         Offer's classification.
         """
+        if ended and self.dispatcher is not None:
+            await self.dispatcher.invalidate(source, post_id)
         stored = self.offers.get(source, post_id)
         if stored is None:
             raise LookupError(f"post {post_id!r} of {source!r} was never handled.")

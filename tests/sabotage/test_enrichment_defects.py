@@ -1,0 +1,56 @@
+"""Plant Phase 2 defects in isolated copies using the domain sabotage harness (#44)."""
+
+import os
+from pathlib import Path
+
+import pytest
+import test_domain_sabotage as harness
+
+pytestmark = [
+    pytest.mark.sabotage,
+    pytest.mark.skipif("MUTANT_UNDER_TEST" in os.environ, reason="mutmut plants its own defects"),
+]
+PHASE = "tests/integration/test_two_phase_enrichment.py"
+HTTP = "tests/integration/test_enrichment_http.py"
+GUARD = "tests/unit/test_enrichment.py"
+DEFECTS = [
+    harness.Defect(
+        "submit waits for the model",
+        "src/uirasu/enrichment/dispatcher.py",
+        "self._queue.put_nowait(job)",
+        "asyncio.get_running_loop().run_until_complete(self._enricher.enrich(offer))",
+        (PHASE,),
+    ),
+    harness.Defect(
+        "invented numeric token",
+        "src/uirasu/enrichment/guard.py",
+        "if not _numbers(normalized)",
+        "if False and not _numbers(normalized)",
+        (GUARD,),
+    ),
+    harness.Defect(
+        "keep sending after 429",
+        "src/uirasu/enrichment/dispatcher.py",
+        "loop.time() < self._until",
+        "False",
+        (PHASE,),
+    ),
+    harness.Defect(
+        "leak Source",
+        "src/uirasu/enrichment/openai_compatible.py",
+        '"title": offer.title,',
+        '"title": offer.title, "source": offer.source,',
+        (HTTP,),
+    ),
+]
+
+
+def test_control(tmp_path: Path) -> None:
+    harness._copy_tree(tmp_path)
+    result = harness._run_guards(tmp_path, (PHASE, HTTP, GUARD))
+    assert result.returncode == 0, harness._tail(result)
+
+
+@pytest.mark.parametrize("defect", DEFECTS, ids=[d.name for d in DEFECTS])
+def test_caught(defect: harness.Defect, tmp_path: Path) -> None:
+    harness.test_defect_is_caught(defect, tmp_path)
