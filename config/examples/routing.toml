@@ -10,6 +10,16 @@
 
 single_channel_stores = ["shopee"]
 
+# The Offer Outbox (ADR 0054, ADR 0091) is a Destination whose `target` is a JSON Lines file (a relative
+# path is resolved against the working directory). Off in this example; to hand Offers to the video
+# project, add it and name it in a rule:
+#
+#     [[destinations]]
+#     id = "video-outbox"
+#     kind = "third_party"
+#     publisher = "offer_outbox"
+#     target = "state/offer-outbox.jsonl"
+
 [[destinations]]
 id = "personal-resale"
 kind = "personal"
