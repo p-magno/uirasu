@@ -65,8 +65,8 @@ describe("isPeriodOver", () => {
     expect(isPeriodOver(CREATED, after(seconds), 7)).toBe(over);
   });
 
-  it("agrees with periodStart, which filters the options in the database", () => {
-    fc.assert(
+  it("agrees with periodStart, which filters the options in the database", async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 1, max: 365 }),
         fc.integer({ min: -2000, max: 2000 }),

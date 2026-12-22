@@ -9,12 +9,18 @@ decided in ADR 0090, and the signed push of Offers in ADR 0110; what a click kee
 | Route                            | What it does                                                                                                                                                                 | Issue      |
 | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
 | `GET /<store>/<code>`            | Records the click (link, Offer, Destination, time) and redirects with HTTP 302 to the stored Affiliate Link. Unknown codes, and links outside the store's hosts, answer 404. | #140       |
+| the same, for an old link        | Opens a page with the original product, the notice that the price may have changed, and up to six current options of the same niche (ADR 0112). Records nothing.             | #141       |
+| `GET /<store>/<code>?go=1`       | The button of that page: records the click and redirects, whatever the age of the link.                                                                                      | #141       |
 | Storefront and link-in-bio pages | Not yet                                                                                                                                                                      | #141       |
 | Daily cron (06:00 UTC)           | Deletes clicks older than 395 days (`CLICK_RETENTION_DAYS`, ADR 0090) and push nonces that can no longer be replayed (ADR 0110)                                              | #140, #142 |
-| `POST /api/offers`               | Takes the whole Offer the engine pushes, signed, and keeps its newest revision (ADR 0110). No route shows the pushed Offers yet.                                             | #142       |
+| `POST /api/offers`               | Takes the whole Offer the engine pushes, signed, and keeps its newest revision (ADR 0110). Only the page of an old Tracked Link shows pushed Offers.                         | #142       |
 
 No store goes through Tracked Links yet: `src/tracked-links/stores.ts` lists a store only after its
 affiliate program's linking rules are read.
+
+A link is old when `TRACKED_LINK_PERIOD_DAYS` whole days (1 to 365, in `vars` of `wrangler.jsonc`) have
+passed since the Worker first stored it; an edit of the Offer does not restart the count. A missing or
+invalid value counts as 7 and writes `tracked_link_period_invalid` to the log.
 
 ## Push of Offers
 

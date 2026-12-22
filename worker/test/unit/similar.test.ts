@@ -102,12 +102,12 @@ describe("selectSimilar", () => {
     expect(selectSimilar(original, many)).toEqual(many.slice(0, 6));
   });
 
-  it("never adds, repeats or returns the original", () => {
+  it("never adds, repeats or returns the original", async () => {
     const some = fc.record({
       id: fc.constantFrom("original", "a", "b", "c", "d", "e", "f", "g", "h"),
       title: fc.string(),
     });
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(some, { maxLength: 30 }), (items) => {
         const candidates = items.map(({ id, title }) => offer(id, title));
         const chosen = selectSimilar(original, candidates);
@@ -115,9 +115,7 @@ describe("selectSimilar", () => {
         expect(chosen.length).toBeLessThanOrEqual(MAX_OPTIONS);
         expect(new Set(addresses).size).toBe(chosen.length);
         expect(addresses).not.toContain(original.previewUrl);
-        expect(chosen.every((one) => candidates.includes(one as (typeof candidates)[0]))).toBe(
-          true,
-        );
+        expect(chosen.every((one) => candidates.includes(one))).toBe(true);
       }),
     );
   });

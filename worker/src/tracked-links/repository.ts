@@ -1,5 +1,6 @@
 import type { ClickContext } from "./click-context";
 import type { TrackedLinkPath } from "./path";
+import type { PublishedOffer } from "./similar";
 
 /**
  * Days a click is kept before the daily cleanup deletes it (ADR 0090, docs/privacy.md).
@@ -13,6 +14,8 @@ export interface TrackedLink {
   readonly affiliateUrl: string;
   readonly offerId: string;
   readonly destination: string;
+  /** When the Worker first stored the link; an edit of the Offer does not change it. */
+  readonly createdAt: string;
 }
 
 interface TrackedLinkRow {
@@ -21,6 +24,7 @@ interface TrackedLinkRow {
   affiliate_url: string;
   offer_id: string;
   destination: string;
+  created_at: string;
 }
 
 /** Reads one Tracked Link, or `null` when the engine never pushed it. */
@@ -30,7 +34,7 @@ export async function findTrackedLink(
 ): Promise<TrackedLink | null> {
   const row = await db
     .prepare(
-      "SELECT store, code, affiliate_url, offer_id, destination FROM tracked_links WHERE store = ?1 AND code = ?2",
+      "SELECT store, code, affiliate_url, offer_id, destination, created_at FROM tracked_links WHERE store = ?1 AND code = ?2",
     )
     .bind(path.store, path.code)
     .first<TrackedLinkRow>();
@@ -43,6 +47,47 @@ export async function findTrackedLink(
     affiliateUrl: row.affiliate_url,
     offerId: row.offer_id,
     destination: row.destination,
+    createdAt: row.created_at,
+  };
+}
+
+/** A current Offer of the same niche, with the Tracked Link it would open. */
+export interface Candidate extends PublishedOffer, TrackedLinkPath {
+  readonly affiliateUrl: string;
+}
+
+/** Most Offers one page reads to choose its options from. */
+export const MAX_CANDIDATES = 200;
+
+const OFFER_COLUMNS =
+  "o.title, o.price_text AS priceText, o.link, o.preview_url AS previewUrl, o.first_seen_at AS firstSeenAt, o.updated_at AS updatedAt";
+
+// The conditions on kind and tracked_code are those of the index (migration 0003).
+const SELECT_CANDIDATES = `
+  SELECT ${OFFER_COLUMNS}, l.store, l.code, l.affiliate_url AS affiliateUrl
+  FROM offers o JOIN tracked_links l ON l.store = o.tracked_store AND l.code = o.tracked_code
+  WHERE o.niche = (SELECT niche FROM offers WHERE publication_id = ?1)
+    AND o.first_seen_at > ?2
+    AND o.tracked_code IS NOT NULL AND o.kind IN ('promotion', 'possible_price_bug')
+  ORDER BY o.first_seen_at DESC
+  LIMIT ${String(MAX_CANDIDATES)}`;
+
+/**
+ * Reads the Offer behind a link (`null` when it is not stored) and the newest products of its niche
+ * first seen after `since`, in one round trip.
+ */
+export async function findOfferAndCandidates(
+  db: D1Database,
+  offerId: string,
+  since: string,
+): Promise<{ offer: PublishedOffer | null; candidates: Candidate[] }> {
+  const [offers, candidates] = await db.batch([
+    db.prepare(`SELECT ${OFFER_COLUMNS} FROM offers o WHERE publication_id = ?1`).bind(offerId),
+    db.prepare(SELECT_CANDIDATES).bind(offerId, since),
+  ]);
+  return {
+    offer: (offers?.results[0] as PublishedOffer | undefined) ?? null,
+    candidates: (candidates?.results ?? []) as Candidate[],
   };
 }
 

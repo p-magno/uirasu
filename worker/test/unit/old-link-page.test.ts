@@ -84,7 +84,7 @@ describe("oldLinkPage", () => {
     expect(html).toContain(`<style>${STYLE}</style>`);
   });
 
-  it("any pushed text never creates markup and is shown as it was sent", () => {
+  it("any pushed text never creates markup and is shown as it was sent", async () => {
     const hostile = fc.oneof(
       fc.string({ unit: "binary" }),
       fc
@@ -114,7 +114,7 @@ describe("oldLinkPage", () => {
     const plain = tags(
       page({ ...OFFER, title: "x", priceText: "x" }, [{ ...OPTION, title: "x", priceText: "x" }]),
     );
-    fc.assert(
+    await fc.assert(
       fc.property(hostile, hostile, (title, priceText) => {
         const html = page({ ...OFFER, title, priceText }, [{ ...OPTION, title, priceText }]);
         expect(tags(html)).toEqual(plain);

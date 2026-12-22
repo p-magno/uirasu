@@ -9,6 +9,8 @@
   // PUSH_SECRET (ADR 0110) is not here: the owner sets it with `wrangler secret put PUSH_SECRET`.
   // Daily cleanup at 06:00 UTC: clicks (ADR 0090) and push nonces (ADR 0110).
   "triggers": { "crons": ["0 6 * * *"] },
+  // Whole days, 1 to 365, that a Tracked Link redirects before it opens a page (ADR 0112).
+  "vars": { "TRACKED_LINK_PERIOD_DAYS": "7" },
   "d1_databases": [
     {
       "binding": "DB",

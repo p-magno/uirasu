@@ -214,7 +214,7 @@ describe("the period", () => {
 
   it("a missing value falls back too", async () => {
     await push();
-    const { TRACKED_LINK_PERIOD_DAYS: _unused, ...without } = env;
+    const without = { DB: env.DB };
     const response = await handleTrackedLink(new Request(ORIGIN + PATH), without, {
       storeHosts,
       now: () => at(7),
