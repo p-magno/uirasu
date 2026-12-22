@@ -340,3 +340,100 @@ SAMPLE_TITLES = {
 def test_sample_taxonomy_on_realistic_titles(title: str, niche: str) -> None:
     classifier = load_config(EXAMPLES).niche_classifier()
     assert niche_of(title, classifier) == niche
+
+
+COMBO = RuleNicheClassifier(
+    (
+        Niche(
+            "notebooks",
+            "Notebooks",
+            ("notebook", "laptop"),
+            exclusions=("cooler", "mochila"),
+            priority=60,
+            combo_keywords=("notebook", "laptop"),
+        ),
+        Niche(
+            "tablets",
+            "Tablets",
+            ("tablet", "galaxy tab"),
+            exclusions=("capa", "teclado"),
+            priority=58,
+            combo_keywords=("tablet", "galaxy tab"),
+        ),
+        Niche(
+            "phones",
+            "Phones",
+            ("celular", "smartphone"),
+            exclusions=("tablet", "tab", "carregador"),
+            priority=55,
+            combo_keywords=("celular", "smartphone"),
+        ),
+        Niche("peripherals", "Peripherals", ("mouse",), priority=25),
+    )
+)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("title", "niche", "also"),
+    [
+        ("Tablet e notebook", "notebooks", "tablets"),
+        ("Notebook Dell 15 + Tablets Samsung", "notebooks", "tablets"),
+        ("Kit Laptop & Celular", "notebooks", "phones"),
+        # "tab" and "tablet" exclude a phone, but not when they name the other product.
+        ("Smartphone A15 + Tablet 10 polegadas", "tablets", "phones"),
+        ("Celular A15 e Galaxy Tab A9", "tablets", "phones"),
+    ],
+)
+def test_two_main_products_of_different_niches_are_a_combo(
+    title: str, niche: str, also: str
+) -> None:
+    assignment = COMBO.classify(title)
+    assert (assignment.niche, assignment.also) == (niche, also)
+    assert "combo" in assignment.reason
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Notebook com tablet",
+        "Notebook e tablet de brinde",
+        "Notebook + tablet grátis",
+        "Notebook e tablet incluso",
+        "Tablet incluso e notebook",
+        "Suporte para notebook e tablet",
+        "Suporte p/ notebook e tablet",
+        "Notebook 2 em 1 e tablet",
+        "Notebook e mouse",  # taken along, not gone out to buy
+        "Notebook e mochila",
+        "Limpador de notebook e tablet",
+        "Capa tablet e notebook",
+        "Tablet e capa de notebook",
+        "Notebook e tablet cooler",
+        "Smartphone e tablet carregador",
+        "Notebook e laptop",
+        "Notebook e tablet e celular",
+        "Notebook, tablet",
+        "Smartphone S24+ tablet",
+    ],
+)
+def test_anything_less_clear_stays_in_one_niche(title: str) -> None:
+    assert COMBO.classify(title).also is None
+
+
+@pytest.mark.unit
+def test_without_combo_keywords_nothing_is_a_combo() -> None:
+    assert CLASSIFIER.classify("SSD e mouse").also is None
+
+
+@pytest.mark.unit
+def test_a_combo_keyword_must_be_a_keyword_of_the_niche() -> None:
+    with pytest.raises(ValueError, match="combo_keywords"):
+        Niche("tablets", "Tablets", ("tablet",), combo_keywords=("notebook",))
+
+
+@pytest.mark.unit
+def test_the_example_taxonomy_sees_the_owners_combo() -> None:
+    assignment = load_config(EXAMPLES).niche_classifier().classify("Tablet e notebook")
+    assert {assignment.niche, assignment.also} == {"tablets", "notebooks"}

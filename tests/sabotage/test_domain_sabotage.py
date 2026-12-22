@@ -104,6 +104,34 @@ _PRODUCT_KEY_TESTS = (
 
 CATALOG = [
     Defect(
+        "a bonus is taken for the second product of a combo",
+        "src/uirasu/domain/niche.py",
+        "or not _MARKER_WORDS.isdisjoint(words)",
+        "or False",
+        ("tests/unit/test_niche_classifier.py",),
+    ),
+    Defect(
+        "a title side starting with anything counts as a main product",
+        "src/uirasu/domain/niche.py",
+        "if len(head) == len(phrase) and all(map(_word_matches, head, phrase)):",
+        "if _contains(words, frozenset(words), phrase):",
+        ("tests/unit/test_niche_classifier.py",),
+    ),
+    Defect(
+        "a combo reaches only one of its two niche channels",
+        "src/uirasu/app/engine.py",
+        "                also=decision.also,\n",
+        "",
+        ("tests/integration/test_engine.py",),
+    ),
+    Defect(
+        "one channel under two ids receives a combo twice",
+        "src/uirasu/domain/routing.py",
+        "continue  # one channel under two ids never gets the combo twice",
+        "pass",
+        ("tests/unit/test_routing.py",),
+    ),
+    Defect(
         "a compatible device competes with the main product",
         "src/uirasu/domain/primary_product.py",
         'head = _CONTEXT.split(_LEADING_BONUS.sub("", title), maxsplit=1)[0]',
