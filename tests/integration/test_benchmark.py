@@ -70,6 +70,7 @@ def test_recorded_report_is_complete_and_repeatable(capsys: pytest.CaptureFixtur
         rows = dict(zip(scores["labels"], scores["matrix"], strict=True))
         assert {n: sum(rows[n]) for n in truth} == truth
         assert set(scores["labels"]) - set(truth) <= {benchmark.INVALID}
+        assert set(scores) == {"labels", "matrix", "classes"}  # one macro F1, over the 28 Niches
         low, high = stage["macro_f1_ci95"]
         assert 0 <= low <= stage["macro_f1"] <= high <= 1
         assert Decimal(stage["cost_per_thousand_usd"]) == 0
@@ -181,6 +182,36 @@ def test_document_without_markers(tmp_path: Path, capsys: pytest.CaptureFixture[
         capsys, "--llm", "off", "--update-doc", str(path)
     )
     assert path.read_text(encoding="utf-8") == "prose"
+
+
+@pytest.mark.parametrize("name", ["results", "latency"])
+def test_document_with_reversed_markers(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], name: str
+) -> None:
+    start, end = (f"<!-- benchmark:{name}:{edge} -->" for edge in ("start", "end"))
+    text = DOCUMENT.read_text(encoding="utf-8")
+    text = text.replace(start, "<swap>").replace(end, start).replace("<swap>", end)
+    path = tmp_path / "report.md"
+    path.write_text(text, encoding="utf-8")
+    assert f"expected one {start}" in _error(capsys, "--llm", "off", "--update-doc", str(path))
+    assert path.read_text(encoding="utf-8") == text
+
+
+@pytest.mark.parametrize(
+    ("option", "source"), [("--recorded", RECORDED), ("--update-doc", DOCUMENT)]
+)
+def test_paths_stay_in_the_selected_directory(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], option: str, source: Path
+) -> None:
+    folder = tmp_path / "selected"
+    folder.mkdir()
+    outside = tmp_path / source.name
+    outside.write_bytes(source.read_bytes())
+    link = folder / "link"
+    link.symlink_to(outside)
+    for bad in (folder, link, folder / "missing"):
+        assert "expected a regular" in _error(capsys, option, str(bad))
+    assert outside.read_bytes() == source.read_bytes()
 
 
 def _answer(row: Sample, **changes: object) -> object:
@@ -388,10 +419,9 @@ def test_namespace_defaults_are_offline(monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.setattr(llm, "open_gateway", refuse)
     args = Namespace(
         llm="recorded",
-        recorded=RECORDED,
         record=None,
         config=Path("config/examples"),
         price_input=Decimal(0),
         price_output=Decimal(0),
     )
-    assert benchmark.run(args, ROWS).llm_origin is not None
+    assert benchmark.run(args, ROWS, RECORDED).llm_origin is not None
