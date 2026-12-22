@@ -301,6 +301,118 @@ def test_an_alert_port_that_hangs_is_given_up(
 
     with pytest.raises(DeliverySkippedError):
         asyncio.run(bounded())
+    outbox.publisher.alerts = outbox.alerts
+    outbox.skip()
+    assert outbox.alerts.sent == []  # the hour started with the alert that hung
+    outbox.clock.now = T0 + ALERT_COOLDOWN
+    outbox.skip()
+    (alert,) = outbox.alerts.sent
+    assert "último aviso: 3." in alert.body  # and its count was given back
+
+
+@pytest.mark.parametrize("order", [(0, 1), (1, 0)], ids=["first-first", "second-first"])
+@pytest.mark.parametrize(
+    ("answers", "untold"),
+    [((True, True), 0), ((False, True), 1), ((True, False), 2), ((False, False), 3)],
+)
+def test_overlapping_alerts_count_every_skip_once(
+    outbox: Outbox, order: tuple[int, int], answers: tuple[bool, bool], untold: int
+) -> None:
+    """A write that works while an alert is on its way lets a second alert start."""
+
+    class Slow:
+        def __init__(self) -> None:
+            self.sent: list[tuple[OpsAlert, asyncio.Future[bool]]] = []
+            self.started = asyncio.Event()
+
+        async def send(self, alert: OpsAlert) -> bool:
+            answer: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
+            self.sent.append((alert, answer))
+            self.started.set()
+            return await answer
+
+    async def scenario() -> list[str]:
+        slow = Slow()
+        outbox.publisher.alerts = slow
+
+        async def skipped() -> None:
+            with pytest.raises(DeliverySkippedError):
+                await outbox.publisher.publish(outbox.destination, MESSAGE)
+
+        async def start() -> asyncio.Task[None]:
+            slow.started.clear()
+            task = asyncio.create_task(skipped())
+            await asyncio.wait_for(slow.started.wait(), 5)
+            return task
+
+        outbox.cut()
+        first = await start()
+        await skipped()  # within the hour: counted, not told
+        outbox.repair()
+        await outbox.publisher.publish(outbox.destination, MESSAGE)
+        outbox.cut()
+        tasks = (first, await start())
+        for index in order:
+            slow.sent[index][1].set_result(answers[index])
+            await tasks[index]
+        return [alert.body for alert, _ in slow.sent]
+
+    first, second = asyncio.run(scenario())
+    assert "último aviso: 1." in first
+    assert "último aviso: 2." in second
+    outbox.publisher.alerts = outbox.alerts
+    outbox.clock.now = T0 + ALERT_COOLDOWN
+    outbox.skip()
+    assert f"último aviso: {untold + 1}." in outbox.alerts.sent[0].body
+
+
+def test_a_cancelled_alert_gives_its_count_back(outbox: Outbox) -> None:
+    class Cancelled:
+        async def send(self, alert: OpsAlert) -> bool:
+            raise asyncio.CancelledError
+
+    outbox.publisher.alerts = Cancelled()
+    outbox.cut()
+    with pytest.raises(asyncio.CancelledError):
+        outbox.publish()
+    outbox.publisher.alerts = outbox.alerts
+    outbox.clock.now = T0 + ALERT_COOLDOWN
+    outbox.skip()
+    assert "último aviso: 2." in outbox.alerts.sent[0].body
+
+
+def test_two_spellings_of_one_path_share_the_hour_and_the_count(
+    outbox: Outbox, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    outbox.cut()
+    (tmp_path / "link").symlink_to(outbox.path.parent, target_is_directory=True)
+    spellings = [
+        outbox.path,
+        Path("private-folder/offers.jsonl"),
+        Path("private-folder/../private-folder/offers.jsonl"),
+        Path("link/offers.jsonl"),
+    ]
+    for path in spellings:
+        outbox.skip(path)
+    assert len(outbox.alerts.sent) == 1
+    outbox.clock.now = T0 + ALERT_COOLDOWN
+    outbox.skip(spellings[1])
+    assert "último aviso: 4." in outbox.alerts.sent[1].body
+
+
+@pytest.mark.parametrize("error", [OSError("no drive"), RuntimeError("symlink loop")])
+def test_a_path_that_cannot_be_resolved_is_still_skipped_with_an_alert(
+    outbox: Outbox, monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    def unresolvable(self: Path, strict: bool = False) -> Path:
+        raise error
+
+    outbox.cut()
+    monkeypatch.setattr(Path, "resolve", unresolvable)
+    outbox.skip()
+    outbox.skip()
+    assert len(outbox.alerts.sent) == 1
 
 
 def test_every_skip_is_logged_even_without_an_alert_port(
