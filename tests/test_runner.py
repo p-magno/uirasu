@@ -563,3 +563,57 @@ class TestCouponClock:
     def test_a_database_keeps_coupons_in_sqlite(self, tmp_path: Path) -> None:
         engine_with_db, _ = build_engine(DEFAULT_CONFIG, None, tmp_path / "uirasu.db")
         assert isinstance(engine_with_db.coupons, SqliteCouponRepository)
+
+
+class ClosablePublisher(TerminalPublisher):
+    """Records its ``close()`` and whether the event loop was still the one that used it."""
+
+    def __init__(self, error: Exception | None = None) -> None:
+        super().__init__(io.StringIO())
+        self.error = error
+        self.closed: list[bool] = []
+
+    async def close(self) -> None:
+        self.closed.append(asyncio.get_running_loop().is_running())
+        if self.error is not None:
+            raise self.error
+
+
+def run_main_with(
+    monkeypatch: pytest.MonkeyPatch, publisher: TerminalPublisher, *sources: object
+) -> int:
+    built = engine(publisher)
+    monkeypatch.setattr("uirasu.app.runner.build_engine", lambda *_: (built, list(sources)))
+    return main(["--config", str(DEFAULT_CONFIG), "--once"])
+
+
+@pytest.mark.integration
+def test_the_run_closes_its_publishers_at_the_end(monkeypatch: pytest.MonkeyPatch) -> None:
+    publisher = ClosablePublisher()
+
+    assert run_main_with(monkeypatch, publisher, ScriptedSource()) == 0
+    assert publisher.closed == [True]
+
+
+@pytest.mark.integration
+def test_the_run_closes_its_publishers_when_a_source_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    publisher = ClosablePublisher()
+
+    with pytest.raises(ZeroDivisionError):
+        run_main_with(monkeypatch, publisher, ScriptedSource(fail=ZeroDivisionError()))
+    assert publisher.closed == [True]
+
+
+@pytest.mark.integration
+def test_a_failing_close_is_logged_and_never_hides_the_run(
+    monkeypatch: pytest.MonkeyPatch, logs: io.StringIO
+) -> None:
+    monkeypatch.setattr("uirasu.app.runner.configure", lambda: None)
+    publisher = ClosablePublisher(OSError("socket token=abc"))
+
+    assert run_main_with(monkeypatch, publisher, ScriptedSource()) == 0
+    [entry] = [e for e in entries(logs) if e["message"] == "publisher did not close"]
+    assert entry["error_type"] == "OSError"
+    assert "abc" not in logs.getvalue()

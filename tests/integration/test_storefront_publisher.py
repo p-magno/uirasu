@@ -61,6 +61,7 @@ from uirasu.domain.offer import RawOffer
 from uirasu.domain.routing import AlertKind, Destination, DestinationKind
 from uirasu.formatting.catalog import CATALOGS
 from uirasu.gateway.client import EgressHttpGateway
+from uirasu.plugins import load_publisher
 from uirasu.ports.http_client import (
     HttpRequest,
     HttpResponse,
@@ -539,6 +540,7 @@ class TestSecret:
         assert STOREFRONT_SECRET_ENV == "UIRASU_STOREFRONT_SECRET"  # noqa: S105 - only its name
         monkeypatch.setenv(STOREFRONT_SECRET_ENV, SHARED)
         assert isinstance(storefront_publisher(), Publisher)
+        assert isinstance(load_publisher("storefront"), StorefrontPublisher)  # the entry point
 
     @pytest.mark.parametrize("value", [None, "", "x" * 31, " " * 40, "x" * 40 + "\n"])
     def test_a_missing_or_unusable_secret_fails_at_load(
