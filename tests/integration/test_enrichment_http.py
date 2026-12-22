@@ -207,3 +207,34 @@ def test_limit_cancels_the_call_waiting_in_the_gateway(caplog: pytest.LogCapture
         assert "1 calls in progress dropped" in caplog.text
 
     asyncio.run(asyncio.wait_for(scenario(), 10))
+
+
+def test_the_llm_gateway_posts_without_reading_robots() -> None:
+    async def scenario() -> None:
+        paths = []
+
+        async def answer(request: web.Request) -> web.Response:
+            paths.append(request.path)
+            if request.path == "/robots.txt":
+                return web.Response(text="User-agent: *\nDisallow: /")
+            content = json.dumps({"summary": "Nebula", "niche": None, "confidence": None})
+            return web.json_response({"choices": [{"message": {"content": content}}]})
+
+        app = web.Application()
+        app.router.add_route("*", "/{path:.*}", answer)
+        offer = OfferNormalizer(MARKET_BR).normalize(
+            RawOffer("Nebula", "73,15", "example", datetime(2026, 1, 1, tzinfo=UTC))
+        )
+        async with TestServer(app) as server:
+            url = str(server.make_url("/v1"))
+            async with EgressHttpGateway(
+                user_agent="Test",
+                product_token=PRODUCT,
+                loopback_base_url=url,
+                api_base_url=url,
+            ) as gateway:
+                adapter = OpenAICompatible(gateway, EnrichmentConfig(base_url=url), ())
+                assert (await adapter.enrich(offer)).summary == "Nebula"
+        assert paths == ["/v1/chat/completions"]
+
+    asyncio.run(scenario())

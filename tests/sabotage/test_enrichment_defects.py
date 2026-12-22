@@ -13,6 +13,7 @@ pytestmark = [
 PHASE = "tests/integration/test_two_phase_enrichment.py"
 HTTP = "tests/integration/test_enrichment_http.py"
 GUARD = "tests/unit/test_enrichment.py"
+ROBOTS = "tests/sabotage/test_enrichment_robots_sabotage.py"
 DEFECTS = [
     harness.Defect(
         "submit waits for the model",
@@ -24,8 +25,8 @@ DEFECTS = [
     harness.Defect(
         "invented numeric token",
         "src/uirasu/enrichment/guard.py",
-        "if not _numbers(normalized)",
-        "if False and not _numbers(normalized)",
+        "if number not in titled and",
+        "if False and number not in titled and",
         (GUARD,),
     ),
     harness.Defect(
@@ -42,12 +43,47 @@ DEFECTS = [
         '"title": offer.title, "source": offer.source,',
         (HTTP,),
     ),
+    harness.Defect(
+        "revive an ended post during its first publication",
+        "src/uirasu/enrichment/dispatcher.py",
+        " or key in self._ended",
+        "",
+        (PHASE,),
+    ),
+    harness.Defect(
+        "enrich again after a later publication",
+        "src/uirasu/app/engine.py",
+        " and not _has_public_receipt(before)",
+        "",
+        (PHASE,),
+    ),
+    harness.Defect(
+        "let the waiting call out after 429",
+        "src/uirasu/enrichment/dispatcher.py",
+        "sum(call.cancel() for call in self._calls)",
+        "len(self._calls)",
+        (PHASE, HTTP),
+    ),
+    harness.Defect(
+        "redirects inherit the robots.txt exemption",
+        "src/uirasu/gateway/client.py",
+        "robots and (chain or not",
+        "robots and (not",
+        (ROBOTS,),
+    ),
+    harness.Defect(
+        "robots.txt exemption by text prefix",
+        "src/uirasu/gateway/ssrf.py",
+        "(?:/|$)",
+        "",
+        (ROBOTS,),
+    ),
 ]
 
 
 def test_control(tmp_path: Path) -> None:
     harness._copy_tree(tmp_path)
-    result = harness._run_guards(tmp_path, (PHASE, HTTP, GUARD))
+    result = harness._run_guards(tmp_path, (PHASE, HTTP, GUARD, ROBOTS))
     assert result.returncode == 0, harness._tail(result)
 
 

@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from statistics import median
 from time import perf_counter
+from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
@@ -21,6 +22,7 @@ from uirasu.domain.great_deal import SourceComment
 from uirasu.domain.offer import Offer, RawOffer
 from uirasu.enrichment.dispatcher import Dispatcher
 from uirasu.enrichment.openai_compatible import OpenAICompatible
+from uirasu.gateway.client import EgressHttpGateway
 from uirasu.ports.enricher import Enrichment, EnrichmentError, ProviderLimitError
 from uirasu.ports.http_client import HttpResponse
 from uirasu.ports.source import NewComments, SourcePost
@@ -354,5 +356,15 @@ def test_cli_drains_before_exit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
     (tmp_path / "rules" / "enrichment.toml").write_text("enabled=true")
     enrich = AsyncMock(return_value=Enrichment(summary="Nebula"))
     monkeypatch.setattr(OpenAICompatible, "enrich", enrich)
+    options = []
+    create = EgressHttpGateway.__init__
+
+    def spy(self: EgressHttpGateway, **kwargs: Any) -> None:
+        options.append((kwargs.get("api_base_url"), kwargs.get("loopback_base_url")))
+        create(self, **kwargs)
+
+    monkeypatch.setattr(EgressHttpGateway, "__init__", spy)
     assert main(["--config", str(tmp_path / "rules"), "--once"]) == 0
     assert enrich.await_count > 0
+    base = EnrichmentConfig().base_url
+    assert options == [(base, base)]  # the only gateway exempt from robots.txt (ADR 0103)
