@@ -235,6 +235,14 @@ Rode `uv run pytest tests/unit/test_perk_routing.py` para exemplos offline.
 
 ---
 
+## Comparar as regras de produto principal offline
+
+Depois de instalar o projeto, rode `python scripts/evaluate_primary.py` para comparar o
+classificador atual com um avaliador experimental em títulos sintéticos em português. O
+relatório JSON traz as explicações, os ids ambíguos, precisão, revocação, mudanças nas rotas
+de exemplo e latência. Veja a [ADR 0089](docs/adr/0089-offline-primary-product-scoring.md)
+para as limitações. O experimento nunca publica alertas.
+
 ## Licença
 
 Copyright (c) 2026 Pedro Magno. **All Rights Reserved** (código visível, "source-available").

@@ -132,6 +132,20 @@ CATALOG = [
         ("tests/unit/test_routing.py",),
     ),
     Defect(
+        "a compatible device competes with the main product",
+        "src/uirasu/domain/primary_product.py",
+        'head = _CONTEXT.split(_LEADING_BONUS.sub("", title), maxsplit=1)[0]',
+        "head = title",
+        ("tests/unit/test_primary_product.py",),
+    ),
+    Defect(
+        "a leading bonus is taken for the product that is bought",
+        "src/uirasu/domain/primary_product.py",
+        '_LEADING_BONUS.sub("", title)',
+        "title",
+        ("tests/unit/test_primary_product.py",),
+    ),
+    Defect(
         "a gift card loses its face value and shares price history with other values",
         "src/uirasu/domain/product_key.py",
         "    if not _GIFT_CARD_RE.search(text):\n        return None\n",

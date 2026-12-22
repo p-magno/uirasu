@@ -341,25 +341,28 @@ class TestDeduplicator:
         with pytest.raises(ValueError, match="now"):
             dedup.prune(datetime(2026, 12, 1))
 
-    @settings(max_examples=60, deadline=None)
-    @given(
-        st.lists(
-            st.tuples(
-                st.sampled_from(["SSD A", "SSD B"]),
-                st.sampled_from(["10,00", "12,00"]),
-                st.integers(-120, 600),
-            ),
-            max_size=25,
-        )
+
+# A module function, not a method: mutmut runs the suite several times in one process, and
+# Hypothesis refuses a method that comes back bound to another instance (differing executors).
+@settings(max_examples=60, deadline=None)
+@given(
+    st.lists(
+        st.tuples(
+            st.sampled_from(["SSD A", "SSD B"]),
+            st.sampled_from(["10,00", "12,00"]),
+            st.integers(-120, 600),
+        ),
+        max_size=25,
     )
-    def test_it_decides_exactly_like_the_domain_deduplicator(
-        self, sightings: list[tuple[str, str, int]]
-    ) -> None:
-        domain = Deduplicator(window=timedelta(hours=1))
-        sqlite = SqliteDeduplicator(database(), window=timedelta(hours=1))
-        for title, price, minutes in sightings:
-            candidate = offer(title=title, price=price, minutes=minutes)
-            assert sqlite.admit(candidate) == domain.admit(candidate)
+)
+def test_it_decides_exactly_like_the_domain_deduplicator(
+    sightings: list[tuple[str, str, int]],
+) -> None:
+    domain = Deduplicator(window=timedelta(hours=1))
+    sqlite = SqliteDeduplicator(database(), window=timedelta(hours=1))
+    for title, price, minutes in sightings:
+        candidate = offer(title=title, price=price, minutes=minutes)
+        assert sqlite.admit(candidate) == domain.admit(candidate)
 
 
 class TestConnect:
