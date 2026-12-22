@@ -3,7 +3,7 @@
 - **Date:** 2026-12-22
 - **Status:** Accepted
 - **Amends:** ADR 0044 (item 2, what "product" means in a republished Offer)
-- **Relates to:** ADR 0001, ADR 0006, ADR 0033, ADR 0070, ADR 0071
+- **Relates to:** ADR 0001, ADR 0006, ADR 0033, ADR 0070, ADR 0071, ADR 0111
 
 ## Context
 
@@ -45,15 +45,15 @@ question.
 same day the owner decided that an Offer with a doubtful title still reaches the owner's personal
 Destinations and never the channels or the Storefront; no reason was recorded for that either.
 
-## Decided, Not Built Yet
+## How a Doubtful Title Is Handled
 
-The owner decided both points on 2026-12-22; nothing of them is implemented here.
+The owner decided both points on 2026-12-22.
 
 - **Personal-only mark:** the Offer itself carries an optional "personal only" mark. A marked Offer
-  reaches the personal Destinations and never a public one. It comes in a later pull request.
+  reaches the personal Destinations and never a public one (ADR 0111).
 - **Reading a doubtful title:** an AI reads the post and returns the name or "I do not know"; the code
   accepts a name only when every word and every number of it is in the post, and "I do not know" reaches
-  only the owner. Decided, not built; the details go in a later ADR (0111).
+  only the owner. Decided, not built; the details go in a later ADR (0113).
 
 ## Considered Options
 
@@ -67,8 +67,8 @@ The owner decided both points on 2026-12-22; nothing of them is implemented here
 ## Consequences
 
 - Offers whose product cannot be read safely are lost to the public Destinations.
-- Until the mark exists, the only way a Source can hold back a doubtful Offer is not to emit it,
-  which keeps it from the personal Destinations too.
+- A Source that cannot read the product safely marks the Offer as personal only (ADR 0111) instead of
+  dropping it, so the owner still sees it.
 - With invented posts, `tests/unit/test_facts_only_guard.py` checks that source material is never
   shown, by the engine and by each Formatter method, and that a pricing-error phrase in
   `payment_terms` changes the kind without appearing. `tests/sabotage/test_facts_only_sabotage.py`
