@@ -4,10 +4,10 @@ import json
 from pathlib import Path
 
 import pytest
-from uirasu.ml.data import read_data
-from uirasu.ml.metrics import metrics
 
 from uirasu.config.loader import load_config
+from uirasu.ml.data import read_data
+from uirasu.ml.metrics import metrics
 from uirasu.ports.classifier import NicheClassifier
 
 pytest.importorskip("sklearn")

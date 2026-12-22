@@ -4,6 +4,7 @@ import pickle
 from pathlib import Path
 
 import pytest
+
 from uirasu.ml.data import Sample
 from uirasu.ml.metrics import metrics
 
@@ -55,7 +56,8 @@ def test_threshold_to_always_accept_and_test_to_train(tmp_path: Path, model_modu
     model_module.save(pipeline, "niche", path)
     strict = model_module.TrainedNicheClassifier(path, min_confidence=1)
     raw = strict.predict("tablet")
-    assert raw.label == "tablet" and 0.5 < raw.confidence < 1
+    assert raw.label == "tablet"
+    assert 0.5 < raw.confidence < 1
     assert strict.classify("tablet").is_uncategorized
     report = model_module.evaluate(rows, lambda text: "secret")
     assert report["labels"] == ["secret"]

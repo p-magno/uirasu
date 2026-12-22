@@ -10,6 +10,7 @@ from collections import Counter
 from pathlib import Path
 
 import pytest
+
 from uirasu.ml.data import read_data
 
 pytestmark = pytest.mark.unit
