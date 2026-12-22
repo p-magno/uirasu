@@ -328,6 +328,7 @@ class DestinationConfig(_Model):
     kind: Literal["personal", "third_party"]
     publisher: Identifier
     target: Text
+    attribution_tag: Annotated[str, StringConstraints(pattern=r"^[a-z0-9]{1,50}$")] | None = None
 
 
 class RoutingRuleConfig(_Model):
@@ -430,6 +431,15 @@ class _RoutingFile(_Model):
         if len(set(self.single_channel_stores)) != len(self.single_channel_stores):
             raise ValueError("single_channel_stores: a store is listed twice")
         _require_unique((d.id for d in self.destinations), "destinations", "destination")
+        tags: set[str] = set()
+        for index, item in enumerate(self.destinations):
+            if item.attribution_tag in tags:
+                raise ValueError(
+                    f"destinations[{index}].attribution_tag: {item.attribution_tag!r} already"
+                    " names another destination"
+                )
+            if item.attribution_tag is not None:
+                tags.add(item.attribution_tag)
         known = {d.id for d in self.destinations}
         for number, rule in enumerate(self.rules):
             for destination in rule.destinations:
@@ -568,7 +578,11 @@ class UirasuConfig(_Model):
         return Router(
             destinations=tuple(
                 Destination(
-                    id=d.id, kind=DestinationKind(d.kind), publisher=d.publisher, target=d.target
+                    id=d.id,
+                    kind=DestinationKind(d.kind),
+                    publisher=d.publisher,
+                    target=d.target,
+                    attribution_tag=d.attribution_tag,
                 )
                 for d in self.destinations
             ),

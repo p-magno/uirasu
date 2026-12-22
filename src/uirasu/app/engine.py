@@ -155,6 +155,10 @@ class Engine:
     def __post_init__(self) -> None:
         self._publishing: WeakValueDictionary[tuple[str, str], asyncio.Lock] = WeakValueDictionary()
         self._router = self.config.router()
+        # An Affiliator may require something of the Destinations (ADR 0095): fail at load.
+        check = getattr(self.affiliator, "check_destinations", None)
+        if check is not None:
+            check(self._router.destinations)
         if self.subscribers is not None:
             if self.delivery is None:
                 raise ValueError("Subscriber delivery requires shared queues")

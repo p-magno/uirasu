@@ -63,6 +63,7 @@ offer_outbox = "uirasu.adapters.offer_outbox_publisher:offer_outbox_publisher"
 
 [project.entry-points."uirasu.affiliators"]
 example = "uirasu.adapters.example_affiliator:example_affiliator"
+shopee = "uirasu.adapters.shopee_affiliator:shopee_affiliator"
 
 [tool.hatch.version]
 path = "src/uirasu/__init__.py"

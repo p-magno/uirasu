@@ -81,6 +81,11 @@ _PILOT_TESTS = (
 )
 _EVIDENCE_CHAT_TESTS = ("tests/integration/test_evidence_watch_chat.py",)
 _PROVENANCE_TESTS = ("tests/unit/test_source_provenance.py",)
+_SHOPEE_LINK_TESTS = (
+    "tests/unit/test_shopee_affiliator.py",
+    "tests/property/test_shopee_affiliator_properties.py",
+    "tests/integration/test_affiliators.py",
+)
 _OUTBOX_TESTS = (
     "tests/integration/test_offer_outbox.py",
     "tests/unit/test_formatter.py",
@@ -1021,6 +1026,62 @@ CATALOG = [
         "            check_ids(\n",
         "            (lambda *_, **__: None)(\n",
         _OUTBOX_TESTS,
+    ),
+    Defect(
+        "the Shopee origin_link is sent unencoded",
+        "src/uirasu/adapters/shopee_affiliator.py",
+        "quote(url.value, safe='')",
+        "url.value",
+        _SHOPEE_LINK_TESTS,
+    ),
+    Defect(
+        "a Shopee link without an id is still tagged",
+        "src/uirasu/adapters/shopee_affiliator.py",
+        "if self._affiliate_id is None or ",
+        "if ",
+        _SHOPEE_LINK_TESTS,
+    ),
+    Defect(
+        "a link outside Shopee Brazil goes through the Shopee redirect",
+        "src/uirasu/adapters/shopee_affiliator.py",
+        " or url.host not in _BRAZIL_HOSTS:",
+        ":",
+        _SHOPEE_LINK_TESTS,
+    ),
+    Defect(
+        "a Shopee page that is not a product is tagged",
+        "src/uirasu/adapters/shopee_affiliator.py",
+        " or not url.has_native_id",
+        "",
+        _SHOPEE_LINK_TESTS,
+    ),
+    Defect(
+        "a malformed Shopee affiliate id is accepted",
+        "src/uirasu/adapters/shopee_affiliator.py",
+        "if cleaned and not _ID_RE.fullmatch(cleaned):",
+        "if False:",
+        _SHOPEE_LINK_TESTS,
+    ),
+    Defect(
+        "every channel shares one Shopee sub_id",
+        "src/uirasu/adapters/shopee_affiliator.py",
+        "&sub_id={destination.attribution_tag}----",
+        "&sub_id=all----",
+        _SHOPEE_LINK_TESTS,
+    ),
+    Defect(
+        "an untagged channel loads with a Shopee id",
+        "src/uirasu/adapters/shopee_affiliator.py",
+        "        if untagged:\n",
+        "        if False:\n",
+        _SHOPEE_LINK_TESTS,
+    ),
+    Defect(
+        "a Shopee sub_id tag may carry a hyphen",
+        "src/uirasu/domain/routing.py",
+        '_ATTRIBUTION_TAG_RE = re.compile(r"[a-z0-9]{1,50}")',
+        '_ATTRIBUTION_TAG_RE = re.compile(r"[a-z0-9-]{1,50}")',
+        _SHOPEE_LINK_TESTS,
     ),
 ]
 

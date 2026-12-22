@@ -64,6 +64,15 @@ Cada conceito abaixo corresponde diretamente ao [`GLOSSARY.md`](./GLOSSARY.md) e
 
 ---
 
+## Links de afiliado da Shopee
+
+Desligado por padrão. Defina `SHOPEE_AFFILIATE_ID` (só dígitos), dê a cada destino `third_party` do
+`routing.toml` a sua `attribution_tag` (letras minúsculas e dígitos) e rode com
+`--affiliator shopee`. Os links de produto do `shopee.com.br` passam a sair pelo redirecionamento
+documentado pela Shopee, com a etiqueta no `sub_id`; destinos pessoais e outras lojas não mudam
+([ADR 0095](./docs/adr/0095-shopee-links-built-from-the-affiliate-id.md)). O link é só texto: não o
+abra para testar, porque isso conta como clique.
+
 ## Visão geral da arquitetura
 
 O Uirasu usa uma arquitetura hexagonal (portas e adaptadores), com um núcleo puro de dataclasses da biblioteca padrão e zero I/O (`src/uirasu/domain/`) e adaptadores validados nas bordas ([ADR 0013](./docs/adr/0013-dataclass-core-and-pydantic-at-the-edges.md)):

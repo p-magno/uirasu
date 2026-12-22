@@ -128,11 +128,11 @@ async def check_publisher_contract(publisher: Publisher, shown: Callable[[str], 
 async def check_affiliator_contract(affiliator: Affiliator) -> None:
     """affiliate takes a Canonical URL and returns an AffiliateLink."""
     assert isinstance(affiliator, Affiliator)
-    link = await affiliator.affiliate(URL)
+    link = await affiliator.affiliate(URL, PUBLIC)
     assert isinstance(link, AffiliateLink)
     assert link.url.startswith("https://")
     with pytest.raises(TypeError):
-        await affiliator.affiliate(URL.value)  # type: ignore[arg-type]
+        await affiliator.affiliate(URL.value, PUBLIC)  # type: ignore[arg-type]
 
 
 def check_offer_repository_contract(make: Callable[[], OfferRepository]) -> None:
@@ -279,7 +279,7 @@ class StubPublisher:
 class StubAffiliator:
     calls: list[CanonicalUrl] = field(default_factory=list)
 
-    async def affiliate(self, url: CanonicalUrl) -> AffiliateLink:
+    async def affiliate(self, url: CanonicalUrl, destination: Destination) -> AffiliateLink:
         if not isinstance(url, CanonicalUrl):
             raise TypeError("only Canonical URLs are accepted.")
         self.calls.append(url)
@@ -340,7 +340,7 @@ class TestPublishableLink:
 
     def test_an_affiliator_that_returns_text_is_refused(self) -> None:
         class Broken:
-            async def affiliate(self, url: CanonicalUrl) -> str:
+            async def affiliate(self, url: CanonicalUrl, destination: Destination) -> str:
                 return url.value
 
         with pytest.raises(TypeError, match="AffiliateLink"):
