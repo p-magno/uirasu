@@ -4,6 +4,9 @@
 # A rule sends offers of a market, niche ("*" = any) and classification to destinations. Every
 # matching rule applies. `great_deals_only = true` makes a rule apply only to Great Deals (ADR 0030):
 # a general channel gets the very good deals of every niche, while each niche channel gets them all.
+# `attribution_tag` names a channel inside its Affiliate Links, so reports say which channel sold
+# (ADR 0046): lowercase letters and digits, no hyphen, one per destination. With `--affiliator shopee`
+# and SHOPEE_AFFILIATE_ID set, every third-party destination needs one (ADR 0095).
 # `single_channel_stores` lists stores whose affiliate rules forbid the same Offer in two channels for
 # the same audience (ADR 0063): their Great Deals go only to the great-deals-only Destinations, the
 # rest only to their niche channel, and an Offer already in a channel is never added to another.
@@ -28,12 +31,14 @@ target = "resale-radar"
 
 [[destinations]]
 id = "public-general"
+attribution_tag = "general"
 kind = "third_party"
 publisher = "terminal"
 target = "example-general-channel"
 
 [[destinations]]
 id = "public-hardware"
+attribution_tag = "hardware"
 kind = "third_party"
 publisher = "terminal"
 target = "example-hardware-channel"

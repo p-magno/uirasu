@@ -81,6 +81,12 @@ _PILOT_TESTS = (
 )
 _EVIDENCE_CHAT_TESTS = ("tests/integration/test_evidence_watch_chat.py",)
 _PROVENANCE_TESTS = ("tests/unit/test_source_provenance.py",)
+_SHOPEE_LINK_TESTS = (
+    "tests/unit/test_shopee_affiliator.py",
+    "tests/property/test_shopee_affiliator_properties.py",
+    "tests/integration/test_affiliators.py",
+)
+_PREVIEW_TESTS = ("tests/integration/test_clean_preview_url.py",)
 _OUTBOX_TESTS = (
     "tests/integration/test_offer_outbox.py",
     "tests/unit/test_formatter.py",
@@ -103,6 +109,34 @@ _PRODUCT_KEY_TESTS = (
 )
 
 CATALOG = [
+    Defect(
+        "a bonus is taken for the second product of a combo",
+        "src/uirasu/domain/niche.py",
+        "or not _MARKER_WORDS.isdisjoint(words)",
+        "or False",
+        ("tests/unit/test_niche_classifier.py",),
+    ),
+    Defect(
+        "a title side starting with anything counts as a main product",
+        "src/uirasu/domain/niche.py",
+        "if len(head) == len(phrase) and all(map(_word_matches, head, phrase)):",
+        "if _contains(words, frozenset(words), phrase):",
+        ("tests/unit/test_niche_classifier.py",),
+    ),
+    Defect(
+        "a combo reaches only one of its two niche channels",
+        "src/uirasu/app/engine.py",
+        "                also=decision.also,\n",
+        "",
+        ("tests/integration/test_engine.py",),
+    ),
+    Defect(
+        "one channel under two ids receives a combo twice",
+        "src/uirasu/domain/routing.py",
+        "continue  # one channel under two ids never gets the combo twice",
+        "pass",
+        ("tests/unit/test_routing.py",),
+    ),
     Defect(
         "a compatible device competes with the main product",
         "src/uirasu/domain/primary_product.py",
@@ -993,6 +1027,91 @@ CATALOG = [
         "            check_ids(\n",
         "            (lambda *_, **__: None)(\n",
         _OUTBOX_TESTS,
+    ),
+    Defect(
+        "the Shopee origin_link is sent unencoded",
+        "src/uirasu/adapters/shopee_affiliator.py",
+        "quote(url.value, safe='')",
+        "url.value",
+        _SHOPEE_LINK_TESTS,
+    ),
+    Defect(
+        "a Shopee link without an id is still tagged",
+        "src/uirasu/adapters/shopee_affiliator.py",
+        "if self._affiliate_id is None or ",
+        "if ",
+        _SHOPEE_LINK_TESTS,
+    ),
+    Defect(
+        "a link outside Shopee Brazil goes through the Shopee redirect",
+        "src/uirasu/adapters/shopee_affiliator.py",
+        " or url.host not in _BRAZIL_HOSTS:",
+        ":",
+        _SHOPEE_LINK_TESTS,
+    ),
+    Defect(
+        "a Shopee page that is not a product is tagged",
+        "src/uirasu/adapters/shopee_affiliator.py",
+        " or not url.has_native_id",
+        "",
+        _SHOPEE_LINK_TESTS,
+    ),
+    Defect(
+        "a malformed Shopee affiliate id is accepted",
+        "src/uirasu/adapters/shopee_affiliator.py",
+        "if cleaned and not _ID_RE.fullmatch(cleaned):",
+        "if False:",
+        _SHOPEE_LINK_TESTS,
+    ),
+    Defect(
+        "every channel shares one Shopee sub_id",
+        "src/uirasu/adapters/shopee_affiliator.py",
+        "&sub_id={destination.attribution_tag}----",
+        "&sub_id=all----",
+        _SHOPEE_LINK_TESTS,
+    ),
+    Defect(
+        "an untagged channel loads with a Shopee id",
+        "src/uirasu/adapters/shopee_affiliator.py",
+        "        if untagged:\n",
+        "        if False:\n",
+        _SHOPEE_LINK_TESTS,
+    ),
+    Defect(
+        "a Shopee sub_id tag may carry a hyphen",
+        "src/uirasu/domain/routing.py",
+        '_ATTRIBUTION_TAG_RE = re.compile(r"[a-z0-9]{1,50}")',
+        '_ATTRIBUTION_TAG_RE = re.compile(r"[a-z0-9-]{1,50}")',
+        _SHOPEE_LINK_TESTS,
+    ),
+    Defect(
+        "an alert with a tagged link has no clean URL to preview",
+        "src/uirasu/app/engine.py",
+        "            return _clean_preview(message, link, url)\n",
+        "            return message\n",
+        _PREVIEW_TESTS,
+    ),
+    Defect(
+        "a perk with a tagged link has no clean URL to preview",
+        "src/uirasu/app/engine.py",
+        "                link,\n                perk.link,\n",
+        "                perk.link.value,\n                perk.link,\n",
+        _PREVIEW_TESTS,
+    ),
+    Defect(
+        "an edit drops the clean preview URL",
+        "src/uirasu/app/engine.py",
+        "            message = _clean_preview(message, link, stored.offer.url)"
+        "  # type: ignore[arg-type]\n",
+        "",
+        _PREVIEW_TESTS,
+    ),
+    Defect(
+        "the preview URL is the tagged link itself",
+        "src/uirasu/app/engine.py",
+        "replace(message, preview_url=url.value)",
+        "replace(message, preview_url=link + ' ')",
+        _PREVIEW_TESTS,
     ),
 ]
 

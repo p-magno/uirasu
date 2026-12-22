@@ -24,7 +24,7 @@ from uirasu.config.loader import DestinationConfig, WatchRuleConfig, load_config
 from uirasu.demo import DEFAULT_CONFIG
 from uirasu.domain.great_deal import SourceComment
 from uirasu.domain.offer import RawOffer
-from uirasu.domain.routing import AffiliateLink
+from uirasu.domain.routing import AffiliateLink, Destination
 from uirasu.domain.url import CanonicalUrl
 from uirasu.ports.source import NewComments, SourcePost
 
@@ -47,7 +47,7 @@ class Affiliating:
     def __init__(self) -> None:
         self.calls: list[CanonicalUrl] = []
 
-    async def affiliate(self, url: CanonicalUrl) -> AffiliateLink:
+    async def affiliate(self, url: CanonicalUrl, destination: Destination) -> AffiliateLink:
         self.calls.append(url)
         return AffiliateLink(f"{url.value}?tag=mine-20", "amazon")
 
@@ -171,6 +171,64 @@ def test_other_stores_still_reach_general_after_the_community_signal() -> None:
     assert "-> public-general" in out.getvalue()
 
 
+def _combo_engine() -> tuple[Engine, io.StringIO]:
+    """The example configuration with one synthetic channel for notebooks and one for tablets."""
+    hardware = next(d for d in CONFIG.destinations if d.id == "public-hardware")
+    rule = next(r for r in CONFIG.routing_rules if r.niche == "hardware")
+    channels = tuple(
+        hardware.model_copy(update={"id": f"public-{niche}", "target": f"example-{niche}"})
+        for niche in ("notebooks", "tablets")
+    )
+    rules = tuple(
+        rule.model_copy(update={"niche": niche, "destinations": (f"public-{niche}",)})
+        for niche in ("notebooks", "tablets")
+    )
+    config = CONFIG.model_copy(
+        update={
+            "destinations": (*CONFIG.destinations, *channels),
+            "routing_rules": (*CONFIG.routing_rules, *rules),
+            "single_channel_stores": ("shopee",),
+        }
+    )
+    out = io.StringIO()
+    return Engine(config, {"terminal": TerminalPublisher(out)}, InMemoryOfferRepository()), out
+
+
+@pytest.mark.parametrize(
+    ("url", "first", "with_signal"),
+    [
+        (
+            "https://www.kabum.com.br/produto/900003/combo",
+            {"public-notebooks": 1, "public-tablets": 1, "public-general": 0},
+            {"public-notebooks": 1, "public-tablets": 1, "public-general": 1},
+        ),
+        (
+            "https://shopee.com.br/product/123/789",
+            {"public-notebooks": 1, "public-tablets": 0, "public-general": 0},
+            {"public-notebooks": 1, "public-tablets": 0, "public-general": 0},
+        ),
+    ],
+    ids=["both channels", "single-channel store"],
+)
+def test_a_combo_is_published_once_in_each_channel_it_may_reach(
+    url: str, first: dict[str, int], with_signal: dict[str, int]
+) -> None:
+    eng, out = _combo_engine()
+    raw = RawOffer(
+        title="Tablet e notebook", price="199,90", source="example", observed_at=T0, url=url
+    )  # no store given: it comes from the link
+    combo = SourcePost("example", "1", T0, raw)
+    comments = (SourceComment(T0, "comprei"), SourceComment(T0, "peguei"))
+
+    def sent() -> dict[str, int]:
+        return {name: out.getvalue().count(f"-> {name} [") for name in first}
+
+    run(eng.handle(combo), eng.handle(combo))
+    assert sent() == first
+    run(eng.handle(NewComments("example", "1", T0, comments)), eng.handle(combo))
+    assert sent() == with_signal
+
+
 def test_comments_that_are_not_enough_publish_nothing_more() -> None:
     eng, _, out = engine()
     run(eng.handle(post("1")))
@@ -217,7 +275,7 @@ def test_example_affiliator_honours_the_contract() -> None:
 
     asyncio.run(contract.check_affiliator_contract(ExampleAffiliator()))
     with_query = CanonicalUrl.parse("https://loja.example/produto?id=123")
-    link = asyncio.run(ExampleAffiliator().affiliate(with_query))
+    link = asyncio.run(ExampleAffiliator().affiliate(with_query, contract.PUBLIC))
     assert link.url == "https://loja.example/produto?id=123&tag=demo-20"
 
 

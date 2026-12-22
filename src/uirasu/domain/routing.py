@@ -6,7 +6,8 @@ one or more Destinations; ``*`` matches any Niche. Every matching rule applies, 
 receives every Offer of its niche. A rule can be **great deals only** (ADR 0030): it applies only
 when the caller says the Offer is a **Great Deal**, which is how a general channel (a ``*`` rule)
 receives only the very good deals of every niche. No Destination is hardcoded: they all come from
-``routing.toml``.
+``routing.toml``. A combo of two main products (ADR 0094) matches the rules of both Niches, and a
+channel reached by both gets it once.
 
 A **Single-Channel Store** (ADR 0063) is a store whose affiliate rules forbid the same Offer in two
 channels for the same audience (Shopee): its Great Deals reach only the great-deals-only
@@ -49,6 +50,8 @@ __all__ = [
 
 ANY_NICHE = "*"
 _ID_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
+# No hyphen: Shopee splits its sub_id on it (ADR 0095).
+_ATTRIBUTION_TAG_RE = re.compile(r"[a-z0-9]{1,50}")
 
 
 class DestinationKind(StrEnum):
@@ -100,6 +103,7 @@ class Destination:
     kind: DestinationKind
     publisher: str
     target: str
+    attribution_tag: str | None = None
 
     def __post_init__(self) -> None:
         _identifier(self.id, "id")
@@ -108,6 +112,9 @@ class Destination:
         _identifier(self.publisher, "publisher")
         if not isinstance(self.target, str) or not self.target.strip():
             raise ValueError("target must be a non-empty string.")
+        tag = self.attribution_tag
+        if tag is not None and not (isinstance(tag, str) and _ATTRIBUTION_TAG_RE.fullmatch(tag)):
+            raise ValueError(f"attribution_tag must be lowercase letters and digits, got {tag!r}.")
 
     @property
     def is_personal(self) -> bool:
@@ -209,6 +216,7 @@ class Router:
         source: str,
         great_deal: bool = False,
         store: str | None = None,
+        also: str | None = None,
     ) -> tuple[Destination, ...]:
         """Destinations for an alert, in rule order, without repeats.
 
@@ -218,13 +226,17 @@ class Router:
         later (the community signal), routing again with ``great_deal=True`` gives the Destinations
         it adds. For a Single-Channel Store (ADR 0063), at most one third-party Destination is kept:
         the first of a great-deals-only rule, otherwise the first of a rule of this very Niche,
-        otherwise the first one routed.
+        otherwise the first one routed. ``also`` is the second Niche of a combo (ADR 0094): its
+        rules apply too, and two Destinations with the same publisher and target count as one.
         """
         if not isinstance(great_deal, bool):
             raise TypeError(f"great_deal must be a bool, got {type(great_deal).__name__}.")
         if not isinstance(market, Market):
             raise TypeError(f"market must be a Market, got {type(market).__name__}.")
         _identifier(niche, "niche")
+        if also is not None:
+            _identifier(also, "also")
+        niches = (niche,) if also is None else (niche, also)
         if not isinstance(kind, AlertKind):
             raise TypeError(
                 f"kind must be an AlertKind, got {type(kind).__name__}; convert other "
@@ -239,12 +251,19 @@ class Router:
         great_only: list[Destination] = []  # third-party, from great-deals-only rules
         in_niche: list[Destination] = []  # third-party, from rules of this very niche
         for rule in self.rules:
-            if not rule.matches(market, niche, kind, great_deal=great_deal):
+            if not any(rule.matches(market, n, kind, great_deal=great_deal) for n in niches):
                 continue
             for destination_id in rule.destinations:
                 destination = by_id[destination_id]
                 if not (destination.is_personal or republish):
                     continue
+                if also is not None and any(
+                    d != destination
+                    and (d.publisher, d.target.strip())
+                    == (destination.publisher, destination.target.strip())
+                    for d in chosen
+                ):
+                    continue  # one channel under two ids never gets the combo twice
                 if destination not in chosen:
                     chosen.append(destination)
                 if destination.is_personal:

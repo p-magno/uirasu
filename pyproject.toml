@@ -68,6 +68,7 @@ offer_outbox = "uirasu.adapters.offer_outbox_publisher:offer_outbox_publisher"
 
 [project.entry-points."uirasu.affiliators"]
 example = "uirasu.adapters.example_affiliator:example_affiliator"
+shopee = "uirasu.adapters.shopee_affiliator:shopee_affiliator"
 
 [tool.hatch.version]
 path = "src/uirasu/__init__.py"
@@ -149,6 +150,6 @@ output = "coverage.xml"
 source_paths = ["src/uirasu/"]
 pytest_add_cli_args_test_selection = ["tests/"]
 pytest_add_cli_args = ["-q", "-p", "no:cacheprovider"]
-# Tests read files outside src/ (the gate script, the sample configuration), so mutmut must copy
-# them into mutants/ or the run aborts before checking any mutant.
-also_copy = ["scripts/", "config/"]
+# Tests read files outside src/ (the gate script, the sample configuration, the changelog), so mutmut
+# must copy them into mutants/ or the run aborts before checking any mutant.
+also_copy = ["scripts/", "config/", "CHANGELOG.md"]

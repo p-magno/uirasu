@@ -102,6 +102,7 @@ class OfferDeduplicator(Protocol):
 class _Decision:
     classification: OfferClassification
     niche: str
+    also: str | None  # the second niche of a combo (ADR 0094)
     seller: SellerReliability
     alerts: tuple[tuple[AlertKind, Found], ...]
     watch_matches: tuple[WatchMatch, ...] = ()
@@ -154,6 +155,10 @@ class Engine:
     def __post_init__(self) -> None:
         self._publishing: WeakValueDictionary[tuple[str, str], asyncio.Lock] = WeakValueDictionary()
         self._router = self.config.router()
+        # An Affiliator may require something of the Destinations (ADR 0095): fail at load.
+        check = getattr(self.affiliator, "check_destinations", None)
+        if check is not None:
+            check(self._router.destinations)
         if self.subscribers is not None:
             if self.delivery is None:
                 raise ValueError("Subscriber delivery requires shared queues")
@@ -236,11 +241,13 @@ class Engine:
             elif anomaly is not None:
                 suppressed = anomaly
         alerts.append((AlertKind(classification.kind.value), None))
-        niche = self._niches.classify(offer.title).niche
+        assigned = self._niches.classify(offer.title)
+        niche = assigned.niche
         watch_matches = find_watch_matches(offer, self._watches, niche=niche)
         return _Decision(
             classification=classification,
             niche=niche,
+            also=assigned.also,
             seller=seller,
             alerts=tuple(alerts),
             watch_matches=watch_matches,
@@ -286,7 +293,11 @@ class Engine:
             store=perk.link.retailer or event.offer.store,
         ):
             link = await publishable_link(destination, perk.link, self.affiliator)
-            message = self.formatter.perk(perk, link=link, niche=niche, market=self.market)
+            message = _clean_preview(
+                self.formatter.perk(perk, link=link, niche=niche, market=self.market),
+                link,
+                perk.link,
+            )
             publisher = self.publishers[destination.publisher]
             try:
                 await self._send(
@@ -617,7 +628,7 @@ class Engine:
 
         def build() -> AlertMessage:
             # Built again for every attempt: a long queue wait can make the offer stale.
-            return self.formatter.alert(
+            message = self.formatter.alert(
                 offer,
                 kind=kind,
                 link=link,
@@ -630,6 +641,7 @@ class Engine:
                 price_bug=decision.classification.is_possible_price_bug,
                 details=details,
             )
+            return _clean_preview(message, link, url)
 
         build()  # a message that cannot be built never publishes
         alert = _published_alert(kind, found)  # built first: a bad one never publishes
@@ -700,6 +712,7 @@ class Engine:
             for destination in self._router.route(
                 market=offer.market,
                 niche=decision.niche,
+                also=decision.also,
                 kind=kind,
                 source=source,
                 great_deal=great_deal,
@@ -796,6 +809,7 @@ class Engine:
                 details=(*self._watch_details(stored.offer, kind, decision), *details),
                 ended=ended,
             )
+            message = _clean_preview(message, link, stored.offer.url)  # type: ignore[arg-type]
             if await self._edit_publication(
                 where, destination, publication.publication_id, message
             ):
@@ -840,6 +854,11 @@ class Engine:
             )
             return fallback
         return alert.kind, None
+
+
+def _clean_preview(message: AlertMessage, link: str, url: CanonicalUrl) -> AlertMessage:
+    """``message`` with the Canonical URL to preview when ``link`` is not it (ADR 0099)."""
+    return message if link == url.value else replace(message, preview_url=url.value)
 
 
 def _price_observation(offer: Offer, classification: OfferClassification) -> PriceObservation:
