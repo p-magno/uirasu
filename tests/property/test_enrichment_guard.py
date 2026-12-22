@@ -3,6 +3,7 @@
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
+
 from uirasu.enrichment.guard import safe_summary
 
 pytestmark = pytest.mark.property

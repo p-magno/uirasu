@@ -3,11 +3,11 @@
 from pathlib import Path
 
 import pytest
+
 from uirasu.config.enrichment import load_enrichment
+from uirasu.config.loader import ConfigError
 from uirasu.enrichment.guard import safe_summary
 from uirasu.ports.enricher import Enrichment
-
-from uirasu.config.loader import ConfigError
 
 pytestmark = pytest.mark.unit
 
@@ -50,7 +50,7 @@ def test_bad_copy(text: str) -> None:
 def test_optional_config(tmp_path: Path, setting: str) -> None:
     assert not load_enrichment(tmp_path).enabled
     (tmp_path / "enrichment.toml").write_text(setting)
-    with pytest.raises(ConfigError, match="enrichment.toml") as error:
+    with pytest.raises(ConfigError, match=r"enrichment\.toml") as error:
         load_enrichment(tmp_path)
     assert "hidden" not in str(error.value)
 

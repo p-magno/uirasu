@@ -37,6 +37,7 @@ steps above.
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import socket
 import time
 from collections.abc import Awaitable, Callable
@@ -52,7 +53,7 @@ from uirasu.gateway.cache import HttpCache
 from uirasu.gateway.metrics import GatewayMetrics, RequestRecord
 from uirasu.gateway.rate_limit import RateLimiter, retry_after
 from uirasu.gateway.robots import ROBOTS_MAX_BYTES, RobotsGuard
-from uirasu.gateway.ssrf import RedirectPolicy, check_resolved, check_url
+from uirasu.gateway.ssrf import RedirectPolicy, check_resolved, check_url, loopback_origin
 from uirasu.ports.http_client import (
     EgressError,
     HttpRequest,
@@ -79,7 +80,10 @@ _CHUNK = 64 * 1024
 class SsrfSafeResolver(AbstractResolver):
     """Resolves names and refuses the result unless every address is public (ADR 0015)."""
 
-    def __init__(self, inner: AbstractResolver | None = None) -> None:
+    def __init__(
+        self, inner: AbstractResolver | None = None, *, local_port: int | None = None
+    ) -> None:
+        self._local_port = local_port
         self._inner = inner  # the system resolver is built on first use, inside the event loop
 
     async def resolve(
@@ -89,6 +93,13 @@ class SsrfSafeResolver(AbstractResolver):
             self._inner = aiohttp.ThreadedResolver()
         results = await self._inner.resolve(host, port, family)
         # The resolver only knows the host; the gateway re-raises with the URL being requested.
+        if (
+            host == "localhost"
+            and port == self._local_port
+            and results
+            and all(ipaddress.ip_address(result["host"]).is_loopback for result in results)
+        ):
+            return results
         check_resolved(host, [result["host"] for result in results])
         return results
 
@@ -131,6 +142,7 @@ class EgressHttpGateway:
         metrics: GatewayMetrics | None = None,
         redirect_policy: RedirectPolicy | None = None,
         resolver: AbstractResolver | None = None,
+        loopback_base_url: str | None = None,
         max_retries: int = 2,
         max_timeout_seconds: float | None = None,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
@@ -149,7 +161,15 @@ class EgressHttpGateway:
         self._cache = cache if cache is not None else HttpCache()
         self.metrics = metrics if metrics is not None else GatewayMetrics()
         self._policy = redirect_policy if redirect_policy is not None else RedirectPolicy()
-        self._resolver = resolver if resolver is not None else SsrfSafeResolver()
+        self._local_origin = loopback_origin(loopback_base_url) if loopback_base_url else None
+        local_port = None
+        if self._local_origin:
+            local = urlsplit(self._local_origin)
+            if local.hostname == "localhost":
+                local_port = local.port or (443 if local.scheme == "https" else 80)
+        self._resolver = (
+            resolver if resolver is not None else SsrfSafeResolver(local_port=local_port)
+        )
         self._robots = RobotsGuard(product_token=product_token, fetch=self._fetch_robots)
         self._max_retries = max_retries
         if max_timeout_seconds is not None and (
@@ -242,7 +262,7 @@ class EgressHttpGateway:
         truncate: bool = False,
         stop_before: Callable[[str], bool] | None = None,
     ) -> HttpResponse:
-        url = check_url(request.url)
+        url = check_url(request.url, local_origin=self._local_origin)
         chain: list[str] = []
         method, body = request.method, request.body
         headers = {k: v for k, v in request.headers.items() if k != "host"}

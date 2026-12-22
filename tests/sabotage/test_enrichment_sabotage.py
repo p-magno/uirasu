@@ -4,22 +4,23 @@ import asyncio
 from unittest.mock import AsyncMock
 
 import pytest
-from uirasu.enrichment.guard import safe_summary
 
+from uirasu.enrichment.guard import safe_summary
 from uirasu.gateway.client import EgressHttpGateway
 from uirasu.ports.http_client import HttpRequest, HttpResponse, SsrfViolationError
 
+PRODUCT = "Test"
 pytestmark = pytest.mark.sabotage
 LOCAL = "http://127.0.0.1:11434/v1"
 
 
 def test_local_scope() -> None:
     async def scenario() -> None:
-        async with EgressHttpGateway(user_agent="Test", product_token="Test") as ordinary:
+        async with EgressHttpGateway(user_agent="Test", product_token=PRODUCT) as ordinary:
             with pytest.raises(SsrfViolationError):
                 await ordinary.fetch(HttpRequest(LOCAL))
         async with EgressHttpGateway(
-            user_agent="Test", product_token="Test", loopback_base_url=LOCAL
+            user_agent="Test", product_token=PRODUCT, loopback_base_url=LOCAL
         ) as gateway:
             for host in [
                 "127.0.0.2",

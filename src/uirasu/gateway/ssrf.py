@@ -145,7 +145,27 @@ def _is_localhost(host: str) -> bool:
     return name == "localhost" or name.endswith(".localhost")
 
 
-def check_url(url: str) -> str:
+def loopback_origin(url: str) -> str | None:
+    """Recognize only literal loopback or exact localhost, never DNS aliases (ADR 0020)."""
+    parts = urlsplit(url)
+    host = parts.hostname or ""
+    if parts.scheme not in _ALLOWED_SCHEMES or parts.username is not None or "%" in host:
+        return None
+    if host != "localhost":
+        try:
+            if not ipaddress.ip_address(host).is_loopback:
+                return None
+        except ValueError:
+            return None
+    authority = f"[{host}]" if ":" in host else host
+    if parts.port is not None:
+        authority += f":{parts.port}"
+    if authority != parts.netloc.lower():
+        return None
+    return f"{parts.scheme}://{authority}"
+
+
+def check_url(url: str, *, local_origin: str | None = None) -> str:
     """Refuse a URL whose host is a non-public address or a ``localhost`` name.
 
     Returns the URL when it may be requested (its name, if any, still has to pass
@@ -177,6 +197,8 @@ def check_url(url: str) -> str:
         raise SsrfViolationError("URL has an invalid port", url=url) from None
     if port is not None and not 1 <= port <= _MAX_PORT:
         raise SsrfViolationError("URL has an invalid port", url=url)
+    if local_origin is not None and loopback_origin(url) == local_origin:
+        return url
     host, address = _canonical_host(raw_host, url)
     if address is not None and not is_public_address(address):
         raise SsrfViolationError(f"host {raw_host!r} is the non-public address {address}", url=url)

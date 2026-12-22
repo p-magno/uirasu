@@ -8,16 +8,16 @@ from time import perf_counter
 from unittest.mock import AsyncMock
 
 import pytest
-from uirasu.config.enrichment import EnrichmentConfig
 from uirasu.enrichment.dispatcher import Dispatcher
-from uirasu.enrichment.openai_compatible import OpenAICompatible
-from uirasu.ports.enricher import Enrichment, EnrichmentError, ProviderLimitError
 
 from uirasu.adapters.memory_offer_repository import InMemoryOfferRepository
 from uirasu.app.engine import Engine
+from uirasu.config.enrichment import EnrichmentConfig
 from uirasu.config.loader import load_config
 from uirasu.demo import DEFAULT_CONFIG
 from uirasu.domain.offer import RawOffer
+from uirasu.enrichment.openai_compatible import OpenAICompatible
+from uirasu.ports.enricher import Enrichment, EnrichmentError, ProviderLimitError
 from uirasu.ports.http_client import HttpResponse
 from uirasu.ports.source import SourcePost
 
