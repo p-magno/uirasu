@@ -39,9 +39,12 @@ v1\nPOST\n/api/offers\n<timestamp>\n<nonce>\n<lowercase hex SHA-256 of the raw b
 | 401    | `{"error":"unauthorized"}`                         | Any problem with the signature headers; the reason goes only to the log                  |
 | 405    | `{"error":"method_not_allowed"}`                   | Anything but `POST`                                                                      |
 | 409    | `{"error":"replayed"}` or `{"error":"code_taken"}` | The nonce was already used; or the Tracked Link code belongs to another Offer            |
-| 413    | `{"error":"too_large"}`                            | More than 32 KiB                                                                         |
+| 413    | `{"error":"too_large"}`                            | More than 256 KiB                                                                        |
 | 415    | `{"error":"unsupported_media_type"}`               | Not `application/json`                                                                   |
 | 503    | `{"error":"unavailable"}`                          | The database failed (`Retry-After: 60`), or the secret is missing or under 32 characters |
+
+The body is at most 256 KiB of UTF-8. The sender writes text outside ASCII as it is, not as `\u` escapes
+(in Python, `ensure_ascii=False`), which take up to three times as many bytes.
 
 A retry of the same push needs a new timestamp, nonce and signature; the same revision then answers
 `stale`, which means that it is already stored.
@@ -56,6 +59,13 @@ it in this repository:
 npx wrangler d1 migrations apply uirasu --remote   # creates the tables
 npx wrangler secret put PUSH_SECRET                # asks for the value; paste it at the prompt
 ```
+
+After the first deploy, check once that a repeated request is recognised: send the same signed request
+twice, with the same timestamp, nonce and signature, within five minutes. Use a real Offer: what
+is pushed stays stored. The first must answer 200 and
+the second 409 `{"error":"replayed"}`. The Worker tells a repeated nonce from a database failure by the
+text of the D1 error, which the tests see only on the local D1. If the second answers 503 instead,
+nothing was written and no Offer is at risk, but the Worker does not recognise the remote error text.
 
 For `npm run dev`, put an invented value in `worker/.dev.vars` (`PUSH_SECRET=...`), which Git ignores.
 

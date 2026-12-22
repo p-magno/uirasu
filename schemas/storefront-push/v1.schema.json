@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/p-magno/uirasu/blob/main/schemas/storefront-push/v1.schema.json",
   "title": "Storefront push",
-  "description": "Body of POST /api/offers on the Storefront Worker (ADR 0110): the whole Offer as it is now, with a revision number. An edit sends the whole Offer again with the same publication_id and a greater revision. A minor version only adds optional fields, so the Worker ignores fields it does not know; a breaking change bumps the major version of schema_version.",
+  "description": "Body of POST /api/offers on the Storefront Worker (ADR 0110): the whole Offer as it is now, with a revision number. An edit sends the whole Offer again with the same publication_id and a greater revision. The body is at most 256 KiB, in UTF-8; the sender writes text outside ASCII as it is, not as \\u escapes, which take more bytes. Patterns end in $(?!\\n) because in some languages $ alone lets a final line break pass. A minor version only adds optional fields, so the Worker ignores fields it does not know; a breaking change bumps the major version of schema_version.",
   "type": "object",
   "additionalProperties": true,
   "required": [
@@ -28,12 +28,12 @@
     "schema_version": {
       "description": "Semantic version of this schema; the Worker accepts every 1.x.",
       "type": "string",
-      "pattern": "^1\\.[0-9]+\\.[0-9]+$"
+      "pattern": "^1\\.[0-9]+\\.[0-9]+$(?!\\n)"
     },
     "publication_id": {
       "description": "Stable id of the Offer on the Storefront across its revisions.",
       "type": "string",
-      "pattern": "^sf-[0-9a-f]{32}$"
+      "pattern": "^sf-[0-9a-f]{32}$(?!\\n)"
     },
     "revision": {
       "description": "Grows with every push of the same publication_id. The Worker applies a push only when its revision is greater than the stored one.",
@@ -44,13 +44,13 @@
     "destination_id": {
       "description": "The Destination the alert was routed to.",
       "type": "string",
-      "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+      "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$(?!\\n)"
     },
     "pushed_at": {
-      "description": "When the engine built this push, a real calendar date and time in UTC (RFC 3339).",
+      "description": "When the engine built this push, in UTC (RFC 3339). The pattern alone decides: only dates of the calendar pass, and a leap second (:60) does not.",
       "type": "string",
       "format": "date-time",
-      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?Z$"
+      "pattern": "^(?:[0-9]{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12][0-9]|3[01])|(?:0[469]|11)-(?:0[1-9]|[12][0-9]|30)|02-(?:0[1-9]|1[0-9]|2[0-8]))|(?:[0-9]{2}(?:0[48]|[2468][048]|[13579][26])|(?:[02468][048]|[13579][26])00)-02-29)T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.[0-9]{1,9})?Z$(?!\\n)"
     },
     "kind": {
       "description": "What the alert is about: only the kinds meant for a public Destination. A resale_opportunity or a watch_match belongs to a person and is refused.",
@@ -180,9 +180,10 @@
       "maxLength": 1000
     },
     "https_url": {
+      "description": "An https URL on a named host, without credentials, spaces or control characters.",
       "type": "string",
       "maxLength": 1000,
-      "pattern": "^https://[^\\s/]\\S*$"
+      "pattern": "^https://(?:[A-Za-z0-9-]+\\.)+[A-Za-z][A-Za-z0-9-]*(?::[1-5]?[0-9]{1,4})?(?:[/?#][^\\u0000-\\u0020\\u007f-\\u00a0]*)?$(?!\\n)"
     },
     "money": {
       "type": "object",
@@ -201,7 +202,7 @@
         "currency": {
           "description": "ISO 4217 code.",
           "type": "string",
-          "pattern": "^[A-Z]{3}$"
+          "pattern": "^[A-Z]{3}$(?!\\n)"
         }
       }
     },
@@ -261,12 +262,12 @@
           "description": "Store slug of the Tracked Link: lowercase words joined by hyphens (ADR 0090).",
           "type": "string",
           "maxLength": 32,
-          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$(?!\\n)"
         },
         "code": {
           "description": "The 8 letters and digits the engine drew (ADR 0090).",
           "type": "string",
-          "pattern": "^[A-Za-z0-9]{8}$"
+          "pattern": "^[A-Za-z0-9]{8}$(?!\\n)"
         }
       }
     }

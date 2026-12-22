@@ -1,5 +1,8 @@
-/** Largest body the push endpoint reads: 32 KiB (ADR 0110). */
-export const MAX_BODY_BYTES = 32 * 1024;
+/**
+ * Largest body the push endpoint reads: 256 KiB (ADR 0110). The longest message of the Publisher port
+ * with 20 warnings and 20 details, every character of 4 bytes, takes about 190 KiB.
+ */
+export const MAX_BODY_BYTES = 256 * 1024;
 
 /**
  * Reads the raw body, or returns `null` when it is larger than `MAX_BODY_BYTES`. The
@@ -10,7 +13,7 @@ export async function readLimitedBody(request: Request): Promise<Uint8Array<Arra
   if (Number(request.headers.get("Content-Length")) > MAX_BODY_BYTES) {
     return null;
   }
-  const body = new Uint8Array(MAX_BODY_BYTES);
+  const parts: Uint8Array[] = [];
   let length = 0;
   const reader = (request.body as ReadableStream<Uint8Array> | null)?.getReader();
   for (let part = await reader?.read(); part?.done === false; part = await reader?.read()) {
@@ -18,8 +21,14 @@ export async function readLimitedBody(request: Request): Promise<Uint8Array<Arra
       await reader?.cancel();
       return null;
     }
-    body.set(part.value, length);
+    parts.push(part.value);
     length += part.value.byteLength;
   }
-  return body.slice(0, length);
+  const body = new Uint8Array(length);
+  let offset = 0;
+  for (const part of parts) {
+    body.set(part, offset);
+    offset += part.byteLength;
+  }
+  return body;
 }

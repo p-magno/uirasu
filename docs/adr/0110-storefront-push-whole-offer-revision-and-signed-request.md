@@ -62,6 +62,13 @@ under the owner's review in the pull request:
   that.
 - Refusals are `{"error":"<word>"}`. Every 401 is identical and both causes of 503 say `unavailable`;
   the cause goes only to the log, without the secret, the signature or the body.
+- The body is at most 256 KiB. The longest message of the Publisher port with 20 warnings and 20 details,
+  in characters of 4 bytes, takes about 190 KiB. The sender writes text outside ASCII as UTF-8, not as
+  `\u` escapes, which take up to three times as many bytes. The number of warnings and details has no
+  limit of its own.
+- The schema and the Worker accept exactly the same links and times, because the Worker uses the
+  patterns of the schema and a test compares them. A link needs a named host and carries no credentials.
+  A leap second (`:60`), which RFC 3339 allows, is refused on both sides.
 - `kind` accepts `promotion`, `possible_price_bug`, `coupon` and `perk`. A `resale_opportunity` or a
   `watch_match` belongs to a person and answers 400, so a wrong Routing Rule cannot make it public.
 

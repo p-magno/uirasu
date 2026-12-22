@@ -1,4 +1,5 @@
 import { parseTrackedLinkPath, type TrackedLinkPath } from "../tracked-links/path";
+import { PATTERNS } from "./patterns";
 
 // The contract is schemas/storefront-push/v1.schema.json; the tests run every published example
 // through this file, so the two cannot drift apart unnoticed.
@@ -67,31 +68,20 @@ const text: Reader<string> = (value) => {
   return value;
 };
 
-const matching =
-  (pattern: RegExp): Reader<string> =>
-  (value) => {
+const matching = (name: keyof typeof PATTERNS): Reader<string> => {
+  const pattern = new RegExp(PATTERNS[name]);
+  return (value) => {
     check(typeof value === "string" && pattern.test(value));
     return value;
   };
-
-const httpsUrl: Reader<string> = (value) => {
-  const url = text(value);
-  check(/^https:\/\/[^\s/]\S*$/.test(url) && URL.canParse(url));
-  return url;
 };
+
+const httpsPattern = matching("https_url");
+const httpsUrl: Reader<string> = (value) => httpsPattern(text(value));
 
 const positiveInteger: Reader<number> = (value) => {
   check(Number.isSafeInteger(value) && (value as number) >= 1);
   return value as number;
-};
-
-const utcTime: Reader<string> = (value) => {
-  const time = matching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z$/)(value);
-  // A date that does not exist (30 February) is refused or rolled over by the parser.
-  const seconds = time.slice(0, 19);
-  const parsed = new Date(`${seconds}Z`);
-  check(!Number.isNaN(parsed.getTime()) && parsed.toISOString().startsWith(seconds));
-  return time;
 };
 
 const kind: Reader<OfferPush["kind"]> = (value) => {
@@ -115,7 +105,7 @@ const money: Reader<PushedMoney> = (value) => {
   check(Object.keys(fields).length === 2); // the only closed object of the contract
   return {
     amount_minor: positiveInteger(fields.amount_minor),
-    currency: matching(/^[A-Z]{3}$/)(fields.currency),
+    currency: matching("currency")(fields.currency),
   };
 };
 
@@ -155,14 +145,14 @@ export function parsePush(body: Uint8Array): ParsedPush {
     const json = object(parseJson(body));
     const read = <T>(name: keyof OfferPush, reader: Reader<T>): T => {
       field = name;
-      return reader(Object.hasOwn(json, name) ? json[name] : undefined);
+      return reader(json[name]);
     };
     const push: OfferPush = {
-      schema_version: read("schema_version", matching(/^1\.\d+\.\d+$/)),
-      publication_id: read("publication_id", matching(/^sf-[0-9a-f]{32}$/)),
+      schema_version: read("schema_version", matching("schema_version")),
+      publication_id: read("publication_id", matching("publication_id")),
       revision: read("revision", positiveInteger),
-      destination_id: read("destination_id", matching(/^[a-z0-9][a-z0-9_-]{0,63}$/)),
-      pushed_at: read("pushed_at", utcTime),
+      destination_id: read("destination_id", matching("destination_id")),
+      pushed_at: read("pushed_at", matching("pushed_at")),
       kind: read("kind", kind),
       title: read("title", text),
       price_text: read("price_text", text),
