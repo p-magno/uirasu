@@ -37,7 +37,6 @@ steps above.
 from __future__ import annotations
 
 import asyncio
-import ipaddress
 import socket
 import time
 from collections.abc import Awaitable, Callable
@@ -53,7 +52,13 @@ from uirasu.gateway.cache import HttpCache
 from uirasu.gateway.metrics import GatewayMetrics, RequestRecord
 from uirasu.gateway.rate_limit import RateLimiter, retry_after
 from uirasu.gateway.robots import ROBOTS_MAX_BYTES, RobotsGuard
-from uirasu.gateway.ssrf import RedirectPolicy, check_resolved, check_url, loopback_origin
+from uirasu.gateway.ssrf import (
+    RedirectPolicy,
+    check_resolved,
+    check_url,
+    is_loopback_literal,
+    loopback_origin,
+)
 from uirasu.ports.http_client import (
     EgressError,
     HttpRequest,
@@ -93,12 +98,9 @@ class SsrfSafeResolver(AbstractResolver):
             self._inner = aiohttp.ThreadedResolver()
         results = await self._inner.resolve(host, port, family)
         # The resolver only knows the host; the gateway re-raises with the URL being requested.
-        if (
-            host == "localhost"
-            and port == self._local_port
-            and results
-            and all(ipaddress.ip_address(result["host"]).is_loopback for result in results)
-        ):
+        if host == "localhost" and port == self._local_port:
+            if not results or not all(is_loopback_literal(r["host"]) for r in results):
+                raise SsrfViolationError("localhost must resolve only to loopback", url=host)
             return results
         check_resolved(host, [result["host"] for result in results])
         return results

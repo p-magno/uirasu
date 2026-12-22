@@ -45,6 +45,11 @@ def test_bad_copy(text: str) -> None:
         "timeout_seconds=121",
         "pause_seconds=0",
         'base_url="http://user:pass@host.test"',
+        'base_url="http://provider.example/v1"',
+        'base_url="https://provider.example/v1?key=hidden"',
+        'base_url="http://[::1%25lo]:11434"',
+        'base_url="http://192.168.0.2:11434"',
+        'base_url="http://[::ffff:127.0.0.1]:11434"',
         'api_key="hidden"',
         'api_key_env="A B"',
         'model=""',
@@ -65,3 +70,19 @@ def test_probability() -> None:
 
 def test_bare_coupon() -> None:
     assert safe_summary("Use MOON", "Box", "2.50", coupon="Moon") is None
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://provider.example/v1",
+        "http://[::1]:11434/v1",
+        "http://localhost:11434/v1",
+        "http://127.0.0.2:11434/v1",
+    ],
+)
+def test_explicit_endpoint(tmp_path: Path, url: str) -> None:
+    (tmp_path / "enrichment.toml").write_text(f'enabled = true\nbase_url = "{url}/"')
+    config = load_enrichment(tmp_path)
+    assert config.enabled
+    assert config.base_url == url

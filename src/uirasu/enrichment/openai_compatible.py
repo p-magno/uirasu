@@ -6,7 +6,7 @@ import os
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field
 
 from uirasu.config.enrichment import EnrichmentConfig
 from uirasu.domain.offer import Offer
@@ -121,7 +121,7 @@ class OpenAICompatible:
             raise EnrichmentError("Provider refused enrichment.")
         try:
             return self._decode(response, offer)
-        except (ValidationError, ValueError):
+        except ValueError:
             _log.warning("invalid enrichment response")
             raise EnrichmentError("Invalid enrichment response.") from None
 
@@ -130,6 +130,11 @@ class OpenAICompatible:
             raise ValueError("Oversized completion.")
         data = _Completion.model_validate_json(response.body, strict=True)
         output = _Output.model_validate_json(data.choices[0].message.content)
+        credential = os.environ.get(self.config.api_key_env) if self.config.api_key_env else None
+        if credential and any(
+            credential in (value or "") for value in (output.summary, output.niche, data.model)
+        ):
+            raise ValueError("Provider echoed credentials.")
         counts = data.usage
         usage = (
             None
@@ -138,9 +143,9 @@ class OpenAICompatible:
                 data.model or self.config.model, counts.prompt_tokens, counts.completion_tokens
             )
         )
-        summary = safe_summary(output.summary, offer.title, str(offer.price.amount))
-        if summary and offer.coupon and offer.coupon.casefold() in summary.casefold():
-            summary = None
+        summary = safe_summary(
+            output.summary, offer.title, str(offer.price.amount), coupon=offer.coupon
+        )
         return Enrichment(
             output.niche if output.niche in self.niches else None, output.confidence, summary, usage
         )

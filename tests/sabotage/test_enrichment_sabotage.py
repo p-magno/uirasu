@@ -108,7 +108,7 @@ def test_localhost_cannot_resolve_outside_loopback() -> None:
     async def scenario() -> None:
         inner = AsyncMock()
         resolver = SsrfSafeResolver(inner, local_port=11434)
-        for addresses in [["8.8.8.8"], ["127.0.0.1", "10.0.0.1"], []]:
+        for addresses in [["8.8.8.8"], ["::ffff:127.0.0.1"], ["127.0.0.1", "10.0.0.1"], []]:
             inner.resolve.return_value = [{"host": ip} for ip in addresses]
             with pytest.raises(SsrfViolationError):
                 await resolver.resolve("localhost", 11434)

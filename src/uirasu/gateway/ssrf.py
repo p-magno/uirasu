@@ -145,18 +145,27 @@ def _is_localhost(host: str) -> bool:
     return name == "localhost" or name.endswith(".localhost")
 
 
+def is_loopback_literal(host: str) -> bool:
+    """Only 127/8 and ::1, including on Python versions treating mapped addresses as local."""
+    if "%" in host:
+        return False
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    if isinstance(address, ipaddress.IPv6Address):
+        return str(address) == "::1"
+    return address.is_loopback
+
+
 def loopback_origin(url: str) -> str | None:
     """Recognize only literal loopback or exact localhost, never DNS aliases (ADR 0020)."""
     parts = urlsplit(url)
     host = parts.hostname or ""
-    if parts.scheme not in _ALLOWED_SCHEMES or parts.username is not None or "%" in host:
+    if parts.scheme not in _ALLOWED_SCHEMES or parts.username is not None:
         return None
-    if host != "localhost":
-        try:
-            if not ipaddress.ip_address(host).is_loopback:
-                return None
-        except ValueError:
-            return None
+    if host != "localhost" and not is_loopback_literal(host):
+        return None
     authority = f"[{host}]" if ":" in host else host
     if parts.port is not None:
         authority += f":{parts.port}"
