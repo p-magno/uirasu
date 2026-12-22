@@ -1,9 +1,11 @@
 """Offline delivery and OTLP wire checks (ADR 0023)."""
 
 import asyncio
+import json
 import socket
 import subprocess
 import sys
+from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from statistics import median
 from threading import Thread
@@ -11,14 +13,16 @@ from time import perf_counter_ns
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from test_two_phase_enrichment import make_engine, post
+from test_two_phase_enrichment import NOW, make_engine, post
 
 from uirasu.adapters.otel_telemetry import configured
 from uirasu.app.telemetry import InMemoryTracer, NoopTelemetry, TelemetryPort, trace
 from uirasu.config.enrichment import EnrichmentConfig, Price
+from uirasu.domain.great_deal import SourceComment
 from uirasu.enrichment.dispatcher import Dispatcher
 from uirasu.enrichment.openai_compatible import OpenAICompatible
-from uirasu.ports.http_client import HttpResponse
+from uirasu.ports.http_client import HttpRequest, HttpResponse
+from uirasu.ports.source import NewComments
 
 pytestmark = pytest.mark.integration
 BASE = "OTEL_EXPORTER_OTLP_ENDPOINT"
@@ -212,3 +216,89 @@ def test_shutdown_failure(
         raise RuntimeError("original")
     assert "shutdown failed" in caplog.text
     assert "sensitive" not in caplog.text
+
+
+def test_first_publication_from_comments() -> None:
+    async def run() -> None:
+        tracer = InMemoryTracer()
+        client = AsyncMock()
+        client.fetch.return_value = HttpResponse(
+            200,
+            {},
+            json.dumps(
+                {
+                    "choices": [
+                        {"message": {"content": '{"niche":null,"confidence":null,"summary":null}'}}
+                    ],
+                    "usage": {"prompt_tokens": 4, "completion_tokens": 2},
+                }
+            ).encode(),
+            "https://example.org",
+        )
+        config = EnrichmentConfig(prices={"local-model": Price(input="1", output="2")})
+        async with Dispatcher(OpenAICompatible(client, config, ()), config) as dispatcher:
+            engine, publisher = make_engine(dispatcher)
+            engine.telemetry = tracer
+            event = post(1)
+            await engine.handle(replace(event, offer=replace(event.offer, title="Lunar Orbit")))
+            publisher.publish.assert_not_awaited()
+            initial = len(tracer.spans)
+            for text in ("comprei", "peguei"):
+                await engine.handle(NewComments("example", "1", NOW, (SourceComment(NOW, text),)))
+        publisher.publish.assert_awaited_once()
+        client.fetch.assert_awaited_once()
+        assert [s.name for s in tracer.spans[initial:]] == ["offer", "publish", "enrich", "llm"]
+        root, publish, enrich, llm = tracer.spans[initial:]
+        assert publish.parent == enrich.parent == root.ref
+        assert llm.parent == enrich.ref
+        assert llm.attributes["cost_usd"] > 0
+
+    asyncio.run(run())
+
+
+def test_pause_marks_cancelled_peer() -> None:
+    async def run() -> None:
+        started = asyncio.Event()
+        cancelled = asyncio.Event()
+
+        async def fetch(request: HttpRequest) -> HttpResponse:
+            if not started.is_set():
+                started.set()
+                try:
+                    await asyncio.Future()
+                finally:
+                    cancelled.set()
+            return HttpResponse(429, {}, b"", "https://example.org")
+
+        client = AsyncMock()
+        client.fetch.side_effect = fetch
+        tracer = InMemoryTracer()
+        config = EnrichmentConfig(concurrency=2)
+        async with Dispatcher(OpenAICompatible(client, config, ()), config) as dispatcher:
+            engine, _ = make_engine(dispatcher)
+            engine.telemetry = tracer
+            await engine.handle(post(1))
+            await started.wait()
+            await engine.handle(post(2))
+        assert cancelled.is_set()
+        assert [s.attributes.get("paused") for s in tracer.spans if s.name == "enrich"] == [
+            True,
+            True,
+        ]
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("point", ["open", "set", "close"])
+@pytest.mark.parametrize("stop", [KeyboardInterrupt, SystemExit])
+def test_process_exit_propagates(point: str, stop: type[BaseException]) -> None:
+    tracer = MagicMock()
+    scope = tracer.span.return_value
+    target = {
+        "open": scope.__enter__,
+        "set": scope.__enter__.return_value.set,
+        "close": scope.__exit__,
+    }[point]
+    target.side_effect = stop()
+    with pytest.raises(stop), trace("publish", telemetry=tracer):
+        pass
