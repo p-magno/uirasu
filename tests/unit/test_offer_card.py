@@ -12,6 +12,7 @@ import io
 from collections.abc import Mapping
 from datetime import UTC, date, datetime
 from decimal import Decimal
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -21,7 +22,9 @@ import uirasu.media
 from uirasu.adapters.memory_feature_flags import InMemoryFeatureFlags
 from uirasu.domain.coupon import SAO_PAULO, Coupon
 from uirasu.domain.money import MARKET_BR, Money
+from uirasu.domain.offer import OfferNormalizer, RawOffer
 from uirasu.domain.routing import AlertKind
+from uirasu.domain.seller import ReliabilityLevel, SellerReliability
 from uirasu.formatting.catalog import CARD_SECTIONS, NICHE_TAGS
 from uirasu.formatting.formatter import Formatter
 from uirasu.media import (
@@ -39,7 +42,7 @@ from uirasu.media import (
     load_image,
     render_card,
 )
-from uirasu.media.cards import _wrap
+from uirasu.media.cards import _needs_sans, _plate_color, _width, _wrap
 from uirasu.ports.feature_flags import FLAG_OFFER_CARDS
 from uirasu.ports.http_client import (
     HttpRequest,
@@ -322,6 +325,58 @@ def test_other_kinds_get_no_card(kind: AlertKind) -> None:
 def test_an_alert_with_a_warning_gets_the_plain_image() -> None:
     warned = message(warnings=("O preço pode ter mudado; confira na loja.",))
     assert card_text(warned, affiliate=True) is None
+    result = offer_image(FakeHttp(), msg=warned)
+    assert result is not None
+    assert (result.is_card, digest(result.data)) == (False, digest(PNG))
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"details": ("Encerrada: esgotou ou o preço subiu.", "Frete grátis")},
+        {"seller": "Atenção: vendedor com reputação abaixo do mínimo"},
+    ],
+)
+def test_an_ended_promotion_or_a_seller_to_watch_gets_no_card(changes: dict[str, object]) -> None:
+    warned = message(**changes)
+    assert card_text(warned, affiliate=True) is None
+    result = offer_image(FakeHttp(), msg=warned)
+    assert result is not None
+    assert not result.is_card
+
+
+def test_what_the_formatter_writes_for_those_two_stops_the_card() -> None:
+    raw = RawOffer(title="Fone", price="99,90", source="x", observed_at=NOW, url=URL)
+    offer = OfferNormalizer(MARKET_BR).normalize(raw)
+    watched = SellerReliability(ReliabilityLevel.CAUTION, "Few sales.")
+    alert = partial(Formatter().alert, offer, kind=AlertKind.PROMOTION, link=URL)
+    assert card_text(alert(), affiliate=True) is not None
+    assert card_text(alert(ended=True), affiliate=True) is None
+    assert card_text(alert(seller=watched), affiliate=True) is None
+
+
+@pytest.mark.parametrize("empty", ["", "  "])
+def test_an_empty_code_or_percentage_is_refused(empty: str) -> None:
+    code = CardText(title="Cupom", price="10% OFF", coupon=empty, is_coupon=True)
+    percentage = CardText(title="Fone", price="R$ 99,90", discount=empty)
+    for content in (code, percentage):
+        with pytest.raises(CardError):
+            render_card(None, content, STYLE, CardFormat.THREADS)
+
+
+def test_a_percentage_label_is_measured_in_the_font_that_draws_it() -> None:
+    content = CardText(title="Fone", price="R$ 99,90", discount="10%", discount_label="Ωμέγα\nЖ")
+    layout = layout_card(content, STYLE, CardFormat.THREADS, photo=False)
+    for line in layout.texts:
+        if line.role == "discount_label":
+            assert line.sans == _needs_sans(line.text)
+            needed = _width(line.role, line.text, line.size, line.sans)
+            assert line.box[2] - line.box[0] >= needed
+
+
+def test_a_one_pixel_photo_does_not_break_the_plate() -> None:
+    dot = Image.new("RGBA", (1, 1), "white")
+    assert _plate_color(dot, "#ffffff") == "#ffffff"
 
 
 def test_card_text_holds_only_facts_of_the_offer() -> None:

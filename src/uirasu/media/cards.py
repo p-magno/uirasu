@@ -161,15 +161,20 @@ def card_text(
 
     Promotions and Coupons without warnings get one: Perks and Possible Price Bugs wait for a
     design, and resale and watch alerts are personal. A card has no room for a warning, so a
-    warned alert (an ended coupon too) keeps what it had. ``on`` is the day the card is dated;
-    without it there is no date. ``affiliate`` says whether the link published with the card is
-    an Affiliate Link; the card carries no notice either way, because it lives in the channel
-    description (ADR 0097).
+    warned alert keeps what it had: an ended offer or coupon and a seller below the minimum
+    count as warned. ``on`` is the day the card is dated; without it there is no date.
+    ``affiliate`` says whether the link published with the card is an Affiliate Link; the card
+    carries no notice either way, because it lives in the channel description (ADR 0097).
     """
     del affiliate  # part of the contract; nothing on the card depends on it
     if message.warnings:
         return None
     catalog = catalog_for(market.locale)
+    # The formatter writes these two outside ``warnings``.
+    if phrase(catalog, "ended") in message.details:
+        return None
+    if message.seller == phrase(catalog, "seller_caution"):
+        return None
     day = None
     if on is not None:
         month = phrase(catalog, f"month_{on.month}")
@@ -290,9 +295,9 @@ def _printable(text: str) -> str:
 
 
 def _whole(text: str) -> str:
-    """A fact that must be drawn exactly: no character may be left out."""
+    """A fact that must be drawn exactly: not empty, and no character may be left out."""
     cleaned = _printable(text)
-    if cleaned != " ".join(unicodedata.normalize("NFC", text).split()):
+    if not cleaned or cleaned != " ".join(unicodedata.normalize("NFC", text).split()):
         raise CardError(f"the font cannot draw {text!r}")
     return cleaned
 
@@ -442,14 +447,17 @@ def _discount(number: str, label: str | None, wide: bool) -> tuple[int, int, lis
     """The percentage over its two-line label: width, height, and the lines inside."""
     number = _whole(number)
     size, small = (80, 30) if wide else (74, 28)
-    _, top, right, bottom = _font("discount", size, False).getbbox(number, anchor="ls")
+    _, top, right, bottom = _font("discount", size, _needs_sans(number)).getbbox(
+        number, anchor="ls"
+    )
     items = [(0, 0, _sized("discount", number, size, int(right), int(bottom - top)))]
     y = int(bottom - top) + 10
     pitch = round(small * 1.15)
     for text in (label or "").split("\n"):
         if text:
-            width = _width("discount_label", text, small, False)
-            items.append((0, y, _sized("discount_label", text, small, width, pitch)))
+            line = _whole(text)
+            width = _width("discount_label", line, small, _needs_sans(line))
+            items.append((0, y, _sized("discount_label", line, small, width, pitch)))
             y += pitch
     return max(line.box[2] for _, _, line in items), y, items
 
@@ -673,7 +681,7 @@ def _plate_color(picture: Any, panel: str) -> str | tuple[int, ...]:
     width, height = picture.size
     xs, ys = (0, width // 2, width - 1), (0, height // 2, height - 1)
     edges = [picture.getpixel((x, y)) for x in xs for y in ys if x != xs[1] or y != ys[1]]
-    if any(pixel[3] < 255 or min(pixel[:3]) < 250 for pixel in edges):
+    if not edges or any(pixel[3] < 255 or min(pixel[:3]) < 250 for pixel in edges):
         return panel
     return tuple(sorted(pixel[band] for pixel in edges)[len(edges) // 2] for band in range(3))
 

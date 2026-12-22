@@ -39,6 +39,8 @@ DEFECTS = {
     "no size limit": ("images.py", "max_body_bytes=MAX_IMAGE_BYTES", "max_body_bytes=10**9"),
     "no pixel limit": ("images.py", "> MAX_IMAGE_PIXELS", "> 10**12"),
     "warnings on a card": ("cards.py", "if message.warnings:", "if False:"),
+    "ended offer on a card": ("cards.py", '"ended") in message.details', '"ended") in ()'),
+    "seller to watch on a card": ("cards.py", "message.seller == phrase", "None == phrase"),
     "price bug on a card": ("cards.py", "is not AlertKind.PROMOTION", "is None"),
     "lower median shown": ("cards.py", "median.amount > price.amount", "median is not None"),
     "notice back on the card": (
