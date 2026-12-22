@@ -1,7 +1,7 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { escapeHtml, oldLinkPage, STYLE } from "../../src/tracked-links/old-link-page";
-import { text as textOf } from "../page-fixtures";
+import { AFFILIATE_NOTICE, text as textOf } from "../page-fixtures";
 
 const OFFER = {
   title: "Teclado mecânico Exemplo",
@@ -40,7 +40,8 @@ describe("oldLinkPage", () => {
       '<a class="button" href="/example-shop/k3T9xQ2a?go=1" rel="sponsored nofollow noopener">Ver na loja</a>',
     );
     expect(textOf(html)).toBe(
-      "Uirasu Example Shop Teclado mecânico Exemplo R$ 199,90 Publicado em 01/12/2026 O preço pode ter mudado desde a publicação. Confira o valor na loja. Ver na loja",
+      "Uirasu Example Shop Teclado mecânico Exemplo R$ 199,90 Publicado em 01/12/2026 O preço pode ter mudado desde a publicação. Confira o valor na loja. Ver na loja " +
+        AFFILIATE_NOTICE,
     );
   });
 
@@ -73,14 +74,15 @@ describe("oldLinkPage", () => {
 
   it("without the Offer, still names the store, the date and the notice", () => {
     expect(textOf(page(null))).toBe(
-      "Uirasu Example Shop Produto da loja Example Shop Publicado em 01/12/2026 O preço pode ter mudado desde a publicação. Confira o valor na loja. Ver na loja",
+      "Uirasu Example Shop Produto da loja Example Shop Publicado em 01/12/2026 O preço pode ter mudado desde a publicação. Confira o valor na loja. Ver na loja " +
+        AFFILIATE_NOTICE,
     );
     expect(page(null)).toContain("<title>Produto da loja Example Shop · Uirasu</title>");
   });
 
   it("has one main heading, its landmarks, and a list named by its own heading", () => {
     const html = page(OFFER, [OPTION]);
-    for (const tag of ["header", "main", "h1", "section", "ul"]) {
+    for (const tag of ["header", "main", "h1", "section", "ul", "footer"]) {
       expect(html.match(new RegExp(`<${tag}[ >]`, "g")), tag).toHaveLength(1);
       expect(html.match(new RegExp(`</${tag}>`, "g")), tag).toHaveLength(1);
     }
@@ -88,6 +90,16 @@ describe("oldLinkPage", () => {
     expect(name?.[1]).toBe("options");
     expect(name?.[2]).toBe("options");
     expect(html).toMatch(/<\/header>\s*<main>[^]*<h1>[^]*<section[^]*<\/section>\s*<\/main>/);
+  });
+
+  it.each<[string, string]>([
+    ["without options", page()],
+    ["with options", page(OFFER, [OPTION])],
+    ["without the Offer", page(null)],
+  ])("says in its footer that the links are affiliate links: %s", (_name, html) => {
+    expect(html).toMatch(/<\/main>\s*<footer><p>[^<]+<\/p><\/footer>\s*<\/body>/);
+    expect(textOf(html).endsWith(AFFILIATE_NOTICE)).toBe(true);
+    expect(STYLE).toContain("footer{color:#575044;");
   });
 
   it("makes the whole option one touch target of at least 44 px", () => {

@@ -4,7 +4,7 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { handleTrackedLink } from "../../src/tracked-links/handler";
-import { text } from "../page-fixtures";
+import { AFFILIATE_NOTICE, text } from "../page-fixtures";
 
 const NOW = new Date("2026-12-22T12:00:00.000Z");
 const OLD = "2026-12-01T12:00:00.000Z";
@@ -77,7 +77,7 @@ describe("old Tracked Link sabotage", () => {
     expect(html.match(/<\/(h1|title|style)>/g)).toHaveLength(3);
   });
 
-  it("always says that the price may have changed and never that the offer ended", async () => {
+  it("always says that the price may have changed and the links are affiliate, never that the offer ended", async () => {
     await store("oldoldol", OLD);
     await store("newnewne", NEW, { title: "Mouse Exemplo" });
     const pages = [await (await visit("/shop/oldoldol")).text()];
@@ -85,6 +85,7 @@ describe("old Tracked Link sabotage", () => {
     pages.push(await (await visit("/shop/oldoldol")).text());
     for (const html of pages) {
       expect(text(html)).toContain("O preço pode ter mudado");
+      expect(text(html)).toContain(AFFILIATE_NOTICE);
       expect(html).not.toMatch(
         /encerr|acab|esgot|expir|termin|finaliz|indispon|venci|última|corra|aproveite|imperd|\bde R\$/i,
       );
