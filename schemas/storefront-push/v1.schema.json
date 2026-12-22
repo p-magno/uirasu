@@ -182,7 +182,7 @@
     "https_url": {
       "type": "string",
       "maxLength": 1000,
-      "pattern": "^https://[^\\s/]+\\S*$"
+      "pattern": "^https://[^\\s/]\\S*$"
     },
     "money": {
       "type": "object",

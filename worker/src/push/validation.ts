@@ -76,7 +76,7 @@ const matching =
 
 const httpsUrl: Reader<string> = (value) => {
   const url = text(value);
-  check(/^https:\/\/[^\s/]+\S*$/.test(url) && URL.canParse(url));
+  check(/^https:\/\/[^\s/]\S*$/.test(url) && URL.canParse(url));
   return url;
 };
 
