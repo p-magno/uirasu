@@ -66,6 +66,7 @@ markdown_extensions:
 nav:
   - Home: index.md
   - Architecture & Roadmap: architecture.md
+  - Read-only MCP server: mcp-server.md
   - Egress HTTP Gateway: egress-gateway.md
   - Phase 2 enrichment: enrichment.md
   - Design System: DESIGN-SYSTEM.md
