@@ -48,8 +48,8 @@ class BudgetGuard:
         if not self.cap:
             return await provider.enrich(offer)
         price = self.config.prices[name]
-        reserve = price.cost(provider.input_bound(offer), self.config.routing.max_tokens)
-        if not self.ledger.adjust(day, reserve, self.cap):
+        reserve = price.cost(provider.input_bound(offer), self.config.routing.max_output)
+        if not self.ledger.reserve(day, reserve, self.cap):
             if self.warned != day:
                 _log.warning("Daily enrichment budget insufficient on %s UTC", day)
                 self.warned = day
@@ -60,9 +60,7 @@ class BudgetGuard:
             actual = price.cost(result.usage.input_tokens, result.usage.output_tokens)
             if actual > reserve:
                 _log.error("Provider exceeded billed token bound")
-                self.ledger.adjust(day, self.cap - self.ledger.spent(day), self.cap)
-            else:
-                self.ledger.adjust(day, actual - reserve, self.cap)
+            self.ledger.settle(day, actual - reserve)
         return result
 
 
@@ -93,7 +91,7 @@ class ModelRouter:
         self.clock = clock
         self.until = 0.0
         self.locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
-        if classifier is None:
+        if config.routing.local_path and classifier is None:
             _log.warning("Local classifier unavailable, using provider on cache misses")
 
     def _check_pause(self) -> None:
@@ -117,17 +115,24 @@ class ModelRouter:
             cached = self.cache.get(key, self.clock().timestamp())
             if cached:
                 summary = safe_summary(
-                    cached.summary, offer.title, offer.price, market, coupon=offer.coupon
+                    cached.result.summary, offer.title, offer.price, market, coupon=offer.coupon
                 )
+                if (
+                    cached.store
+                    and cached.store != offer.store
+                    and cached.store.casefold() in (summary or "").casefold()
+                ):
+                    summary = None
                 return Enrichment(
-                    cached.niche if cached.niche in self.niches else None,
-                    cached.confidence,
+                    cached.result.niche if cached.result.niche in self.niches else None,
+                    cached.result.confidence,
                     summary,
                 )
             result = await self._route(offer)
             if result is None:
                 return Enrichment()
-            self.cache.put(key, self.clock().timestamp() + self.config.routing.ttl_seconds, result)
+            now = self.clock().timestamp()
+            self.cache.put(key, now, now + self.config.routing.ttl_seconds, offer.store, result)
             return result
 
     async def _call(self, provider: Provider, name: str, offer: Offer) -> Enrichment | None:

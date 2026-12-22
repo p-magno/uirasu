@@ -85,16 +85,18 @@ During a quota pause the router rejects every request. Otherwise it checks
 the Product Key and Market cache first. Entries expire after `ttl_seconds`
 (default 3600). A hit checks the current Niche list and validates the summary
 against the current title, coupon and price again. Rejected fields disappear
-without another request. Concurrent duplicates share a successful result.
+without another request. A different store can reuse the Niche, but a summary
+naming the original store is dropped. Writes remove expired entries. Concurrent duplicates share a successful result.
 
-Set `routing.local_path` relative to the configuration directory to use a
-trained Niche classifier with the `ml` extra. An unavailable classifier logs
+Set `routing.local_path` to an absolute path or a path relative to the configuration
+directory for a trained Niche classifier with the `ml` extra. A configured but unavailable classifier logs
 one warning at startup. A known label with confidence at least
 `local_threshold` (0.9) returns immediately without a summary or token usage.
 Otherwise the router calls `model`. Only missing confidence or a value below
 `escalation_threshold` (0.7) allows one call to `routing.strong` on the same
 endpoint. A normal failure or insufficient budget for that call keeps the
-first result. A quota response at either stage pauses the round.
+first result. The dispatcher applies `timeout_seconds` to the entire offer,
+so a slow strong model can cost the first result too. A quota response at either stage pauses the round.
 
 Loopback needs no prices with the default zero budget. Remote operation
 requires a positive `budget.daily_usd`. For any positive budget, pass
@@ -107,10 +109,12 @@ For example, a 2,000-byte JSON body at USD 1 per million input tokens and
 256 output tokens at USD 3 per million reserve USD 0.002768. With USD 0.002
 left, the router skips that call and warns once per day. Phase 1 continues.
 The bound assumes the provider bills at most one input token per serialized
-byte including chat overhead and honors `max_tokens`. Verify those assumptions
+byte including chat overhead and honors `routing.max_output` (sent as `max_tokens`). Verify those assumptions
 before using a paid endpoint. Reported usage of 800 input and 100 output
 tokens reduces the charge to USD 0.0011. Missing usage, errors, timeouts and
-cancellations retain the full reservation.
+cancellations retain the full reservation. If usage exceeds the reservation,
+the full reported cost counts even above the cap. The balance includes open
+reservations and blocks new calls until another reservation fits.
 
 In the invented `test_synthetic` workload, two products appear three times
 each. One clears the local threshold and neither needs escalation. Six calls

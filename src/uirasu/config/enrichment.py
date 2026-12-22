@@ -36,7 +36,7 @@ class Routing(_Settings):
     local_threshold: float = Field(default=0.9, ge=0, le=1)
     escalation_threshold: float = Field(default=0.7, ge=0, le=1)
     ttl_seconds: int = Field(default=3600, gt=0)
-    max_tokens: int = Field(default=256, gt=0, le=1000000)
+    max_output: int = Field(default=256, gt=0, le=1000000)
 
 
 class Budget(_Settings):
@@ -59,11 +59,14 @@ class EnrichmentConfig(_Settings):
     def validate_budget(self) -> None:
         remote = loopback_origin(self.base_url) is None
         cap = Decimal(self.budget.daily_usd)
-        if self.enabled and remote and not cap:
+        if remote and not cap:
             raise ValueError("Remote enrichment requires positive budget.daily_usd")
         if cap:
             for name in (self.model, self.routing.strong):
-                if name and (name not in self.prices or self.prices[name].cost(1, 1) == 0):
+                if name and (
+                    name not in self.prices
+                    or min(Decimal(self.prices[name].input), Decimal(self.prices[name].output)) <= 0
+                ):
                     raise ValueError(f"Missing positive prices for model {name}")
 
     @field_validator("base_url")

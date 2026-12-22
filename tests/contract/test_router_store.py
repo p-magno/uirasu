@@ -37,7 +37,9 @@ def test_store(persistent: bool, tmp_path: Path) -> None:
     assert store.spent("d") == Decimal(".4")
     assert not store.reserve("d", Decimal(".01"), cap)
     hit = store.get("a", 9)
-    assert hit and hit.store == "moon" and hit.result == Enrichment("star", 0.5, "glow")
+    assert hit is not None
+    assert hit.store == "moon"
+    assert hit.result == Enrichment("star", 0.5, "glow")
     assert store.get("a", 10) is None
     store.put("b", 10, 20, None, Enrichment())
     assert store.get("a", 0) is None

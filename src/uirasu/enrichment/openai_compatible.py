@@ -88,7 +88,7 @@ class OpenAICompatible:
         }
         payload = {
             "model": self.config.model,
-            "max_tokens": self.config.routing.max_tokens,
+            "max_tokens": self.config.routing.max_output,
             "messages": [
                 {"role": "system", "content": _SYSTEM},
                 {"role": "user", "content": json.dumps(facts)},
