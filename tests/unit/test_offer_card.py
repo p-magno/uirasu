@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import hashlib
 import io
 from collections.abc import Mapping
 from datetime import UTC, date, datetime
@@ -70,6 +71,11 @@ def picture(fmt: str = "PNG", size: tuple[int, int] = (600, 500)) -> bytes:
 PNG = picture()
 NOW = datetime(2026, 12, 22, 1, 30, tzinfo=UTC)  # still 21 December in São Paulo
 TODAY = date(2026, 12, 21)
+
+
+def digest(data: bytes) -> str:
+    """Images are compared by this: under CI pytest diffs two unequal ones in full, for minutes."""
+    return hashlib.sha256(data).hexdigest()
 
 
 class FakeHttp:
@@ -172,7 +178,7 @@ def test_no_edit_program_gets_the_plain_image_untouched() -> None:
     result = offer_image(FakeHttp(), program=NO_EDIT)
     assert result is not None
     assert not result.is_card
-    assert result.data == PNG
+    assert digest(result.data) == digest(PNG)
     assert (result.mime, result.width, result.height) == ("image/png", 600, 500)
 
 
@@ -212,7 +218,7 @@ def test_without_a_program_or_an_image_url_the_card_has_no_photo(
         1080,
         1350,
     )
-    assert result.data == without_photo()
+    assert digest(result.data) == digest(without_photo())
     assert http.requests == []
 
 
@@ -245,7 +251,7 @@ def test_urls_outside_the_official_hosts_are_never_requested(url: str) -> None:
     http = FakeHttp()
     result = offer_image(http, url=url)
     assert result is not None
-    assert result.data == without_photo()
+    assert digest(result.data) == digest(without_photo())
     assert http.requests == []
 
 
@@ -270,7 +276,7 @@ def test_urls_outside_the_official_hosts_are_never_requested(url: str) -> None:
 def test_a_bad_answer_gives_the_card_without_a_photo(http: FakeHttp) -> None:
     result = offer_image(http)
     assert result is not None
-    assert result.data == without_photo()
+    assert digest(result.data) == digest(without_photo())
 
 
 def test_a_bad_answer_for_an_alert_that_gets_no_card_gives_no_image() -> None:
@@ -294,7 +300,7 @@ def test_a_tiny_picture_is_sent_plain() -> None:
     small = picture(size=(120, 120))
     result = offer_image(FakeHttp(small))
     assert result is not None
-    assert (result.is_card, result.data) == (False, small)
+    assert (result.is_card, digest(result.data)) == (False, digest(small))
 
 
 @pytest.mark.parametrize(
@@ -725,7 +731,8 @@ def test_a_coupon_card_goes_out_and_no_picture_is_ever_requested_for_it() -> Non
     result = offer_image(http, msg=coupon_message())
     assert result is not None
     assert result.is_card
-    assert result.data == render_card(None, coupon_text(), STYLE, CardFormat.THREADS)
+    expected = render_card(None, coupon_text(), STYLE, CardFormat.THREADS)
+    assert digest(result.data) == digest(expected)
     assert http.requests == []
 
 
@@ -794,7 +801,8 @@ def test_the_service_dates_the_card_with_the_day_in_sao_paulo() -> None:
     assert content is not None
     assert result is not None
     assert content.date == "21 de dezembro"
-    assert result.data == render_card(None, content, STYLE, CardFormat.THREADS)
+    expected = render_card(None, content, STYLE, CardFormat.THREADS)
+    assert digest(result.data) == digest(expected)
 
 
 @pytest.mark.parametrize("card_format", list(CardFormat))
