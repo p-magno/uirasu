@@ -34,8 +34,13 @@ dependencies = [
 cards = [
     "pillow>=12.3",
 ]
+ml = [
+    "scikit-learn>=1.9.1",
+    "skops>=0.16.0",
+]
 dev = [
     "uirasu[cards]",
+    "uirasu[ml]",
     "coverage[toml]>=7.6",
     "hypothesis>=6.100",
     "jsonschema>=4.23",
@@ -152,4 +157,4 @@ pytest_add_cli_args_test_selection = ["tests/"]
 pytest_add_cli_args = ["-q", "-p", "no:cacheprovider"]
 # Tests read files outside src/ (the gate script, the sample configuration, the changelog), so mutmut
 # must copy them into mutants/ or the run aborts before checking any mutant.
-also_copy = ["scripts/", "config/", "CHANGELOG.md"]
+also_copy = ["data/", "scripts/", "config/", "CHANGELOG.md"]
