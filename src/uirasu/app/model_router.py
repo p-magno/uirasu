@@ -9,6 +9,7 @@ from decimal import Decimal
 from typing import Protocol
 from weakref import WeakValueDictionary
 
+from uirasu.app.telemetry import annotate, trace
 from uirasu.config.enrichment import EnrichmentConfig
 from uirasu.domain.offer import Offer
 from uirasu.enrichment.guard import safe_summary
@@ -50,6 +51,7 @@ class BudgetGuard:
         price = self.config.prices[name]
         reserve = price.cost(provider.input_bound(offer), self.config.routing.max_output)
         if not self.ledger.reserve(day, reserve, self.cap):
+            annotate(budget_exhausted=True)
             if self.warned != day:
                 _log.warning("Daily enrichment budget insufficient on %s UTC", day)
                 self.warned = day
@@ -114,6 +116,7 @@ class ModelRouter:
             self._check_pause()
             cached = self.cache.get(key, self.clock().timestamp())
             if cached:
+                annotate(cache_hit=True)
                 summary = safe_summary(
                     cached.result.summary, offer.title, offer.price, market, coupon=offer.coupon
                 )
@@ -148,7 +151,9 @@ class ModelRouter:
     async def _route(self, offer: Offer) -> Enrichment | None:
         routing = self.config.routing
         if self.classifier:
-            prediction = self.classifier.predict(offer.title)
+            with trace("tfidf") as span:
+                prediction = self.classifier.predict(offer.title)
+                span.set(confidence=prediction.confidence)
             if prediction.confidence >= routing.local_threshold and prediction.label in self.niches:
                 return Enrichment(prediction.label, prediction.confidence)
         first = await self._call(self.cheap, self.config.model, offer)
