@@ -57,7 +57,7 @@ from uirasu.domain.coupon import (
 )
 from uirasu.domain.great_deal import SourceComment
 from uirasu.domain.money import MARKET_BR, Market
-from uirasu.domain.niche import UNCATEGORIZED
+from uirasu.domain.niche import UNCATEGORIZED, fill_uncategorized
 from uirasu.domain.offer import Deduplicator, Offer, OfferError, OfferNormalizer, offer_is_product
 from uirasu.domain.resale import ResaleOpportunity, find_resale_opportunities
 from uirasu.domain.routing import AlertKind, Destination
@@ -170,6 +170,7 @@ class Engine:
                 raise ValueError("Subscriber and operator destinations must be separate")
         self._rules = self.config.price_bug_rules()
         self._niches = self.config.niche_classifier()
+        self._niche_ids = frozenset(n.id for n in self._niches.niches)
         self._curated = self.config.curated_items_for_radar()
         self._watches = self.config.watch_rules()
         self._policy = self.config.great_deal_policy()
@@ -242,6 +243,13 @@ class Engine:
                 suppressed = anomaly
         alerts.append((AlertKind(classification.kind.value), None))
         assigned = self._niches.classify(offer.title)
+        if assigned.is_uncategorized and offer.suggested_niche is not None:
+            assigned = fill_uncategorized(assigned, offer.suggested_niche, self._niche_ids)
+            if assigned.is_uncategorized:
+                _log.warning(
+                    "suggested niche is not in the taxonomy, ignored",
+                    extra={"source": offer.source, "suggested_niche": offer.suggested_niche},
+                )
         niche = assigned.niche
         watch_matches = find_watch_matches(offer, self._watches, niche=niche)
         return _Decision(

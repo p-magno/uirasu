@@ -31,6 +31,7 @@ __all__ = [
     "Niche",
     "NicheAssignment",
     "RuleNicheClassifier",
+    "fill_uncategorized",
 ]
 
 UNCATEGORIZED = "uncategorized"
@@ -193,6 +194,15 @@ class NicheAssignment:
     @property
     def is_uncategorized(self) -> bool:
         return self.niche == UNCATEGORIZED
+
+
+def fill_uncategorized(
+    assigned: NicheAssignment, suggested: str | None, known: frozenset[str]
+) -> NicheAssignment:
+    """Use the Source's suggested Niche only when no rule decided and it is ``known`` (ADR 0098)."""
+    if not assigned.is_uncategorized or suggested not in known:
+        return assigned
+    return NicheAssignment(suggested, "suggested by the source")
 
 
 @dataclass(frozen=True, slots=True)

@@ -106,6 +106,7 @@ def _offer_json(offer: Offer) -> str:
             "store": offer.store,
             "coupon": offer.coupon,
             "payment_terms": offer.payment_terms,
+            "suggested_niche": offer.suggested_niche,
         },
         ensure_ascii=False,
         sort_keys=True,
@@ -125,6 +126,7 @@ def _offer(text: str) -> Offer:
         store=data["store"],
         coupon=data["coupon"],
         payment_terms=data["payment_terms"],
+        suggested_niche=data.get("suggested_niche"),  # absent before ADR 0098
     )
 
 

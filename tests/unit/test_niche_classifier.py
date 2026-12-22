@@ -10,7 +10,13 @@ from pathlib import Path
 import pytest
 
 from uirasu.config import ConfigError, load_config
-from uirasu.domain.niche import UNCATEGORIZED, Niche, NicheAssignment, RuleNicheClassifier
+from uirasu.domain.niche import (
+    UNCATEGORIZED,
+    Niche,
+    NicheAssignment,
+    RuleNicheClassifier,
+    fill_uncategorized,
+)
 from uirasu.ports.classifier import NicheClassifier
 
 EXAMPLES = Path(__file__).resolve().parents[2] / "config" / "examples"
@@ -437,3 +443,16 @@ def test_a_combo_keyword_must_be_a_keyword_of_the_niche() -> None:
 def test_the_example_taxonomy_sees_the_owners_combo() -> None:
     assignment = load_config(EXAMPLES).niche_classifier().classify("Tablet e notebook")
     assert {assignment.niche, assignment.also} == {"tablets", "notebooks"}
+
+
+@pytest.mark.unit
+def test_a_suggestion_only_fills_an_uncategorized_assignment() -> None:
+    known = frozenset({"hardware", "pets"})
+    nothing = NicheAssignment(UNCATEGORIZED, "no niche rule matched")
+    decided = NicheAssignment("pets", "matched 'gato'")
+    assert fill_uncategorized(nothing, "hardware", known) == NicheAssignment(
+        "hardware", "suggested by the source"
+    )
+    assert fill_uncategorized(decided, "hardware", known) is decided
+    assert fill_uncategorized(nothing, "unknown", known) is nothing
+    assert fill_uncategorized(nothing, None, known) is nothing
