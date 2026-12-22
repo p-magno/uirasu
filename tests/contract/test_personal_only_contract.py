@@ -130,6 +130,23 @@ def test_twins_are_the_admitted_marked_posts_of_the_window(offers: OfferReposito
         if post_id != "not-admitted":
             offers.mark_admitted("example", post_id)
     offers.add_publication("example", "twin", sent)
+    offers.save("example", "posted-long-ago", T0 - HOUR, offer(0, marked=True))
+    offers.mark_admitted("example", "posted-long-ago")
     (twin,) = offers.personal_only_twins(offer(0, source="other"), HOUR)
     assert twin.post_id == "twin"
     assert twin.publications == (sent,)
+
+
+def test_a_message_belongs_to_the_public_post_that_took_it_over(offers: OfferRepository) -> None:
+    sent = Publication("owner-dm", "msg-1", T0, PublishedAlert(AlertKind.PROMOTION))
+    offers.save("example", "marked", T0, offer(marked=True))
+    offers.add_publication("example", "marked", sent)
+    # Same Destination and id, sent at another time: a Publisher that numbers from 1 again.
+    offers.save("example", "unrelated", T0, offer(asin="B0EXAMPLE2"))
+    later = Publication("owner-dm", "msg-1", T0 + HOUR, sent.alert)
+    offers.add_publication("example", "unrelated", later)
+    assert offers.taken_over_by("example", "marked", sent) is None
+    offers.save("other", "good", T0, offer(source="other"))
+    offers.add_publication("other", "good", sent)
+    assert offers.taken_over_by("example", "marked", sent) == ("other", "good")
+    assert offers.taken_over_by("other", "good", sent) is None

@@ -76,7 +76,7 @@ DEFECTS = {
     ),
     "a marked Perk uses up the public window": (
         ENGINE,
-        "self._perks_published[marked if personal_only else key] = now",
+        "if not personal_only:\n            self._perks_published[key] = now",
         "self._perks_published[key] = now",
         f"{ENGINE_TESTS}::test_a_marked_perk_reaches_only_the_owner_and_leaves_the_channels_open",
     ),
@@ -122,15 +122,27 @@ DEFECTS = {
         "told = {}",
         f"{ENGINE_TESTS}::test_a_good_title_after_a_marked_one_still_reaches_the_channels",
     ),
+    "an edit of the marked post writes the doubtful title back": (
+        ENGINE,
+        "if keeper is not None:",
+        "if False:",
+        f"{ENGINE_TESTS}::test_an_edit_of_the_marked_post_leaves_the_taken_over_message_alone",
+    ),
+    "the owner gets a marked Perk again": (
+        ENGINE,
+        "                if personal_only:\n                    self._perks_published[told] = now\n",
+        "",
+        f"{ENGINE_TESTS}::test_a_marked_perk_reaches_only_the_owner_and_leaves_the_channels_open",
+    ),
     "the price of the twin is recorded twice": (
         ENGINE,
-        "if self._without_twins(offer, recorded) == recorded:",
+        "if not any(self._is_twin(o, decision.twins) for o in recorded):",
         "if True:",
         f"{ENGINE_TESTS}::test_a_good_title_after_a_marked_one_still_reaches_the_channels",
     ),
     "the price of the twin counts as history": (
         ENGINE,
-        "others = self._without_twins(offer, history)",
+        "others = [o for o in history if not self._is_twin(o, twins)]",
         "others = history",
         f"{ENGINE_TESTS}::test_a_marked_price_does_not_count_in_the_decision_about_its_twin",
     ),

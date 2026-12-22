@@ -17,6 +17,7 @@ from typing import Any
 
 import pytest
 
+from uirasu.adapters.memory_offer_repository import InMemoryOfferRepository
 from uirasu.adapters.sqlite_migrations import connect, migrate
 from uirasu.adapters.sqlite_repository import (
     SqliteDeduplicator,
@@ -325,6 +326,63 @@ def test_the_owner_message_is_edited_with_the_good_title(world: World) -> None:
     assert edits == {"msg-1": TITLE, "msg-2": TITLE}
 
 
+def _run(engine: Engine, *events: SourcePost) -> None:
+    async def all_of() -> None:
+        for event in events:
+            await engine.handle(event)
+
+    asyncio.run(all_of())
+
+
+@pytest.mark.parametrize("ended", [False, True])
+def test_an_edit_of_the_marked_post_leaves_the_taken_over_message_alone(
+    world: World, ended: bool
+) -> None:
+    world.handle(post(marked=True))
+    world.handle(post("2", source="other", minutes=10))
+    engine = world.engine()  # a restart
+    assert asyncio.run(engine.add_details("example", "1", ("Resumo.",), ended=ended)) == 0
+    assert world.recorder.edited == []
+    (note,) = engine.notes
+    assert note.startswith("example/1: publication msg-1 not edited")
+    assert "belongs to other/2" in note
+    assert ("the end was not shown" in note) is ended
+    assert asyncio.run(engine.add_details("other", "2", ended=ended)) == 2
+
+
+def test_in_memory_too_the_taken_over_message_belongs_to_the_good_post() -> None:
+    recorder = Recorder()
+    engine = Engine(CONFIG, {"terminal": recorder}, InMemoryOfferRepository(), clock=lambda: T0)
+    _run(engine, post(marked=True), post("2", source="other", minutes=10))
+    assert asyncio.run(engine.add_details("example", "1", ("Resumo.",))) == 0
+    assert recorder.edited == []
+
+
+def test_a_marked_post_still_edits_the_messages_nobody_took_over(world: World) -> None:
+    """The good title went to another price, so the owner's message is still the marked post's."""
+    world.handle(post(marked=True))
+    world.handle(post("2", source="other", minutes=10, price="289,90"))
+    assert asyncio.run(world.engine().add_details("example", "1", ("Resumo.",))) == 1
+
+
+def test_the_twins_are_asked_at_most_once_for_each_offer(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[str] = []
+    real = SqliteOfferRepository.personal_only_twins
+
+    def counting(self: SqliteOfferRepository, offer: Any, window: timedelta) -> Any:
+        asked.append(offer.source)
+        return real(self, offer, window)
+
+    monkeypatch.setattr(SqliteOfferRepository, "personal_only_twins", counting)
+    world.handle(post("0", url="https://www.amazon.com.br/dp/B0EXAMPLE8"))
+    world.handle(post(marked=True))
+    assert asked == []  # no twin: the posts are never searched
+    world.handle(post("2", source="other", minutes=10))
+    assert asked == ["other"]
+
+
 def test_the_owner_gets_the_good_one_when_the_marked_one_was_not_delivered(world: World) -> None:
     world.recorder.rejects = {"owner-dm"}
     world.handle(post(marked=True))
@@ -408,6 +466,15 @@ def test_a_marked_perk_reaches_only_the_owner_and_leaves_the_channels_open(world
         await engine.handle(post("4", marked=True, title=PERK, price=""))
 
     asyncio.run(run())
+    assert sorted(world.recorder.reached) == ["owner-dm", "public-general", "public-hardware"]
+
+
+def test_a_marked_perk_that_was_not_delivered_does_not_silence_the_good_one(world: World) -> None:
+    engine = world.engine()
+    world.recorder.rejects = {"owner-dm"}
+    _run(engine, post("1", marked=True, title=PERK, price=""))
+    world.recorder.rejects = set()
+    _run(engine, post("2", title=PERK, price=""))
     assert sorted(world.recorder.reached) == ["owner-dm", "public-general", "public-hardware"]
 
 
