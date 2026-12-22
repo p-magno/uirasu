@@ -48,3 +48,4 @@ dora-report.json
 
 # Local runtime state: the Offer Outbox of the sample configuration (ADR 0091) and other state files
 /state/
+*.skops

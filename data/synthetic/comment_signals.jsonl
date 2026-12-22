@@ -1,0 +1,180 @@
+{"id": "out_of_stock-00-0", "text": "acabou aqui", "signal": "out_of_stock", "group": "out_of_stock-00", "split": "train"}
+{"id": "out_of_stock-00-1", "text": "aff... acabou aqui", "signal": "out_of_stock", "group": "out_of_stock-00", "split": "train"}
+{"id": "out_of_stock-00-2", "text": "acabou aqui mesmo", "signal": "out_of_stock", "group": "out_of_stock-00", "split": "train"}
+{"id": "out_of_stock-01-0", "text": "sem estoque na loja", "signal": "out_of_stock", "group": "out_of_stock-01", "split": "test"}
+{"id": "out_of_stock-01-1", "text": "ei sem estoque na loja", "signal": "out_of_stock", "group": "out_of_stock-01", "split": "test"}
+{"id": "out_of_stock-01-2", "text": "sem estoque na loja 👀", "signal": "out_of_stock", "group": "out_of_stock-01", "split": "test"}
+{"id": "out_of_stock-02-0", "text": "não tem mais unidades", "signal": "out_of_stock", "group": "out_of_stock-02", "split": "train"}
+{"id": "out_of_stock-02-1", "text": "aff... nao tem mais unidades", "signal": "out_of_stock", "group": "out_of_stock-02", "split": "train"}
+{"id": "out_of_stock-02-2", "text": "não tem mais unidades gente", "signal": "out_of_stock", "group": "out_of_stock-02", "split": "train"}
+{"id": "out_of_stock-03-0", "text": "já esgotou", "signal": "out_of_stock", "group": "out_of_stock-03", "split": "train"}
+{"id": "out_of_stock-03-1", "text": "aff... ja esgotou", "signal": "out_of_stock", "group": "out_of_stock-03", "split": "train"}
+{"id": "out_of_stock-03-2", "text": "já esgotou 👀", "signal": "out_of_stock", "group": "out_of_stock-03", "split": "train"}
+{"id": "out_of_stock-04-0", "text": "produto indisponível", "signal": "out_of_stock", "group": "out_of_stock-04", "split": "train"}
+{"id": "out_of_stock-04-1", "text": "aff... produto indisponivel", "signal": "out_of_stock", "group": "out_of_stock-04", "split": "train"}
+{"id": "out_of_stock-04-2", "text": "produto indisponível mesmo", "signal": "out_of_stock", "group": "out_of_stock-04", "split": "train"}
+{"id": "out_of_stock-05-0", "text": "zerou o estoque", "signal": "out_of_stock", "group": "out_of_stock-05", "split": "train"}
+{"id": "out_of_stock-05-1", "text": "rapaz, zerou o estoque", "signal": "out_of_stock", "group": "out_of_stock-05", "split": "train"}
+{"id": "out_of_stock-05-2", "text": "zerou o estoque viu", "signal": "out_of_stock", "group": "out_of_stock-05", "split": "train"}
+{"id": "out_of_stock-06-0", "text": "última unidade vendida", "signal": "out_of_stock", "group": "out_of_stock-06", "split": "train"}
+{"id": "out_of_stock-06-1", "text": "aff... ultima unidade vendida", "signal": "out_of_stock", "group": "out_of_stock-06", "split": "train"}
+{"id": "out_of_stock-06-2", "text": "última unidade vendida ...", "signal": "out_of_stock", "group": "out_of_stock-06", "split": "train"}
+{"id": "out_of_stock-07-0", "text": "sumiu do carrinho por falta de estoque", "signal": "out_of_stock", "group": "out_of_stock-07", "split": "train"}
+{"id": "out_of_stock-07-1", "text": "aff... sumiu do carrinho por falta de estoque", "signal": "out_of_stock", "group": "out_of_stock-07", "split": "train"}
+{"id": "out_of_stock-07-2", "text": "sumiu do carrinho por falta de estoque gente", "signal": "out_of_stock", "group": "out_of_stock-07", "split": "train"}
+{"id": "out_of_stock-08-0", "text": "estoque acabou na minha cidade", "signal": "out_of_stock", "group": "out_of_stock-08", "split": "test"}
+{"id": "out_of_stock-08-1", "text": "olha, estoque acabou na minha cidade", "signal": "out_of_stock", "group": "out_of_stock-08", "split": "test"}
+{"id": "out_of_stock-08-2", "text": "estoque acabou na minha cidade gente", "signal": "out_of_stock", "group": "out_of_stock-08", "split": "test"}
+{"id": "out_of_stock-09-0", "text": "esgotado no site", "signal": "out_of_stock", "group": "out_of_stock-09", "split": "train"}
+{"id": "out_of_stock-09-1", "text": "aqui esgotado no site", "signal": "out_of_stock", "group": "out_of_stock-09", "split": "train"}
+{"id": "out_of_stock-09-2", "text": "esgotado no site viu", "signal": "out_of_stock", "group": "out_of_stock-09", "split": "train"}
+{"id": "out_of_stock-10-0", "text": "não sobrou nenhum", "signal": "out_of_stock", "group": "out_of_stock-10", "split": "train"}
+{"id": "out_of_stock-10-1", "text": "rapaz, nao sobrou nenhum", "signal": "out_of_stock", "group": "out_of_stock-10", "split": "train"}
+{"id": "out_of_stock-10-2", "text": "não sobrou nenhum mesmo", "signal": "out_of_stock", "group": "out_of_stock-10", "split": "train"}
+{"id": "out_of_stock-11-0", "text": "não tem pra entrega nem retirada", "signal": "out_of_stock", "group": "out_of_stock-11", "split": "test"}
+{"id": "out_of_stock-11-1", "text": "gente nao tem pra entrega nem retirada", "signal": "out_of_stock", "group": "out_of_stock-11", "split": "test"}
+{"id": "out_of_stock-11-2", "text": "NÃO TEM PRA ENTREGA NEM RETIRADA!!", "signal": "out_of_stock", "group": "out_of_stock-11", "split": "test"}
+{"id": "out_of_stock-12-0", "text": "acabou antes de pagar", "signal": "out_of_stock", "group": "out_of_stock-12", "split": "train"}
+{"id": "out_of_stock-12-1", "text": "ei acabou antes de pagar", "signal": "out_of_stock", "group": "out_of_stock-12", "split": "train"}
+{"id": "out_of_stock-12-2", "text": "acabou antes de pagar viu", "signal": "out_of_stock", "group": "out_of_stock-12", "split": "train"}
+{"id": "out_of_stock-13-0", "text": "tudo vendido", "signal": "out_of_stock", "group": "out_of_stock-13", "split": "train"}
+{"id": "out_of_stock-13-1", "text": "aqui tudo vendido", "signal": "out_of_stock", "group": "out_of_stock-13", "split": "train"}
+{"id": "out_of_stock-13-2", "text": "tudo vendido gente", "signal": "out_of_stock", "group": "out_of_stock-13", "split": "train"}
+{"id": "out_of_stock-14-0", "text": "aparece sem saldo em estoque", "signal": "out_of_stock", "group": "out_of_stock-14", "split": "train"}
+{"id": "out_of_stock-14-1", "text": "aqui aparece sem saldo em estoque", "signal": "out_of_stock", "group": "out_of_stock-14", "split": "train"}
+{"id": "out_of_stock-14-2", "text": "aparece sem saldo em estoque gente", "signal": "out_of_stock", "group": "out_of_stock-14", "split": "train"}
+{"id": "out_of_stock-15-0", "text": "esgotou até o azul", "signal": "out_of_stock", "group": "out_of_stock-15", "split": "test"}
+{"id": "out_of_stock-15-1", "text": "gente esgotou ate o azul", "signal": "out_of_stock", "group": "out_of_stock-15", "split": "test"}
+{"id": "out_of_stock-15-2", "text": "esgotou até o azul gente", "signal": "out_of_stock", "group": "out_of_stock-15", "split": "test"}
+{"id": "out_of_stock-16-0", "text": "não restou uma peça", "signal": "out_of_stock", "group": "out_of_stock-16", "split": "train"}
+{"id": "out_of_stock-16-1", "text": "rapaz, nao restou uma peca", "signal": "out_of_stock", "group": "out_of_stock-16", "split": "train"}
+{"id": "out_of_stock-16-2", "text": "não restou uma peça 👀", "signal": "out_of_stock", "group": "out_of_stock-16", "split": "train"}
+{"id": "out_of_stock-17-0", "text": "estoque zerado no app", "signal": "out_of_stock", "group": "out_of_stock-17", "split": "test"}
+{"id": "out_of_stock-17-1", "text": "pessoal estoque zerado no app", "signal": "out_of_stock", "group": "out_of_stock-17", "split": "test"}
+{"id": "out_of_stock-17-2", "text": "estoque zerado no app 👀", "signal": "out_of_stock", "group": "out_of_stock-17", "split": "test"}
+{"id": "out_of_stock-18-0", "text": "botão diz indisponível", "signal": "out_of_stock", "group": "out_of_stock-18", "split": "train"}
+{"id": "out_of_stock-18-1", "text": "pessoal botao diz indisponivel", "signal": "out_of_stock", "group": "out_of_stock-18", "split": "train"}
+{"id": "out_of_stock-18-2", "text": "botão diz indisponível ...", "signal": "out_of_stock", "group": "out_of_stock-18", "split": "train"}
+{"id": "out_of_stock-19-0", "text": "acabaram todas as cores", "signal": "out_of_stock", "group": "out_of_stock-19", "split": "train"}
+{"id": "out_of_stock-19-1", "text": "aff... acabaram todas as cores", "signal": "out_of_stock", "group": "out_of_stock-19", "split": "train"}
+{"id": "out_of_stock-19-2", "text": "acabaram todas as cores 👀", "signal": "out_of_stock", "group": "out_of_stock-19", "split": "train"}
+{"id": "sarcasm-00-0", "text": "que pechincha só que não", "signal": "sarcasm", "group": "sarcasm-00", "split": "train"}
+{"id": "sarcasm-00-1", "text": "pessoal que pechincha so que nao", "signal": "sarcasm", "group": "sarcasm-00", "split": "train"}
+{"id": "sarcasm-00-2", "text": "que pechincha só que não mesmo", "signal": "sarcasm", "group": "sarcasm-00", "split": "train"}
+{"id": "sarcasm-01-0", "text": "tá barato igual ouro", "signal": "sarcasm", "group": "sarcasm-01", "split": "train"}
+{"id": "sarcasm-01-1", "text": "aff... ta barato igual ouro", "signal": "sarcasm", "group": "sarcasm-01", "split": "train"}
+{"id": "sarcasm-01-2", "text": "tá barato igual ouro gente", "signal": "sarcasm", "group": "sarcasm-01", "split": "train"}
+{"id": "sarcasm-02-0", "text": "só vender um rim", "signal": "sarcasm", "group": "sarcasm-02", "split": "train"}
+{"id": "sarcasm-02-1", "text": "ei so vender um rim", "signal": "sarcasm", "group": "sarcasm-02", "split": "train"}
+{"id": "sarcasm-02-2", "text": "só vender um rim ...", "signal": "sarcasm", "group": "sarcasm-02", "split": "train"}
+{"id": "sarcasm-03-0", "text": "promoção pela metade do dobro", "signal": "sarcasm", "group": "sarcasm-03", "split": "train"}
+{"id": "sarcasm-03-1", "text": "aqui promocao pela metade do dobro", "signal": "sarcasm", "group": "sarcasm-03", "split": "train"}
+{"id": "sarcasm-03-2", "text": "promoção pela metade do dobro 👀", "signal": "sarcasm", "group": "sarcasm-03", "split": "train"}
+{"id": "sarcasm-04-0", "text": "amei pagar mais caro", "signal": "sarcasm", "group": "sarcasm-04", "split": "test"}
+{"id": "sarcasm-04-1", "text": "rapaz, amei pagar mais caro", "signal": "sarcasm", "group": "sarcasm-04", "split": "test"}
+{"id": "sarcasm-04-2", "text": "amei pagar mais caro gente", "signal": "sarcasm", "group": "sarcasm-04", "split": "test"}
+{"id": "sarcasm-05-0", "text": "de graça por esse preço né", "signal": "sarcasm", "group": "sarcasm-05", "split": "train"}
+{"id": "sarcasm-05-1", "text": "aff... de graca por esse preco ne", "signal": "sarcasm", "group": "sarcasm-05", "split": "train"}
+{"id": "sarcasm-05-2", "text": "de graça por esse preço né ...", "signal": "sarcasm", "group": "sarcasm-05", "split": "train"}
+{"id": "sarcasm-06-0", "text": "só falta ganhar na loteria", "signal": "sarcasm", "group": "sarcasm-06", "split": "train"}
+{"id": "sarcasm-06-1", "text": "pessoal so falta ganhar na loteria", "signal": "sarcasm", "group": "sarcasm-06", "split": "train"}
+{"id": "sarcasm-06-2", "text": "só falta ganhar na loteria mesmo", "signal": "sarcasm", "group": "sarcasm-06", "split": "train"}
+{"id": "sarcasm-07-0", "text": "descontão de um centavo kkk", "signal": "sarcasm", "group": "sarcasm-07", "split": "train"}
+{"id": "sarcasm-07-1", "text": "aff... descontao de um centavo kkk", "signal": "sarcasm", "group": "sarcasm-07", "split": "train"}
+{"id": "sarcasm-07-2", "text": "descontão de um centavo kkk gente", "signal": "sarcasm", "group": "sarcasm-07", "split": "train"}
+{"id": "sarcasm-08-0", "text": "que oferta maravilhosa pra loja", "signal": "sarcasm", "group": "sarcasm-08", "split": "test"}
+{"id": "sarcasm-08-1", "text": "aff... que oferta maravilhosa pra loja", "signal": "sarcasm", "group": "sarcasm-08", "split": "test"}
+{"id": "sarcasm-08-2", "text": "que oferta maravilhosa pra loja gente", "signal": "sarcasm", "group": "sarcasm-08", "split": "test"}
+{"id": "sarcasm-09-0", "text": "baratinho para bilionário", "signal": "sarcasm", "group": "sarcasm-09", "split": "train"}
+{"id": "sarcasm-09-1", "text": "pessoal baratinho para bilionario", "signal": "sarcasm", "group": "sarcasm-09", "split": "train"}
+{"id": "sarcasm-09-2", "text": "BARATINHO PARA BILIONÁRIO!!", "signal": "sarcasm", "group": "sarcasm-09", "split": "train"}
+{"id": "sarcasm-10-0", "text": "claro vou levar cem kkk", "signal": "sarcasm", "group": "sarcasm-10", "split": "train"}
+{"id": "sarcasm-10-1", "text": "aqui claro vou levar cem kkk", "signal": "sarcasm", "group": "sarcasm-10", "split": "train"}
+{"id": "sarcasm-10-2", "text": "claro vou levar cem kkk mesmo", "signal": "sarcasm", "group": "sarcasm-10", "split": "train"}
+{"id": "sarcasm-11-0", "text": "preço de banana banhada a ouro", "signal": "sarcasm", "group": "sarcasm-11", "split": "train"}
+{"id": "sarcasm-11-1", "text": "aqui preco de banana banhada a ouro", "signal": "sarcasm", "group": "sarcasm-11", "split": "train"}
+{"id": "sarcasm-11-2", "text": "preço de banana banhada a ouro viu", "signal": "sarcasm", "group": "sarcasm-11", "split": "train"}
+{"id": "sarcasm-12-0", "text": "até parece promoção", "signal": "sarcasm", "group": "sarcasm-12", "split": "test"}
+{"id": "sarcasm-12-1", "text": "aff... ate parece promocao", "signal": "sarcasm", "group": "sarcasm-12", "split": "test"}
+{"id": "sarcasm-12-2", "text": "até parece promoção mesmo", "signal": "sarcasm", "group": "sarcasm-12", "split": "test"}
+{"id": "sarcasm-13-0", "text": "super desconto negativo", "signal": "sarcasm", "group": "sarcasm-13", "split": "test"}
+{"id": "sarcasm-13-1", "text": "pessoal super desconto negativo", "signal": "sarcasm", "group": "sarcasm-13", "split": "test"}
+{"id": "sarcasm-13-2", "text": "super desconto negativo 👀", "signal": "sarcasm", "group": "sarcasm-13", "split": "test"}
+{"id": "sarcasm-14-0", "text": "tão barato que vou financiar em mil vezes", "signal": "sarcasm", "group": "sarcasm-14", "split": "train"}
+{"id": "sarcasm-14-1", "text": "aff... tao barato que vou financiar em mil vezes", "signal": "sarcasm", "group": "sarcasm-14", "split": "train"}
+{"id": "sarcasm-14-2", "text": "tão barato que vou financiar em mil vezes 👀", "signal": "sarcasm", "group": "sarcasm-14", "split": "train"}
+{"id": "sarcasm-15-0", "text": "que economia hein subiu o preço", "signal": "sarcasm", "group": "sarcasm-15", "split": "train"}
+{"id": "sarcasm-15-1", "text": "pessoal que economia hein subiu o preco", "signal": "sarcasm", "group": "sarcasm-15", "split": "train"}
+{"id": "sarcasm-15-2", "text": "que economia hein subiu o preço ...", "signal": "sarcasm", "group": "sarcasm-15", "split": "train"}
+{"id": "sarcasm-16-0", "text": "agora só falta o desconto kkk", "signal": "sarcasm", "group": "sarcasm-16", "split": "train"}
+{"id": "sarcasm-16-1", "text": "aff... agora so falta o desconto kkk", "signal": "sarcasm", "group": "sarcasm-16", "split": "train"}
+{"id": "sarcasm-16-2", "text": "agora só falta o desconto kkk mesmo", "signal": "sarcasm", "group": "sarcasm-16", "split": "train"}
+{"id": "sarcasm-17-0", "text": "precinho de carro zero", "signal": "sarcasm", "group": "sarcasm-17", "split": "train"}
+{"id": "sarcasm-17-1", "text": "aff... precinho de carro zero", "signal": "sarcasm", "group": "sarcasm-17", "split": "train"}
+{"id": "sarcasm-17-2", "text": "precinho de carro zero gente", "signal": "sarcasm", "group": "sarcasm-17", "split": "train"}
+{"id": "sarcasm-18-0", "text": "que beleza frete maior que o produto", "signal": "sarcasm", "group": "sarcasm-18", "split": "test"}
+{"id": "sarcasm-18-1", "text": "pessoal que beleza frete maior que o produto", "signal": "sarcasm", "group": "sarcasm-18", "split": "test"}
+{"id": "sarcasm-18-2", "text": "QUE BELEZA FRETE MAIOR QUE O PRODUTO!!", "signal": "sarcasm", "group": "sarcasm-18", "split": "test"}
+{"id": "sarcasm-19-0", "text": "barato demais vou hipotecar a casa", "signal": "sarcasm", "group": "sarcasm-19", "split": "train"}
+{"id": "sarcasm-19-1", "text": "olha, barato demais vou hipotecar a casa", "signal": "sarcasm", "group": "sarcasm-19", "split": "train"}
+{"id": "sarcasm-19-2", "text": "barato demais vou hipotecar a casa ...", "signal": "sarcasm", "group": "sarcasm-19", "split": "train"}
+{"id": "other-00-0", "text": "tem na cor verde?", "signal": "other", "group": "other-00", "split": "train"}
+{"id": "other-00-1", "text": "pessoal tem na cor verde?", "signal": "other", "group": "other-00", "split": "train"}
+{"id": "other-00-2", "text": "tem na cor verde? 👀", "signal": "other", "group": "other-00", "split": "train"}
+{"id": "other-01-0", "text": "comprei dois", "signal": "other", "group": "other-01", "split": "test"}
+{"id": "other-01-1", "text": "gente comprei dois", "signal": "other", "group": "other-01", "split": "test"}
+{"id": "other-01-2", "text": "comprei dois viu", "signal": "other", "group": "other-01", "split": "test"}
+{"id": "other-02-0", "text": "qual o prazo de entrega?", "signal": "other", "group": "other-02", "split": "train"}
+{"id": "other-02-1", "text": "aqui qual o prazo de entrega?", "signal": "other", "group": "other-02", "split": "train"}
+{"id": "other-02-2", "text": "qual o prazo de entrega? mesmo", "signal": "other", "group": "other-02", "split": "train"}
+{"id": "other-03-0", "text": "cupom funcionou aqui", "signal": "other", "group": "other-03", "split": "train"}
+{"id": "other-03-1", "text": "aqui cupom funcionou aqui", "signal": "other", "group": "other-03", "split": "train"}
+{"id": "other-03-2", "text": "cupom funcionou aqui ...", "signal": "other", "group": "other-03", "split": "train"}
+{"id": "other-04-0", "text": "alguém já usou?", "signal": "other", "group": "other-04", "split": "train"}
+{"id": "other-04-1", "text": "aqui alguem ja usou?", "signal": "other", "group": "other-04", "split": "train"}
+{"id": "other-04-2", "text": "ALGUÉM JÁ USOU?!!", "signal": "other", "group": "other-04", "split": "train"}
+{"id": "other-05-0", "text": "ainda tem estoque?", "signal": "other", "group": "other-05", "split": "train"}
+{"id": "other-05-1", "text": "aff... ainda tem estoque?", "signal": "other", "group": "other-05", "split": "train"}
+{"id": "other-05-2", "text": "AINDA TEM ESTOQUE?!!", "signal": "other", "group": "other-05", "split": "train"}
+{"id": "other-06-0", "text": "chegou bem embalado", "signal": "other", "group": "other-06", "split": "train"}
+{"id": "other-06-1", "text": "rapaz, chegou bem embalado", "signal": "other", "group": "other-06", "split": "train"}
+{"id": "other-06-2", "text": "CHEGOU BEM EMBALADO!!", "signal": "other", "group": "other-06", "split": "train"}
+{"id": "other-07-0", "text": "obrigado pela dica", "signal": "other", "group": "other-07", "split": "train"}
+{"id": "other-07-1", "text": "pessoal obrigado pela dica", "signal": "other", "group": "other-07", "split": "train"}
+{"id": "other-07-2", "text": "obrigado pela dica 👀", "signal": "other", "group": "other-07", "split": "train"}
+{"id": "other-08-0", "text": "aceita cartão?", "signal": "other", "group": "other-08", "split": "train"}
+{"id": "other-08-1", "text": "ei aceita cartao?", "signal": "other", "group": "other-08", "split": "train"}
+{"id": "other-08-2", "text": "aceita cartão? mesmo", "signal": "other", "group": "other-08", "split": "train"}
+{"id": "other-09-0", "text": "frete grátis na minha região", "signal": "other", "group": "other-09", "split": "test"}
+{"id": "other-09-1", "text": "aqui frete gratis na minha regiao", "signal": "other", "group": "other-09", "split": "test"}
+{"id": "other-09-2", "text": "frete grátis na minha região 👀", "signal": "other", "group": "other-09", "split": "test"}
+{"id": "other-10-0", "text": "vale a pena comprar?", "signal": "other", "group": "other-10", "split": "test"}
+{"id": "other-10-1", "text": "gente vale a pena comprar?", "signal": "other", "group": "other-10", "split": "test"}
+{"id": "other-10-2", "text": "vale a pena comprar? gente", "signal": "other", "group": "other-10", "split": "test"}
+{"id": "other-11-0", "text": "voltou o estoque", "signal": "other", "group": "other-11", "split": "train"}
+{"id": "other-11-1", "text": "rapaz, voltou o estoque", "signal": "other", "group": "other-11", "split": "train"}
+{"id": "other-11-2", "text": "voltou o estoque viu", "signal": "other", "group": "other-11", "split": "train"}
+{"id": "other-12-0", "text": "qual o tamanho?", "signal": "other", "group": "other-12", "split": "train"}
+{"id": "other-12-1", "text": "ei qual o tamanho?", "signal": "other", "group": "other-12", "split": "train"}
+{"id": "other-12-2", "text": "qual o tamanho? viu", "signal": "other", "group": "other-12", "split": "train"}
+{"id": "other-13-0", "text": "paguei no pix", "signal": "other", "group": "other-13", "split": "test"}
+{"id": "other-13-1", "text": "pessoal paguei no pix", "signal": "other", "group": "other-13", "split": "test"}
+{"id": "other-13-2", "text": "paguei no pix viu", "signal": "other", "group": "other-13", "split": "test"}
+{"id": "other-14-0", "text": "não achei a descrição", "signal": "other", "group": "other-14", "split": "train"}
+{"id": "other-14-1", "text": "gente nao achei a descricao", "signal": "other", "group": "other-14", "split": "train"}
+{"id": "other-14-2", "text": "não achei a descrição gente", "signal": "other", "group": "other-14", "split": "train"}
+{"id": "other-15-0", "text": "tem garantia?", "signal": "other", "group": "other-15", "split": "train"}
+{"id": "other-15-1", "text": "olha, tem garantia?", "signal": "other", "group": "other-15", "split": "train"}
+{"id": "other-15-2", "text": "tem garantia? ...", "signal": "other", "group": "other-15", "split": "train"}
+{"id": "other-16-0", "text": "consegui finalizar", "signal": "other", "group": "other-16", "split": "train"}
+{"id": "other-16-1", "text": "rapaz, consegui finalizar", "signal": "other", "group": "other-16", "split": "train"}
+{"id": "other-16-2", "text": "consegui finalizar viu", "signal": "other", "group": "other-16", "split": "train"}
+{"id": "other-17-0", "text": "é bivolt?", "signal": "other", "group": "other-17", "split": "train"}
+{"id": "other-17-1", "text": "olha, e bivolt?", "signal": "other", "group": "other-17", "split": "train"}
+{"id": "other-17-2", "text": "é bivolt? viu", "signal": "other", "group": "other-17", "split": "train"}
+{"id": "other-18-0", "text": "manda o link", "signal": "other", "group": "other-18", "split": "train"}
+{"id": "other-18-1", "text": "aqui manda o link", "signal": "other", "group": "other-18", "split": "train"}
+{"id": "other-18-2", "text": "manda o link 👀", "signal": "other", "group": "other-18", "split": "train"}
+{"id": "other-19-0", "text": "aguardando baixar mais", "signal": "other", "group": "other-19", "split": "test"}
+{"id": "other-19-1", "text": "gente aguardando baixar mais", "signal": "other", "group": "other-19", "split": "test"}
+{"id": "other-19-2", "text": "aguardando baixar mais ...", "signal": "other", "group": "other-19", "split": "test"}
