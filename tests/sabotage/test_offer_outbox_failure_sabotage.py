@@ -30,19 +30,14 @@ pytestmark = [
 
 PUBLISHER = "adapters/offer_outbox_publisher.py"
 PORT = "ports/publisher.py"
-CATCH = "        except (OfferOutboxDamagedError, OSError) as error:\n"
-IN_PUBLISH = CATCH + "            reason = await self._skipped(target, destination.id"
-IN_EDIT = CATCH + "            reason = await self._skipped(target, name"
+CATCH = "except (OfferOutboxDamagedError, OSError) as error:"
+IN_EDIT = '            reason = await self._skipped(file, target, name, "edit", error)'
 
 DEFECTS = {
-    "no catch in publish": (PUBLISHER, IN_PUBLISH, IN_PUBLISH.replace("(Offer", "() and (Offer")),
-    "catch in publish only": (PUBLISHER, IN_EDIT, IN_EDIT.replace("(Offer", "() and (Offer")),
-    "disk errors not caught": (PUBLISHER, IN_PUBLISH, IN_PUBLISH.replace(", OSError", "")),
-    "damage not caught": (
-        PUBLISHER,
-        IN_PUBLISH,
-        IN_PUBLISH.replace("OfferOutboxDamagedError, ", ""),
-    ),
+    "no catch": (PUBLISHER, CATCH, "except () as error:"),
+    "catch in publish only": (PUBLISHER, IN_EDIT, "            raise error"),
+    "disk errors not caught": (PUBLISHER, CATCH, CATCH.replace(", OSError", "")),
+    "damage not caught": (PUBLISHER, CATCH, CATCH.replace("OfferOutboxDamagedError, ", "")),
     "the skip is no rejection": (
         PORT,
         "class DeliverySkippedError(MessageRejectedError):",
@@ -67,15 +62,22 @@ DEFECTS = {
     "one alert ever": (PUBLISHER, "now - before < ALERT_COOLDOWN", "True"),
     "one hour for all files": (
         PUBLISHER,
-        "self._alerted_at.get(target)",
+        "self._alerted_at.get(file)",
         "next(iter(self._alerted_at.values()), None)",
     ),
-    "count restarted when nobody was told": (
+    "count restarted when nobody was told": (PUBLISHER, "if not delivered:", "if False:"),
+    "count never restarted": (PUBLISHER, "if not delivered:", "if True:"),
+    "count taken only after the send": (
         PUBLISHER,
-        "if await _send(self.alerts, alert):",
-        "if await _send(self.alerts, alert) or True:",
+        "self._untold[file] = 0  # this",
+        "pass  # this",
     ),
-    "count never restarted": (PUBLISHER, "self._untold[target] -= skipped", "pass"),
+    "one clock per spelling of the path": (PUBLISHER, "self.path_of(target).resolve()", "target"),
+    "an unresolvable path crashes": (
+        PUBLISHER,
+        "except (OSError, RuntimeError):",
+        "except ZeroDivisionError:",
+    ),
     "path leaked": (PUBLISHER, "return PureWindowsPath(target).name", "return target"),
     "error text leaked": (PUBLISHER, 'f"erro de disco ({kind})"', 'f"erro de disco ({error})"'),
     "a raising alert port breaks delivery": (

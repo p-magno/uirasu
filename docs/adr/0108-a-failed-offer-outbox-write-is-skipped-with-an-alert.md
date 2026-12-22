@@ -32,7 +32,8 @@ engine does not isolate, so clearing the file by hand would also stop the channe
    and a `PublicationNotFoundError` (the port contract is unchanged).
 5. **One operational alert per file per 60 minutes** through `OpsAlertPort` (ADR 0074): what failed, that
    the channels continue, how many writes were skipped since the last alert, and what to do. A successful
-   write ends the 60 minutes. The alert names only the file, never its full path, the title, or the link.
+   write ends the 60 minutes. Two spellings of one path are one file, and each skipped write is counted
+   by exactly one delivered alert. The alert names only the file, never its full path, the title, or the link.
    An alert port that fails, raises, or takes more than 10 seconds never breaks the delivery. Every skip
    is also logged, with or without an alert port.
 6. **The alert port is an optional attribute of the Publisher** (`alerts`), set by the caller after the

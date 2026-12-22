@@ -41,7 +41,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path, PureWindowsPath
-from typing import Any
+from typing import Any, TypeVar
 
 from uirasu.domain.money import Money
 from uirasu.domain.routing import Destination
@@ -62,6 +62,8 @@ __all__ = [
     "offer_outbox_publisher",
     "outbox_line",
 ]
+
+T = TypeVar("T")
 
 SCHEMA_VERSION = "1.0.0"
 ALERT_COOLDOWN = timedelta(minutes=60)
@@ -213,7 +215,7 @@ class OfferOutboxPublisher:
         self._clock = clock
         # Public: the entry-point factory takes no arguments, so the caller sets it after loading.
         self.alerts = alerts
-        self._alerted_at: dict[str, datetime] = {}  # by target; a successful write removes it
+        self._alerted_at: dict[str, datetime] = {}  # by file; a successful write removes it
         self._untold: dict[str, int] = {}  # skipped writes no delivered alert has counted yet
 
     def path_of(self, target: str) -> Path:
@@ -243,12 +245,11 @@ class OfferOutboxPublisher:
             written_at=self._clock(),
         )
         target = destination.target
-        try:
-            await asyncio.to_thread(lambda: _publish_line(self.path_of(target), line))
-        except (OfferOutboxDamagedError, OSError) as error:
-            reason = await self._skipped(target, destination.id, "publish", error)
+        file, _, error = await self._attempt(target, lambda path: _publish_line(path, line))
+        if error is not None:
+            reason = await self._skipped(file, target, destination.id, "publish", error)
             raise DeliverySkippedError(destination.id, reason) from error
-        self._alerted_at.pop(target, None)
+        self._alerted_at.pop(file, None)
         return publication_id
 
     async def edit(self, publication_id: str, message: AlertMessage) -> None:
@@ -268,25 +269,50 @@ class OfferOutboxPublisher:
 
         # An edit is not told its Destination's id; the file name stands for it (the engine knows).
         name = _file_name(target)
-        try:
-            found = await asyncio.to_thread(
-                lambda: _edit_line(self.path_of(target), line_id, next_revision)
-            )
-        except (OfferOutboxDamagedError, OSError) as error:
-            reason = await self._skipped(target, name, "edit", error)
+        file, found, error = await self._attempt(
+            target, lambda path: _edit_line(path, line_id, next_revision)
+        )
+        if error is not None:
+            reason = await self._skipped(file, target, name, "edit", error)
             raise DeliverySkippedError(name, reason) from error
         if not found:
-            reason = await self._skipped(target, name, "edit", None)
+            reason = await self._skipped(file, target, name, "edit", None)
             raise _PublicationGoneError(publication_id, name, reason)
-        self._alerted_at.pop(target, None)
+        self._alerted_at.pop(file, None)
+
+    async def _attempt(
+        self, target: str, write: Callable[[Path], T]
+    ) -> tuple[str, T | None, Exception | None]:
+        """Run ``write`` in a worker thread: the file's key, its result, and what a skip caught."""
+
+        def work() -> tuple[str, T | None, Exception | None]:
+            file = self._file_key(target)  # reads the disk, so it stays off the event loop
+            try:
+                return file, write(self.path_of(target)), None
+            except (OfferOutboxDamagedError, OSError) as error:
+                return file, None, error
+
+        return await asyncio.to_thread(work)
+
+    def _file_key(self, target: str) -> str:
+        """One key for every spelling of a path; the target itself when it cannot be resolved."""
+        try:
+            return os.path.normcase(self.path_of(target).resolve())
+        except (OSError, RuntimeError):  # RuntimeError: a symlink loop on Python 3.11
+            return target
 
     async def _skipped(
-        self, target: str, destination_id: str, operation: str, error: Exception | None
+        self,
+        file: str,
+        target: str,
+        destination_id: str,
+        operation: str,
+        error: Exception | None,
     ) -> str:
         """Log a skipped write, tell the operator when it is time, and return the reason."""
         name = _file_name(target)
         reason, failed, advice = _explain(error, name)
-        skipped = self._untold[target] = self._untold.get(target, 0) + 1
+        skipped = self._untold[file] = self._untold.get(file, 0) + 1
         _log.warning(
             "offer outbox write skipped",
             extra={
@@ -300,10 +326,10 @@ class OfferOutboxPublisher:
         )
         if self.alerts is None:
             return reason
-        now, before = self._clock(), self._alerted_at.get(target)
+        now, before = self._clock(), self._alerted_at.get(file)
         if before is not None and now - before < ALERT_COOLDOWN:
             return reason
-        self._alerted_at[target] = now  # before the send: a dead port is not called every time
+        self._alerted_at[file] = now  # before the send: a dead port is not called every time
         alert = OpsAlert(
             title=f"Offer Outbox: gravação pulada em {name}",
             body=(
@@ -315,8 +341,13 @@ class OfferOutboxPublisher:
             severity=AlertSeverity.WARNING,
             component="offer_outbox",
         )
-        if await _send(self.alerts, alert):
-            self._untold[target] -= skipped
+        self._untold[file] = 0  # this alert owns its count: another one may start meanwhile
+        delivered = False
+        try:
+            delivered = await _send(self.alerts, alert)
+        finally:
+            if not delivered:  # also when cancelled: the next alert tells it
+                self._untold[file] += skipped
         return reason
 
     def shown(self, publication_id: str) -> str:
