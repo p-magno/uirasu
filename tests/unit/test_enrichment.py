@@ -51,7 +51,7 @@ def test_bad_copy(text: str) -> None:
         'base_url="http://192.168.0.2:11434"',
         'base_url="http://[::ffff:127.0.0.1]:11434"',
         'api_key="hidden"',
-        'api_key_env="A B"',
+        'key_env="A B"',
         'model=""',
     ],
 )

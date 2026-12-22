@@ -93,7 +93,7 @@ def test_enqueue_to_await_and_pause_to_retry(
         http = AsyncMock()
         http.fetch.side_effect = ValueError("synthetic-credential")
         monkeypatch.setenv("FAKE_KEY", "synthetic-credential")
-        adapter = OpenAICompatible(http, EnrichmentConfig(api_key_env="FAKE_KEY"), ())
+        adapter = OpenAICompatible(http, EnrichmentConfig(key_env="FAKE_KEY"), ())
         with pytest.raises(EnrichmentError) as error:
             await adapter.enrich(offer)
         request = http.fetch.await_args.args[0]

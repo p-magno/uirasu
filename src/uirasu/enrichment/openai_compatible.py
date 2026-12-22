@@ -75,8 +75,8 @@ class OpenAICompatible:
 
     def _request(self, offer: Offer) -> HttpRequest:
         headers = {"Content-Type": "application/json"}
-        if self.config.api_key_env:
-            value = os.environ.get(self.config.api_key_env)
+        if self.config.key_env:
+            value = os.environ.get(self.config.key_env)
             if not value:
                 raise EnrichmentError("Missing provider credential.")
             headers["Authorization"] = _Bearer(f"Bearer {value}")
@@ -130,7 +130,7 @@ class OpenAICompatible:
             raise ValueError("Oversized completion.")
         data = _Completion.model_validate_json(response.body, strict=True)
         output = _Output.model_validate_json(data.choices[0].message.content)
-        credential = os.environ.get(self.config.api_key_env) if self.config.api_key_env else None
+        credential = os.environ.get(self.config.key_env) if self.config.key_env else None
         if credential and any(
             credential in (value or "") for value in (output.summary, output.niche, data.model)
         ):

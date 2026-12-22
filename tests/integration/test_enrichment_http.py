@@ -93,7 +93,7 @@ def test_chat(case: str, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCapt
         app.router.add_post("/v1/chat/completions", chat)
         async with TestServer(app) as server:
             url = str(server.make_url("/v1"))
-            config = EnrichmentConfig(base_url=url, model="test-model", api_key_env="SYNTHETIC_KEY")
+            config = EnrichmentConfig(base_url=url, model="test-model", key_env="SYNTHETIC_KEY")
             async with EgressHttpGateway(
                 user_agent="Test",
                 product_token=PRODUCT,

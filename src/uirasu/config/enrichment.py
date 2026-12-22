@@ -10,6 +10,9 @@ from uirasu.gateway.ssrf import check_url, loopback_origin
 from uirasu.ports.http_client import SsrfViolationError
 
 
+ENRICHMENT_FILE = "enrichment.toml"
+
+
 class EnrichmentConfig(BaseModel):
     model_config = ConfigDict(
         extra="forbid", strict=True, frozen=True, allow_inf_nan=False, hide_input_in_errors=True
@@ -17,7 +20,7 @@ class EnrichmentConfig(BaseModel):
     enabled: bool = False
     base_url: str = "http://127.0.0.1:11434/v1"
     model: str = Field(default="local-model", pattern=r"\S", max_length=256)
-    api_key_env: str = Field(default="", pattern=r"^([A-Za-z_][A-Za-z0-9_]*)?$")
+    key_env: str = Field(default="", pattern=r"^([A-Za-z_][A-Za-z0-9_]*)?$")
     timeout_seconds: float = Field(default=15, gt=0, le=120)
     queue_size: int = Field(default=64, gt=0)
     concurrency: int = Field(default=1, gt=0)
@@ -41,5 +44,5 @@ class EnrichmentConfig(BaseModel):
 
 
 def load_enrichment(directory: Path) -> EnrichmentConfig:
-    name = "enrichment.toml"
+    name = ENRICHMENT_FILE
     return _validate(EnrichmentConfig, _read_optional(directory, name) or {}, name)

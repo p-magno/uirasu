@@ -18,7 +18,7 @@ underway before marking the post ended. Pending jobs live only in memory.
    in your local installation.
 2. Copy `config/examples/enrichment.toml` to your private configuration
    directory. Set `model` to that name and `enabled = true`. Keep
-   `base_url = "http://127.0.0.1:11434/v1"` and `api_key_env = ""`.
+   `base_url = "http://127.0.0.1:11434/v1"` and `key_env = ""`.
 3. Start the runner with `python -m uirasu run --config /path/to/config`.
    Remove the file or set `enabled = false` to disable enrichment on restart.
 
