@@ -297,6 +297,21 @@ def _whole(text: str) -> str:
     return cleaned
 
 
+def _longest_fitting(word: str, fits: Callable[[str], bool]) -> int:
+    """How many letters of a word too long for a line go on it (at least one).
+
+    A longer prefix is never narrower, so a binary search finds the cut.
+    """
+    low, high = 1, len(word) - 1
+    while low < high:
+        middle = (low + high + 1) // 2
+        if fits(word[:middle]):
+            low = middle
+        else:
+            high = middle - 1
+    return low
+
+
 def _wrap(text: str, fits: Callable[[str], bool], limit: int) -> tuple[list[str], bool]:
     """Greedy word wrap into at most ``limit`` lines, breaking words that are too long.
 
@@ -312,9 +327,7 @@ def _wrap(text: str, fits: Callable[[str], bool], limit: int) -> tuple[list[str]
         if line:
             lines.append(line)
         while not fits(word):
-            cut = len(word) - 1
-            while cut > 1 and not fits(word[:cut]):
-                cut -= 1
+            cut = _longest_fitting(word, fits)
             lines.append(word[:cut])
             word = word[cut:]
         line = word

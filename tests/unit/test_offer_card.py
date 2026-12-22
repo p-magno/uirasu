@@ -38,6 +38,7 @@ from uirasu.media import (
     load_image,
     render_card,
 )
+from uirasu.media.cards import _wrap
 from uirasu.ports.feature_flags import FLAG_OFFER_CARDS
 from uirasu.ports.http_client import (
     HttpRequest,
@@ -371,6 +372,18 @@ def test_a_long_title_is_cut_with_an_ellipsis(card_format: CardFormat, title: st
     assert 1 <= len(lines) <= (4 if card_format is CardFormat.X else 3)
     assert lines[-1].text.endswith("…")
     assert all(box.box[2] <= card_format.size[0] for box in texts)
+
+
+def test_a_word_too_long_for_a_line_is_broken_where_the_line_is_full() -> None:
+    fitted = []
+
+    def fits(text: str) -> bool:
+        fitted.append(text)
+        return len(text) <= 7
+
+    lines, cut = _wrap("ab " + "x" * 300, fits, limit=100)
+    assert (lines, cut) == (["ab", *["x" * 7] * 42, "x" * 6], False)
+    assert len(fitted) < 600  # about nine tries a line, not one for each letter
 
 
 def test_characters_the_font_cannot_draw_are_left_out() -> None:
