@@ -67,6 +67,11 @@ the second 409 `{"error":"replayed"}`. The Worker tells a repeated nonce from a 
 text of the D1 error, which the tests see only on the local D1. If the second answers 503 instead,
 nothing was written and no Offer is at risk, but the Worker does not recognise the remote error text.
 
+The address of the Worker is part of each publication id the engine stores, so after a change of address
+the edits of older Offers still go to the old one. Keep the old address answering: Cloudflare serves
+`workers.dev` and an own domain at the same time. If it stops, or answers 404 or a redirect, expect those
+edits to fail, which stops the engine's runner.
+
 For `npm run dev`, put an invented value in `worker/.dev.vars` (`PUSH_SECRET=...`), which Git ignores.
 
 ## Local work
