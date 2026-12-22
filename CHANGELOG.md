@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Decided
 
+- ADR 0103 (part of #44): the configured LLM API is exempt from `robots.txt`, only at the exact address in `enrichment.toml` and never after a redirect; every other request still obeys it.
 - ADR 0099: a link preview uses the clean Canonical URL, never an Affiliate Link.
 - ADR 0098: a Source may suggest a Niche for an Offer; the engine uses it only when no Niche rule decides.
 - ADR 0097: the advertising notice stays in each channel's description, not in each post; Shopee requires content that earns commission to be identified, so this may not be enough.
@@ -58,6 +59,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Read-only MCP server (#59, ADR 0022):** `python -m uirasu.mcp`, in the optional `uirasu[mcp]` extra, serves `search_offers`, `get_price_history` and `check_resale_margin` over local `stdio` from a database opened read-only. `DealAssistant` answers "is there a deal for X?" from those reads and never states a price that is not recorded. `PriceHistoryRepository` gains `search_products` and `latest_urls`.
+- **Trained Stage 2 classifiers (#43, ADR 0019):** `python -m uirasu.ml`, in the optional `uirasu[ml]` extra, trains, evaluates and saves TF-IDF classifiers for Niches and comment signals, offline and with `skops` files that run no code when loaded. On the synthetic test titles the macro F1 is 0.68, against 0.82 for the Niche rules, so the engine keeps using the rules.
+- **Asynchronous Phase 2 enrichment (#44, ADRs 0020, 0103):** with an `enrichment.toml`, a summary from an OpenAI-compatible API or a local Ollama is added to a post after it is published. The queue is bounded, a 429 pauses every call, and a summary with a new number, link or coupon is dropped. Off by default.
+- **Installable agent plugin (#62):** `uirasu.plugin` ships a Claude Code plugin with the MCP server and the `uirasu-deals` skill. `python -m uirasu.plugin validate` refuses any other tool, command, file or `env` entry, and `export --out FOLDER` copies the plugin to a new or empty folder. `docs/agent-plugin.md` also covers Antigravity and Orca, whose steps are not tested yet.
 - `AlertMessage.preview_url` (ADR 0099): set only when the link carries an affiliate id, for Publishers that build a link preview. Nothing changes without an id, and the Offer Outbox line is unchanged.
 - `RawOffer.suggested_niche` (ADR 0098): an optional Niche from the Source, used for Offers and watch alerts only when no rule of `niches.toml` matches the title. Perks ignore it, a Niche outside the taxonomy is ignored with a warning, and records stored before the field still load.
 - **Shopee Affiliator (#46, ADR 0095):** `--affiliator shopee` with `SHOPEE_AFFILIATE_ID` set tags product links of `shopee.com.br` for third-party Destinations, with the Destination's `attribution_tag` from `routing.toml` as `sub_id`. Off without the id. **Breaking for Affiliator plugins:** `affiliate(url, destination)` receives the Destination and may return `None` to leave a link as it is.
