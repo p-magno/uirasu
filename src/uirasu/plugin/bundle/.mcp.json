@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "uirasu": {
+      "type": "stdio",
+      "command": "${UIRASU_PYTHON:-python}",
+      "args": [
+        "-m",
+        "uirasu.mcp",
+        "--database",
+        "${UIRASU_DATABASE}",
+        "--config",
+        "${UIRASU_CONFIG}"
+      ]
+    }
+  }
+}

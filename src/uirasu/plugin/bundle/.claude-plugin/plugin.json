@@ -1,0 +1,15 @@
+{
+  "name": "uirasu",
+  "version": "0.1.0",
+  "description": "Read-only deal history and resale margin from a local Uirasu database.",
+  "author": {
+    "name": "Pedro Magno Rabelo Teles"
+  },
+  "repository": "https://github.com/p-magno/uirasu",
+  "skills": ["./skills/uirasu-deals/"],
+  "mcpServers": "./.mcp.json",
+  "metadata": {
+    "access": "read-only",
+    "tools": ["search_offers", "get_price_history", "check_resale_margin"]
+  }
+}
