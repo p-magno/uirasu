@@ -5,7 +5,7 @@ import { beforeEach } from "vitest";
 // Each test starts from an empty local D1 with the current migrations.
 beforeEach(async () => {
   await env.DB.batch(
-    ["clicks", "tracked_links", "d1_migrations"].map((table) =>
+    ["clicks", "tracked_links", "offers", "push_nonces", "d1_migrations"].map((table) =>
       env.DB.prepare(`DROP TABLE IF EXISTS ${table}`),
     ),
   );

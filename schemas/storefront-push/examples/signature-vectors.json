@@ -1,0 +1,41 @@
+{
+  "description": "Signatures of the push contract v1 (ADR 0110), computed with Python's hmac. Every secret here is invented. The signature proves who sent the body, not that the body is valid.",
+  "vectors": [
+    {
+      "name": "compact body with accents",
+      "secret": "fake-secret-for-tests-only-000000000000",
+      "timestamp": "1798027200",
+      "nonce": "00112233445566778899aabbccddeeff",
+      "body": "{\"schema_version\":\"1.0.0\",\"publication_id\":\"sf-0123456789abcdef0123456789abcdef\",\"revision\":1,\"destination_id\":\"storefront\",\"pushed_at\":\"2026-12-22T12:00:00Z\",\"kind\":\"promotion\",\"title\":\"Teclado mecânico Exemplo 75%\",\"price_text\":\"R$ 199,90\",\"link\":\"https://s.shop.example/p/42?sub_id=storefront\",\"preview_url\":\"https://shop.example/p/42\",\"coupon\":\"EXEMPLO10\",\"niche\":\"hardware\",\"seller\":\"Loja Exemplo\",\"warnings\":[\"Preço pode mudar a qualquer momento\"],\"details\":[\"Frete grátis\",\"Cupom na página do produto\"],\"facts\":{\"store\":\"example-shop\",\"price\":{\"amount_minor\":19990,\"currency\":\"BRL\"},\"reference_price\":null,\"median_price\":{\"amount_minor\":27990,\"currency\":\"BRL\"}},\"tracked_link\":{\"store\":\"example-shop\",\"code\":\"k3T9xQ2a\"}}",
+      "body_sha256": "ad6e7f0a4a92c74b169f9f734b5d340c71e4532482bd1e990eafe56cefe9738c",
+      "signature": "v1=dd6b74af9f40c29051c19bd9e6444ce2cf02faf4e3e75f296a6f3d6552899af1"
+    },
+    {
+      "name": "spaces and escapes are signed as sent",
+      "secret": "fake-secret-for-tests-only-000000000000",
+      "timestamp": "1798027201",
+      "nonce": "ffeeddccbbaa99887766554433221100",
+      "body": "{\n \"schema_version\": \"1.0.0\",\n \"publication_id\": \"sf-ffffffffffffffffffffffffffffffff\",\n \"revision\": 1,\n \"destination_id\": \"storefront\",\n \"pushed_at\": \"2026-12-22T12:00:00Z\",\n \"kind\": \"coupon\",\n \"title\": \"Cupom de 10%\",\n \"price_text\": \"10% OFF\",\n \"link\": null,\n \"preview_url\": null,\n \"coupon\": \"EXEMPLO10\",\n \"niche\": null,\n \"seller\": null,\n \"warnings\": [],\n \"details\": [],\n \"facts\": null,\n \"tracked_link\": null\n}",
+      "body_sha256": "cbb3ddf83f3414929d6f02cb8ef5d7e018ca3eb0056f577902cf57d8d8bb7940",
+      "signature": "v1=749bc06adce2e1d2785b18294bcf7e2b87ec878f4bb858b345eb6b177aa2f9e1"
+    },
+    {
+      "name": "secret outside ASCII is used as UTF-8",
+      "secret": "segredo-falso-só-para-testes-ação-🦅-000",
+      "timestamp": "1798027202",
+      "nonce": "0123456789abcdef0123456789abcdef",
+      "body": "{\"title\":\"não é uma Oferta\"}",
+      "body_sha256": "c98764ea557f43c90c1e84a556bb36a2302115f98cf66db71da8ac126e88bc55",
+      "signature": "v1=607a7dc40ae815b3599d736dc38b31bb0ad74abca70df01e6fc526080b267606"
+    },
+    {
+      "name": "empty body",
+      "secret": "fake-secret-for-tests-only-000000000000",
+      "timestamp": "1798027203",
+      "nonce": "abcdefabcdefabcdefabcdefabcdefab",
+      "body": "",
+      "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "signature": "v1=6f545a84c3ec92b58a3c1b2e28bf375724f043fb4112c6e12a845272ff700c47"
+    }
+  ]
+}
