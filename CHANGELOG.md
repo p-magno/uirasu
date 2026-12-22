@@ -40,7 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- The run closes its Publishers when it ends (an optional `close()`), so the HTTP session of the `StorefrontPublisher` no longer stays open; one that fails to close is logged and hides nothing (#142).
+- The run closes its Publishers when it ends (an optional `close()`), so the HTTP session of the `StorefrontPublisher` no longer stays open; one that fails to close is logged and hides nothing. When a Source fails, the others are stopped first (#142).
 - Planted defects in the sabotage suites no longer reuse the bytecode of the original file, and the budget test always tries a third call after two errors: both made a sabotage run fail now and then.
 - Title signatures no longer depend on word order when a word has a letter outside the signature's alphabet (`Þ`, `Ø`, Cyrillic): what is left of it (`TOÞ` -> `to`) is a piece of a longer word, so it is never a direction word or part of a noise phrase. Stored price history is not migrated (ADR 0093).
 - The scheduled mutation run checks mutants again: `CHANGELOG.md` is copied into `mutants/`, and a property test that was a class method, which Hypothesis refuses when mutmut runs the suite twice in one process, is now a module function.

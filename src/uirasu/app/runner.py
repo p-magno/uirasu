@@ -22,9 +22,10 @@ import argparse
 import asyncio
 import inspect
 import logging
-from collections.abc import Awaitable, Callable, Iterable, Sequence
+from collections.abc import Awaitable, Callable, Coroutine, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from uirasu.adapters.memory_offer_repository import InMemoryOfferRepository
 from uirasu.adapters.memory_price_history import InMemoryPriceHistoryRepository
@@ -191,6 +192,18 @@ async def run_forever(
             await sleep(restart_delay)
 
 
+async def run_all_sources(passes: Iterable[Coroutine[Any, Any, object]]) -> None:
+    """Run every Source together. When one fails, the others are cancelled and waited for, so that
+    nothing is still being published when the Publishers are closed."""
+    tasks = [asyncio.create_task(one) for one in passes]
+    try:
+        await asyncio.gather(*tasks)
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
 COUPON_CLOCK_SECONDS = 600.0  # every 10 minutes (ADR 0071)
 
 
@@ -302,12 +315,12 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     async def consume() -> None:
         if args.once:
-            await asyncio.gather(*(run_once(s, engine) for s in sources))
+            await run_all_sources(run_once(s, engine) for s in sources)
         else:
             clock = asyncio.create_task(expire_coupons_forever(engine))
             try:
-                await asyncio.gather(
-                    *(run_forever(s, engine, restart_delay=args.restart_delay) for s in sources)
+                await run_all_sources(
+                    run_forever(s, engine, restart_delay=args.restart_delay) for s in sources
                 )
             finally:
                 clock.cancel()
