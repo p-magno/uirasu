@@ -31,7 +31,7 @@ PLUGIN_MODULE = textwrap.dedent(
     from uirasu.domain.routing import AffiliateLink
 
     class PrivateAffiliator:
-        async def affiliate(self, url):
+        async def affiliate(self, url, destination):
             return AffiliateLink(url.value + "?tag=mine-20", "private")
 
     def affiliator():
@@ -102,7 +102,9 @@ def test_an_external_package_registers_an_affiliator(private_package: Path) -> N
     affiliator = load_affiliator("private")
     from uirasu.domain.url import CanonicalUrl
 
-    link = asyncio.run(affiliator.affiliate(CanonicalUrl.parse("https://www.amazon.com.br/dp/B0X")))
+    link = asyncio.run(
+        affiliator.affiliate(CanonicalUrl.parse("https://www.amazon.com.br/dp/B0X"), None)
+    )
     assert link.url.endswith("?tag=mine-20")
 
 

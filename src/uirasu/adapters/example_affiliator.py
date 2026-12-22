@@ -6,7 +6,7 @@ Affiliate Link while the personal radar keeps the clean link. No network, no acc
 
 from __future__ import annotations
 
-from uirasu.domain.routing import AffiliateLink
+from uirasu.domain.routing import AffiliateLink, Destination
 from uirasu.domain.url import CanonicalUrl
 
 __all__ = ["ExampleAffiliator", "example_affiliator"]
@@ -15,7 +15,7 @@ __all__ = ["ExampleAffiliator", "example_affiliator"]
 class ExampleAffiliator:
     """Builds demo Affiliate Links locally."""
 
-    async def affiliate(self, url: CanonicalUrl) -> AffiliateLink:
+    async def affiliate(self, url: CanonicalUrl, destination: Destination) -> AffiliateLink:
         if not isinstance(url, CanonicalUrl):
             raise TypeError(f"expected CanonicalUrl, got {type(url).__name__}.")
         joiner = "&" if "?" in url.value else "?"

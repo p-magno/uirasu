@@ -50,6 +50,8 @@ __all__ = [
 
 ANY_NICHE = "*"
 _ID_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
+# No hyphen: Shopee splits its sub_id on it (ADR 0095).
+_ATTRIBUTION_TAG_RE = re.compile(r"[a-z0-9]{1,50}")
 
 
 class DestinationKind(StrEnum):
@@ -101,6 +103,7 @@ class Destination:
     kind: DestinationKind
     publisher: str
     target: str
+    attribution_tag: str | None = None
 
     def __post_init__(self) -> None:
         _identifier(self.id, "id")
@@ -109,6 +112,9 @@ class Destination:
         _identifier(self.publisher, "publisher")
         if not isinstance(self.target, str) or not self.target.strip():
             raise ValueError("target must be a non-empty string.")
+        tag = self.attribution_tag
+        if tag is not None and not (isinstance(tag, str) and _ATTRIBUTION_TAG_RE.fullmatch(tag)):
+            raise ValueError(f"attribution_tag must be lowercase letters and digits, got {tag!r}.")
 
     @property
     def is_personal(self) -> bool:

@@ -24,7 +24,7 @@ from uirasu.config.loader import DestinationConfig, WatchRuleConfig, load_config
 from uirasu.demo import DEFAULT_CONFIG
 from uirasu.domain.great_deal import SourceComment
 from uirasu.domain.offer import RawOffer
-from uirasu.domain.routing import AffiliateLink
+from uirasu.domain.routing import AffiliateLink, Destination
 from uirasu.domain.url import CanonicalUrl
 from uirasu.ports.source import NewComments, SourcePost
 
@@ -47,7 +47,7 @@ class Affiliating:
     def __init__(self) -> None:
         self.calls: list[CanonicalUrl] = []
 
-    async def affiliate(self, url: CanonicalUrl) -> AffiliateLink:
+    async def affiliate(self, url: CanonicalUrl, destination: Destination) -> AffiliateLink:
         self.calls.append(url)
         return AffiliateLink(f"{url.value}?tag=mine-20", "amazon")
 
@@ -275,7 +275,7 @@ def test_example_affiliator_honours_the_contract() -> None:
 
     asyncio.run(contract.check_affiliator_contract(ExampleAffiliator()))
     with_query = CanonicalUrl.parse("https://loja.example/produto?id=123")
-    link = asyncio.run(ExampleAffiliator().affiliate(with_query))
+    link = asyncio.run(ExampleAffiliator().affiliate(with_query, contract.PUBLIC))
     assert link.url == "https://loja.example/produto?id=123&tag=demo-20"
 
 
