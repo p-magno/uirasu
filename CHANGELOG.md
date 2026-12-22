@@ -38,6 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Dependencies: Vitest and its Istanbul coverage provider move to 5.1 in the Worker, `sonarqube-scan-action` to 9.0.0, `upload-pages-artifact` to 5.0.1, and Hypothesis, Ruff and MkDocs Material to their latest releases. TypeScript stays on 6 because `typescript-eslint` supports `<6.1.0`, and the container stays on Python 3.13 because CI does not test 3.15.
 - Without a state file, the runner keeps the price history in memory, so `[great_deals.price_drop]` and the anomaly detector work in the demo too.
 - The niche tag of an alert is in the market language (`#perifericos`, `#moda`), from a per-locale table; a Niche with no tag in that language gets none, never its English id (ADR 0032).
 - The short-link resolver stops at the first product link it finds in a redirect and takes it from the `Location` header, without requesting the store page or its `robots.txt` (ADR 0065).
@@ -50,6 +51,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Compare primary-product rules and example routes offline on synthetic titles (#213, ADR 0089).
+- `README.pt-BR.md`, a Brazilian Portuguese version of the README, with a language selector under the title of both; `README.md` in English stays the canonical version (ADR 0009).
 - Storefront Worker (`worker/`, TypeScript on Cloudflare Workers with D1): Tracked Links at `/<store>/<code>` record the click (link, Offer, Destination, time, country code, referrer host, device class; never the IP) and redirect with HTTP 302 to the stored Affiliate Link; unknown codes and links outside the store's allowed hosts answer 404 (no open redirect). No store is enabled until its linking rules are read. A daily cleanup deletes clicks older than 395 days (`docs/privacy.md`). Worker CI job (Prettier, ESLint, tsc, Vitest on Miniflare with LCOV coverage sent to SonarQube Cloud, `npm audit`), weekly StrykerJS job and Dependabot for npm (ADR 0090, #140).
 - Perks (#139) use TOML title rules and a dedicated message. Free games, subscriptions and app promotions reach the general and related Niche channels without entering product price history.
 - **Offer Score (#145, ADR 0048, ADR 0059):** `score_offer` gives an Offer a total from 0 to 100 as a weighted sum of discount against its own price history, Seller Reliability, commission rate, community signal and store, with a breakdown of each criterion's sub-score, weight and points. Weights and scales live in `scoring.toml`; a criterion without data (`unreported` seller, unknown commission, unlisted store) is left out and the other weights are renormalized. Not yet wired to any outlet.
