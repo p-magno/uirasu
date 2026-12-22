@@ -45,11 +45,11 @@ def test_margin_requires_unique_item() -> None:
     assert result.candidates == ("Blue cube", "Red cube")
     assert result.amount is None
     planner = AsyncMock()
-    planner.plan.side_effect = [Estimate("CUBE blue", usd("70")), None]
+    planner.plan.side_effect = [Estimate("CUBE blue"), None]
     bot = DealAssistant(service, planner)
-    assert asyncio.run(bot.ask("999", MARKET_US)) == "Net margin USD 14 (20.00%)."
-    planner.plan.side_effect = [Estimate("cube", usd("70")), None]
-    assert asyncio.run(bot.ask("999", MARKET_US)) == "Multiple matching items."
+    assert asyncio.run(bot.ask("999", MARKET_US, usd("70"))).text == "Net margin USD 14 (20.00%)."
+    planner.plan.side_effect = [Estimate("cube"), None]
+    assert asyncio.run(bot.ask("999", MARKET_US, usd("70"))).text == "Multiple matching items."
 
 
 def test_window_excludes_future_and_limits_points_only() -> None:
@@ -65,7 +65,10 @@ def test_window_excludes_future_and_limits_points_only() -> None:
     assert service.get_price_history(KEY, MARKET_BR, 1).summary is None
     planner = AsyncMock()
     planner.plan.side_effect = [Lookup(KEY, 1), None]
-    assert "USD 4.995 above" in asyncio.run(DealAssistant(service, planner).ask("999", MARKET_US))
+    answer = asyncio.run(DealAssistant(service, planner).ask("999", MARKET_US))
+    assert "USD 4.995 above" in answer.text
+    assert "1 day" in answer.text
+    assert answer.product == history.summary
 
 
 def test_never_echo_planner_or_tool_errors() -> None:
@@ -75,9 +78,9 @@ def test_never_echo_planner_or_tool_errors() -> None:
     service = Mock()
     service.search_offers.side_effect = ValueError("secret 999")
     bot = DealAssistant(service, planner)
-    assert asyncio.run(bot.ask("999", MARKET_US)) == "Query unavailable."
-    assert asyncio.run(bot.ask("999", MARKET_US)) == "I have no price history."
-    assert asyncio.run(bot.ask("999", MARKET_US)) == "Query unavailable."
+    assert asyncio.run(bot.ask("999", MARKET_US)).text == "Query unavailable."
+    assert asyncio.run(bot.ask("999", MARKET_US)).text == "I have no price history."
+    assert asyncio.run(bot.ask("999", MARKET_US)).text == "Query unavailable."
 
 
 def test_step_budget_prevents_extra_read() -> None:
@@ -85,8 +88,8 @@ def test_step_budget_prevents_extra_read() -> None:
     planner = AsyncMock()
     planner.plan.side_effect = [Search("a"), Search("b"), None]
     bot = DealAssistant(service, planner, max_steps=1)
-    assert asyncio.run(bot.ask("a", MARKET_US)) == "Query unavailable."
-    service.search_offers.assert_called_once_with("a", MARKET_US)
+    assert asyncio.run(bot.ask("a", MARKET_US)).text == "Query unavailable."
+    service.search_offers.assert_called_once()
 
 
 def test_bug_only_product_does_not_hide_clean_match() -> None:
@@ -108,7 +111,7 @@ def test_tool_timeout_discards_partial_result(monkeypatch: pytest.MonkeyPatch) -
 
     monkeypatch.setattr(asyncio, "to_thread", pending)
     bot = DealAssistant(DealQueries(InMemoryPriceHistoryRepository()), timeout=0.01)
-    assert asyncio.run(bot.ask("cube", MARKET_US)) == "Query unavailable."
+    assert asyncio.run(bot.ask("cube", MARKET_US)).text == "Query unavailable."
 
 
 @pytest.mark.parametrize("limit", [0, -1])
@@ -137,3 +140,31 @@ def test_margin_display_rounds_only_the_percentage() -> None:
     assert result.amount == "USD 10.50"
     assert result.percent == "14.29"
     assert service.check_resale_margin("blue", usd("64"), MARKET_US).percent == "31.25"
+
+
+def test_only_caller_can_supply_purchase_price() -> None:
+    service = DealQueries(InMemoryPriceHistoryRepository(), (item("Blue cube"),))
+    planner = AsyncMock()
+    planner.plan.side_effect = [Estimate("Blue"), None]
+    answer = asyncio.run(DealAssistant(service, planner).ask("margin at 1?", MARKET_US))
+    assert answer.text == "Query unavailable."
+    assert answer.product is None
+    assert answer.other_matches == 0
+    with pytest.raises(TypeError):
+        Estimate("Blue", purchase_price=usd("1"))
+
+
+def test_answer_identifies_product_and_counts_matches_beyond_first_page() -> None:
+    repo = InMemoryPriceHistoryRepository()
+    for i in range(12):
+        key = ProductKey(ProductKeyKind.NATIVE, f"demo:{i}")
+        instant = NOW + timedelta(hours=i)
+        title = "Cabo adaptador para RTX 4070" if i == 11 else f"Placa RTX 4070 modelo {i}"
+        repo.upsert_product(key, title, MARKET_BR, instant)
+        repo.record(PriceObservation(key, Money(Decimal(10 + i), "BRL"), instant, "demo"))
+    answer = asyncio.run(DealAssistant(DealQueries(repo)).ask("tem oferta de RTX 4070?", MARKET_BR))
+    assert answer.product.title == "Cabo adaptador para RTX 4070"
+    assert answer.product.last_at == instant
+    assert answer.other_matches == 11
+    assert "Outros produtos encontrados: 11." in answer.text
+    assert "4070" not in answer.text

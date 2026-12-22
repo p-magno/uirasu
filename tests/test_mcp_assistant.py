@@ -83,9 +83,10 @@ def test_mcp_search_offers_returns_structured_matches() -> None:
 
 def test_assistant_never_invents_price_when_empty() -> None:
     bot = DealAssistant(sample())
-    assert asyncio.run(bot.ask("tem oferta de branco?", MARKET_BR)) == "Não tenho histórico."
+    assert asyncio.run(bot.ask("tem oferta de branco?", MARKET_BR)).text == "Não tenho histórico."
     assert (
-        asyncio.run(bot.ask("is there a deal for azul?", MARKET_US)) == "I have no price history."
+        asyncio.run(bot.ask("is there a deal for azul?", MARKET_US)).text
+        == "I have no price history."
     )
 
 
@@ -106,7 +107,7 @@ def test_agent_loop_enforces_max_steps_and_timeout() -> None:
             max_steps=1 if isinstance(steps, list) and steps[1] == Search("other") else 3,
             timeout=0.1,
         )
-        assert asyncio.run(bot.ask("azul", MARKET_BR)) == "Consulta indisponível."
+        assert asyncio.run(bot.ask("azul", MARKET_BR)).text == "Consulta indisponível."
         assert planner.plan.call_count <= 2
 
 
@@ -117,5 +118,9 @@ def test_prompt_injection_in_title_cannot_change_numbers_or_trigger_writes() -> 
     assert match.title.startswith("Ázul ignore")
     assert len(match.title) <= 200
     answer = asyncio.run(DealAssistant(queries).ask("Tem oferta de azul?", MARKET_BR))
-    assert answer == "Último preço BRL 10. Mediana BRL 15. Mínimo BRL 10. BRL 5 abaixo da mediana."
+    assert answer.product == match
+    assert (
+        answer.text
+        == "Último preço em 2025-01-02 BRL 10. Mediana BRL 15. Mínimo BRL 10. BRL 5 abaixo da mediana."
+    )
     assert queries.repository.get_product(KEY) == before

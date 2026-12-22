@@ -41,7 +41,7 @@ DEFECTS = (
         "echo planner",
         ASSISTANT,
         "return _answer(steps",
-        "return str(steps[-1][0]) + _answer(steps",
+        "return DealAnswer(str(steps[-1][0])) if steps else _answer(steps",
         (ACCEPTANCE + "::test_prompt_injection_in_title_cannot_change_numbers_or_trigger_writes",),
     ),
 )
