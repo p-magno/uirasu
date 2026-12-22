@@ -145,3 +145,44 @@ def test_one_post_scan_per_page_and_link_in_window(tmp_path: Path) -> None:
         assert [m.url for m in matches] == [f"https://demo.example/{i}" for i in range(3)]
         assert len([sql for sql in statements if "offer_posts" in sql]) == 1
         assert queries.get_price_history(key, MARKET_BR, 1).summary.url == "https://demo.example/2"
+
+
+def test_timeout_interrupts_and_joins_sqlite_before_next_question(tmp_path: Path) -> None:
+    from uirasu.app.deal_assistant import DealAssistant
+    from uirasu.app.deal_queries import Matches
+    from uirasu.domain.money import Market
+
+    class SlowQueries(DealQueries):
+        def search_offers(self, query: str, market: Market, limit: int | None = 10) -> Matches:
+            if query == "slow":
+                try:
+                    db.execute(
+                        "WITH RECURSIVE seq(n) AS (VALUES(0) UNION ALL "
+                        "SELECT n+1 FROM seq WHERE n<10000000) SELECT sum(n) FROM seq"
+                    ).fetchone()
+                except sqlite3.OperationalError as exc:
+                    errors.append(exc.sqlite_errorcode)
+                    raise
+            return super().search_offers(query, market, limit)
+
+    async def check() -> None:
+        bot = DealAssistant(
+            SlowQueries(SqlitePriceHistoryRepository(db)), timeout=0.1, interrupt=db.interrupt
+        )
+        answer = await bot.ask("slow", MARKET_BR)
+        assert answer.text == "Consulta indisponível."
+        assert errors == [sqlite3.SQLITE_INTERRUPT]
+        following = await bot.ask("cube", MARKET_BR)
+        assert following.product.title == "Cube"
+
+    errors: list[int] = []
+    path = tmp_path / "interrupt.db"
+    with closing(connect(path)) as db:
+        migrate(db)
+        repo = SqlitePriceHistoryRepository(db)
+        key = ProductKey(ProductKeyKind.NATIVE, "demo:cube")
+        now = datetime(2025, 1, 1, tzinfo=UTC)
+        repo.upsert_product(key, "Cube", MARKET_BR, now)
+        repo.record(PriceObservation(key, Money(Decimal("5"), "BRL"), now, "demo"))
+    with closing(connect_readonly(path)) as db:
+        asyncio.run(check())

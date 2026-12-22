@@ -105,15 +105,6 @@ def test_bug_only_product_does_not_hide_clean_match() -> None:
     )
 
 
-def test_tool_timeout_discards_partial_result(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def pending(*args: object) -> None:
-        await asyncio.Event().wait()
-
-    monkeypatch.setattr(asyncio, "to_thread", pending)
-    bot = DealAssistant(DealQueries(InMemoryPriceHistoryRepository()), timeout=0.01)
-    assert asyncio.run(bot.ask("cube", MARKET_US)).text == "Query unavailable."
-
-
 @pytest.mark.parametrize("limit", [0, -1])
 def test_nonpositive_page_sizes_are_empty(limit: int) -> None:
     repo = InMemoryPriceHistoryRepository()
