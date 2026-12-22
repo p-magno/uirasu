@@ -20,8 +20,9 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import inspect
 import logging
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -218,6 +219,29 @@ async def expire_coupons_forever(
             await sleep(interval)
 
 
+async def close_publishers(publishers: Iterable[object]) -> None:
+    """Call the optional ``close()`` of every Publisher, such as one that keeps an HTTP session.
+
+    One that fails is logged by its type only and hides neither the others nor the end of the run.
+    """
+    for publisher in publishers:
+        close = getattr(publisher, "close", None)
+        if close is None:
+            continue
+        try:
+            result = close()
+            if inspect.isawaitable(result):
+                await result
+        except Exception as error:
+            _log.warning(
+                "publisher did not close",
+                extra={
+                    "publisher": type(publisher).__name__,
+                    "error_type": type(error).__name__,
+                },
+            )
+
+
 def build_engine(
     config_dir: Path, affiliator: str | None, database: Path | None = None
 ) -> tuple[Engine, list[Source]]:
@@ -346,7 +370,13 @@ def main(argv: Sequence[str] | None = None) -> int:
                     engine.dispatcher = dispatcher
                     await consume()
 
+    async def run_and_close() -> None:
+        try:
+            await run_all()
+        finally:
+            await close_publishers(engine.publishers.values())
+
     with configured() as telemetry:
         engine.telemetry = telemetry
-        asyncio.run(run_all())
+        asyncio.run(run_and_close())
     return 0

@@ -20,6 +20,9 @@ Offer Outbox; a Publisher that shows text ignores it.
 ``AlertMessage.preview_url`` (ADR 0099) is set only when ``link`` carries an affiliate id: it is the
 clean Canonical URL, and a Publisher that builds a link preview, or fetches anything from the link,
 must use it instead. The person still clicks ``link``.
+
+A Publisher that keeps something open, such as an HTTP session, may have a ``close()`` method: the
+runner calls it once, when the run ends.
 """
 
 from __future__ import annotations

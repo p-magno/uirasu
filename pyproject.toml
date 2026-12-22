@@ -74,6 +74,7 @@ rss = "uirasu.sources.rss_feed:rss_source"
 [project.entry-points."uirasu.publishers"]
 terminal = "uirasu.adapters.terminal_publisher:terminal_publisher"
 offer_outbox = "uirasu.adapters.offer_outbox_publisher:offer_outbox_publisher"
+storefront = "uirasu.adapters.storefront_publisher:storefront_publisher"
 
 [project.entry-points."uirasu.affiliators"]
 example = "uirasu.adapters.example_affiliator:example_affiliator"
