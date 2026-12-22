@@ -13,8 +13,11 @@ from decimal import Decimal
 import pytest
 
 from uirasu.adapters.memory_price_history import InMemoryPriceHistoryRepository
+from uirasu.adapters.sqlite_repository import SqliteOfferRepository, SqlitePriceHistoryRepository
 from uirasu.domain.money import MARKET_BR, MARKET_US, Money
+from uirasu.domain.offer import Offer
 from uirasu.domain.product_key import ProductKey, ProductKeyKind
+from uirasu.domain.url import CanonicalUrl
 from uirasu.ports.price_history import (
     DiscoveredProduct,
     PriceHistoryRepository,
@@ -65,6 +68,18 @@ def check_price_history_contract(make: Callable[[], PriceHistoryRepository]) -> 
     assert repo.get_product(KEY) is None
     assert repo.clean_observations(KEY, "BRL") == ()
 
+    assert repo.latest_urls((KEY,), MARKET_BR) == {}
+    earlier = repo.upsert_product(KEY, "Lápis azul", MARKET_BR, T0)
+    newer = repo.upsert_product(OTHER, "AZUL lápis %_'", MARKET_BR, T0 + timedelta(hours=1))
+    assert repo.search_products("azul lapis", MARKET_BR, limit=2) == (newer, earlier)
+    assert repo.search_products("lapis", MARKET_BR, limit=1) == (newer,)
+    for literal in ("%", "_", "'"):
+        assert repo.search_products(literal, MARKET_BR, limit=2) == (newer,)
+    assert not repo.search_products("azul", MARKET_US, limit=1)
+    assert not repo.search_products("azul verde", MARKET_BR, limit=1)
+    repo = make()
+
+    _check_store_links(repo)
     # Upsert: the seen window widens; the most recent sighting sets the title and the market.
     repo.upsert_product(KEY, "SSD Kingston NV2 1TB", MARKET_BR, T0 + timedelta(days=2))
     later = repo.upsert_product(KEY, "SSD NV2 1TB Kingston", MARKET_BR, T0 + timedelta(days=5))
@@ -190,3 +205,29 @@ class TestModels:
         base.update(changes)
         with pytest.raises(ValueError, match=message):
             DiscoveredProduct(**base)  # type: ignore[arg-type]
+
+
+def _check_store_links(repo: PriceHistoryRepository) -> None:
+    store = CanonicalUrl.parse("https://demo.example/latest")
+    older = CanonicalUrl.parse("https://demo.example/older")
+    short = CanonicalUrl.parse("https://amzn.to/example")
+    foreign = CanonicalUrl.parse("https://demo.example/foreign")
+    for day, key, market, url in (
+        (2, KEY, MARKET_BR, store),
+        (1, KEY, MARKET_BR, older),
+        (3, KEY, MARKET_BR, short),
+        (4, KEY, MARKET_US, foreign),
+        (5, OTHER, MARKET_BR, short),
+    ):
+        seen = T0 + timedelta(days=day)
+        if isinstance(repo, InMemoryPriceHistoryRepository):
+            repo.urls.append((key, market, seen, url))
+        else:
+            assert isinstance(repo, SqlitePriceHistoryRepository)
+            offer = Offer(
+                "Cube", Money(Decimal("12"), market.currency), market, key, "demo", seen, url
+            )
+            SqliteOfferRepository(repo.connection).save("demo", str(day), seen, offer)
+    assert repo.latest_urls((KEY, OTHER), MARKET_BR) == {KEY: store}
+    assert repo.latest_urls((KEY,), MARKET_US) == {KEY: foreign}
+    assert repo.latest_urls((), MARKET_BR) == {}
