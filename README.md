@@ -236,6 +236,14 @@ Run `uv run pytest tests/unit/test_perk_routing.py` for offline examples.
 
 ---
 
+## Compare primary-product rules offline
+
+After installing the project, run `python scripts/evaluate_primary.py` to compare
+the current classifier and an experimental scorer on synthetic Portuguese titles.
+The JSON report includes explanations, ambiguous IDs, precision, recall, changes
+to example routes and latency. See [ADR 0089](docs/adr/0089-offline-primary-product-scoring.md)
+for limitations. The experiment never publishes alerts.
+
 ## License
 
 Copyright (c) 2026 Pedro Magno. **All Rights Reserved** (source-available).
