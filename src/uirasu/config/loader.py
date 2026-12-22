@@ -7,7 +7,7 @@ The engine's rules live in one TOML file per subject inside one directory:
 - ``curated.toml``: Curated Items for resale (ADR 0004);
 - ``routing.toml``: Destinations, Routing Rules, and the Great Deal policy (ADR 0006, ADR 0010,
   ADR 0030);
-- ``sources.toml``: the per-Source republication policy (ADR 0006);
+- ``sources.toml``: the per-Source republication policy (ADR 0006, ADR 0044);
 - ``classification.toml``: Promotion vs. Possible Price Bug triggers (ADR 0005).
 
 Files are parsed with the standard-library ``tomllib`` and validated with Pydantic v2, which is
@@ -456,11 +456,26 @@ class _RoutingFile(_Model):
 
 
 class SourcePolicyConfig(_Model):
-    """A Source: the plugin that reads it (ADR 0037) and its republication policy (opt-in)."""
+    """A Source: the plugin that reads it (ADR 0037) and its republication policy.
+
+    Republication is opt-in, except for monitored Telegram channels, which are eligible unless
+    ``third_party_republication = false`` turns one off (ADR 0044).
+    """
 
     id: Identifier
     plugin: Identifier | None = None
     third_party_republication: StrictBool = False
+
+    @model_validator(mode="before")
+    @classmethod
+    def _telegram_is_eligible_by_default(cls, data: Any) -> Any:
+        if (
+            isinstance(data, dict)
+            and data.get("plugin") == "telegram"
+            and "third_party_republication" not in data
+        ):
+            return {**data, "third_party_republication": True}
+        return data
 
 
 class _SourcesFile(_Model):
@@ -615,7 +630,7 @@ class UirasuConfig(_Model):
         return RuleNicheClassifier([n.to_niche() for n in self.niches])
 
     def republishes_to_third_party(self, source_id: str) -> bool:
-        """Whether a Source opted in to ``third_party`` publication (unknown sources never do)."""
+        """Whether a Source is eligible for ``third_party`` publication (unknown ones never are)."""
         return any(s.id == source_id and s.third_party_republication for s in self.sources)
 
 
