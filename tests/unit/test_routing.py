@@ -148,6 +148,38 @@ class TestRepublicationPolicy:
 
 
 @pytest.mark.unit
+class TestPersonalOnly:
+    """An Offer marked personal only never reaches a third_party Destination (ADR 0111)."""
+
+    @staticmethod
+    def marked(kind: AlertKind, *, personal_only: bool = True) -> list[str]:
+        found = ROUTER.route(
+            market=MARKET_BR,
+            niche="hardware",
+            kind=kind,
+            source="official-api",
+            great_deal=True,
+            personal_only=personal_only,
+        )
+        return [d.id for d in found]
+
+    def test_an_eligible_source_keeps_only_personal_destinations(self) -> None:
+        assert self.marked(BUG) == ["resale"]
+        assert self.marked(PROMO) == []
+        assert self.marked(BUG, personal_only=False) == ["resale", "public-all"]
+
+    def test_the_policy_says_no_for_a_marked_offer(self) -> None:
+        assert ROUTER.republishes("official-api")
+        assert not ROUTER.republishes("official-api", personal_only=True)
+        assert not ROUTER.republishes("someone-else")
+
+    @pytest.mark.parametrize("mark", [None, 0, "false"])
+    def test_the_mark_must_be_a_bool(self, mark: object) -> None:
+        with pytest.raises(TypeError, match="personal_only"):
+            ROUTER.republishes("official-api", personal_only=mark)  # type: ignore[arg-type]
+
+
+@pytest.mark.unit
 class TestSelfReferralGuard:
     """personal Destinations always get the Canonical URL and refuse Affiliate Links (ADR 0006)."""
 

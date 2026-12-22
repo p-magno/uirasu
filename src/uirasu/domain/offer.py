@@ -81,6 +81,7 @@ class Offer:
     coupon: str | None = None
     payment_terms: str | None = None
     suggested_niche: str | None = None
+    personal_only: bool = False  # only the owner's personal Destinations (ADR 0111)
 
     def __post_init__(self) -> None:
         if not isinstance(self.title, str) or not self.title.strip():
@@ -91,6 +92,8 @@ class Offer:
             value = getattr(self, name)
             if value is not None and (not isinstance(value, str) or not value.strip()):
                 raise OfferError(f"{name} must be a non-empty string or None.")
+        if not isinstance(self.personal_only, bool):
+            raise OfferError(f"personal_only must be a bool, got {self.personal_only!r}.")
         if not isinstance(self.price, Money):
             raise OfferError(f"price must be Money, got {type(self.price).__name__}.")
         if not self.price.is_positive:
@@ -130,6 +133,8 @@ class RawOffer:
     payment_terms: str | None = None
     valid_until: datetime | None = None
     suggested_niche: str | None = None  # used only when no Niche rule decides (ADR 0098)
+    # The title is doubtful: only the owner's personal Destinations may get it (ADR 0111).
+    personal_only: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -202,7 +207,11 @@ class OfferNormalizer:
             coupon=_optional_text(raw.coupon, "coupon"),
             payment_terms=_optional_text(raw.payment_terms, "payment_terms"),
             suggested_niche=_optional_text(raw.suggested_niche, "suggested_niche"),
+            personal_only=raw.personal_only,
         )
+
+
+_Admission = tuple[ProductKey, Money, bool]  # the last part: marked personal only
 
 
 @dataclass
@@ -216,6 +225,8 @@ class Deduplicator:
     - an Offer observed before that time plus the window is a duplicate, which also covers late
       arrivals observed earlier than the admitted one (old news);
     - once the window has passed, the same product at the same price is admitted again;
+    - an Offer marked personal only (ADR 0111) never uses up the window of the public ones: it is a
+      duplicate of any admission, and a public Offer is a duplicate of public admissions only;
     - suppressed duplicates do not extend the window, so a deal that keeps being reposted is
       announced once per window instead of being silenced forever.
 
@@ -226,10 +237,8 @@ class Deduplicator:
 
     window: timedelta
     max_entries: int = 100_000
-    _last: dict[tuple[ProductKey, Money], datetime] = field(default_factory=dict, repr=False)
-    _heap: list[tuple[datetime, int, tuple[ProductKey, Money]]] = field(
-        default_factory=list, repr=False
-    )
+    _last: dict[_Admission, datetime] = field(default_factory=dict, repr=False)
+    _heap: list[tuple[datetime, int, _Admission]] = field(default_factory=list, repr=False)
     _sequence: int = field(default=0, repr=False)
 
     def __post_init__(self) -> None:
@@ -246,20 +255,28 @@ class Deduplicator:
         """Whether ``offer`` would be dropped now (does not change any state)."""
         if not isinstance(offer, Offer):
             raise TypeError(f"expected Offer, got {type(offer).__name__}.")
-        admitted_at = self._last.get(offer.dedup_key)
+        return self._recent(offer, False) or (offer.personal_only and self._recent(offer, True))
+
+    def has_personal_only_twin(self, offer: Offer) -> bool:
+        """Whether the same Product at the same price was admitted as personal only (ADR 0111)."""
+        return self._recent(offer, True)
+
+    def _recent(self, offer: Offer, personal_only: bool) -> bool:
+        admitted_at = self._last.get((*offer.dedup_key, personal_only))
         return admitted_at is not None and offer.observed_at < admitted_at + self.window
 
     def admit(self, offer: Offer) -> bool:
         """Record ``offer`` and return ``True`` when it is new, ``False`` when it is a duplicate."""
         if self.is_duplicate(offer):
             return False
-        self._last[offer.dedup_key] = offer.observed_at
+        key = (*offer.dedup_key, offer.personal_only)
+        self._last[key] = offer.observed_at
         self._sequence += 1
-        heapq.heappush(self._heap, (offer.observed_at, self._sequence, offer.dedup_key))
+        heapq.heappush(self._heap, (offer.observed_at, self._sequence, key))
         while len(self._last) > self.max_entries:
-            admitted_at, _, key = heapq.heappop(self._heap)
-            if self._last.get(key) == admitted_at:
-                del self._last[key]
+            admitted_at, _, oldest = heapq.heappop(self._heap)
+            if self._last.get(oldest) == admitted_at:
+                del self._last[oldest]
         if len(self._heap) > 2 * len(self._last) + 16:
             self._rebuild_heap()
         return True

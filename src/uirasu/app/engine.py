@@ -11,6 +11,10 @@
   (target price or price bug); route every alert; build each link with ``publishable_link`` (never
   affiliated for a personal Destination); format; publish; record each publication. An Offer of a
   Single-Channel Store reaches one third-party channel only (ADR 0063).
+- **Personal only (ADR 0111):** an Offer whose title the Source marked as doubtful goes through the
+  same steps but reaches only the owner's personal Destinations: never a channel, a subscriber or
+  the enrichment model. When the same product and price then comes with a good title, that one is
+  still published, and the owner's message is taken over instead of sent twice.
 - **New comments:** add them to the post's comments; when they make the Offer a Great Deal (the
   community signal), route again and publish only to the Destinations it adds.
 
@@ -117,6 +121,7 @@ class _Decision:
     alerts: tuple[tuple[AlertKind, Found], ...]
     watch_matches: tuple[WatchMatch, ...] = ()
     suppressed_anomaly: PriceAnomaly | None = None
+    twins: tuple[StoredOffer, ...] = ()  # the same deal, already sent to the owner (ADR 0111)
 
 
 Found = ResaleOpportunity | PriceAnomaly | WatchMatch | None
@@ -197,6 +202,7 @@ class Engine:
             WeakValueDictionary()
         )
         self._posts_seen = 0
+        self._decided: tuple[Offer | None, tuple[StoredOffer, ...]] = (None, ())
         # Perks published this run, by canonical link (a Perk is not stored as an Offer).
         self._perks_published: dict[str, datetime] = {}
         if self._policy.price_drop is not None and self.price_history is None:
@@ -231,6 +237,8 @@ class Engine:
             raise TypeError(f"expected a Source event, got {type(event).__name__}.")
 
     def _decide(self, offer: Offer, seller_info: SellerInfo | None) -> _Decision:
+        twins = self._find_twins(offer)
+        self._decided = (offer, twins)
         reference = next(
             (
                 item.expected_resale_price
@@ -249,7 +257,7 @@ class Engine:
         # Not curated: the historical half of the radar (ADR 0004). A Possible Price Bug is left
         # to its own alert, which carries the cancellation warning.
         if reference is None and not classification.is_possible_price_bug:
-            anomaly = self._anomaly(offer, seller)
+            anomaly = self._anomaly(offer, seller, twins)
             if anomaly is not None and anomaly.automatic_alert:
                 alerts.append((AlertKind.RESALE_OPPORTUNITY, anomaly))
             elif anomaly is not None:
@@ -273,23 +281,59 @@ class Engine:
             alerts=tuple(alerts),
             watch_matches=watch_matches,
             suppressed_anomaly=suppressed,
+            twins=twins,
         )
 
-    def _anomaly(self, offer: Offer, seller: SellerReliability) -> PriceAnomaly | None:
+    def _anomaly(
+        self, offer: Offer, seller: SellerReliability, twins: Sequence[StoredOffer]
+    ) -> PriceAnomaly | None:
         if self._anomaly_rules is None or self.price_history is None:
             return None
         history = self.price_history.clean_observations(
             offer.product_key, offer.price.currency, since=offer.observed_at - self._lookback
         )
-        return detect_anomaly(offer, history, self._anomaly_rules, seller)
+        others = [o for o in history if not self._is_twin(o, twins)]
+        return detect_anomaly(offer, others, self._anomaly_rules, seller)
 
     def _drop_history(self, offer: Offer) -> tuple[PriceObservation, ...]:
         """The price history the Great Deal price drop reads (ADR 0069); empty when it is off."""
         drop = self._policy.price_drop
         if drop is None or self.price_history is None:
             return ()
-        return self.price_history.clean_observations(
+        history = self.price_history.clean_observations(
             offer.product_key, offer.price.currency, since=offer.observed_at - drop.lookback
+        )
+        decided, twins = self._decided  # read right after ``_decide``, with no await in between
+        return tuple(o for o in history if decided is not offer or not self._is_twin(o, twins))
+
+    def _find_twins(self, offer: Offer) -> tuple[StoredOffer, ...]:
+        """The posts of the same deal that went only to the owner before ``offer`` (ADR 0111).
+
+        Searching the posts is slow, so it is done once per decision and only when the deduplicator
+        (optional: a double may not know) or the price history says there may be one.
+        """
+        if offer.personal_only:
+            return ()
+        has_twin = getattr(self._dedup, "has_personal_only_twin", None)
+        if has_twin is not None and not has_twin(offer) and not self._seen_elsewhere(offer):
+            return ()
+        return self.offers.personal_only_twins(offer, self.dedup_window)
+
+    def _seen_elsewhere(self, offer: Offer) -> bool:
+        """Whether this price was just recorded by another post: still known after a prune."""
+        if self.price_history is None:
+            return False
+        recent = self.price_history.clean_observations(
+            offer.product_key, offer.price.currency, since=offer.observed_at - self.dedup_window
+        )
+        own = (offer.source, offer.observed_at)
+        return any(o.price == offer.price and (o.source, o.observed_at) != own for o in recent)
+
+    @staticmethod
+    def _is_twin(seen: PriceObservation, twins: Sequence[StoredOffer]) -> bool:
+        """Whether a twin recorded ``seen``: the same deal is one price, not its own history."""
+        return any(
+            (seen.source, seen.observed_at) == (t.source, t.offer.observed_at) for t in twins
         )
 
     async def _publish_perk(self, event: SourcePost, perk: Perk) -> None:
@@ -300,11 +344,13 @@ class Engine:
             return
         cutoff = now - self.dedup_window
         self._perks_published = {k: t for k, t in self._perks_published.items() if t > cutoff}
+        personal_only = event.offer.personal_only
         key = str(perk.link)
         if key in self._perks_published:
             self._note(f"{where}: perk already published, skipped")
             return
-        self._perks_published[key] = now
+        if not personal_only:
+            self._perks_published[key] = now
         niche = self._niches.classify(perk.title).niche
         for destination in self._router.route(
             market=self.market,
@@ -312,7 +358,14 @@ class Engine:
             kind=AlertKind.PERK,
             source=event.source,
             store=perk.link.retailer or event.offer.store,
+            personal_only=personal_only,
         ):
+            # A marked Perk never uses up the window of the public ones (ADR 0111): what the owner
+            # got is remembered for each personal Destination, and only after it was delivered.
+            told = f"personal-only {key} {destination.id}"
+            if destination.is_personal and told in self._perks_published:
+                self._note(f"{where}: perk already sent to {destination.id}, skipped")
+                continue
             link = await publishable_link(destination, perk.link, self.affiliator)
             message = _clean_preview(
                 self.formatter.perk(perk, link=link, niche=niche, market=self.market),
@@ -326,6 +379,8 @@ class Engine:
                     lambda: publisher.publish(destination, message),  # noqa: B023
                     what=f"publish to {destination.id}",
                 )
+                if personal_only:
+                    self._perks_published[told] = now
             except MessageRejectedError as error:
                 self._note(
                     f"{event.source}/{event.post_id}: destination {destination.id} "
@@ -334,6 +389,8 @@ class Engine:
 
     async def _on_post(self, event: SourcePost) -> None:
         raw = event.offer
+        if not isinstance(raw.personal_only, bool):  # a Perk is never normalized
+            raise MalformedPostError(f"personal_only must be a bool, got {raw.personal_only!r}.")
         if isinstance(raw.title, str) and (kind := classify_perk(raw.title, self.config.perks)):
             if raw.url is None:
                 raise MalformedPostError("a Perk requires a link")
@@ -370,6 +427,13 @@ class Engine:
                 finishing=len(stored.publications),
             )
             return
+        if stored is not None and stored.offer.personal_only != offer.personal_only:
+            # The post was stored, never admitted, and came again with another mark. Comments and
+            # edits read the stored one, so the stricter of the two decides (ADR 0111).
+            if offer.personal_only:
+                self._note(f"{event.source}/{event.post_id}: sent again as personal only, skipped")
+                return
+            offer = replace(offer, personal_only=True)
         if not self._dedup.admit(offer):
             reason = "replayed post" if replay else "duplicate offer"
             self._note(f"{event.source}/{event.post_id}: {reason}, skipped")
@@ -389,7 +453,7 @@ class Engine:
         """Record, decide, and publish an admitted post; ``finishing`` = publications it had."""
         with trace("classify"):
             decision = self._decide(offer, seller_info)
-        self._record_price(offer, decision.classification)  # idempotent on a replay
+        self._record_price(offer, decision)  # idempotent on a replay
         if finishing is None:
             for name in (
                 o.item.name
@@ -430,14 +494,21 @@ class Engine:
         evidence = WatchEvidenceService(self.price_history).evidence(candidate)
         return (format_watch_evidence(*evidence),)
 
-    def _record_price(self, offer: Offer, classification: OfferClassification) -> None:
+    def _record_price(self, offer: Offer, decision: _Decision) -> None:
         """Register the Discovered Product and its price (a price bug never enters a baseline)."""
         if self.price_history is None:
             return
-        self.price_history.upsert_product(
-            offer.product_key, offer.title, offer.market, offer.observed_at
+        title = offer.title
+        if offer.personal_only:
+            # The deal assistant hands product names to a model: a doubtful title is not one.
+            known = self.price_history.get_product(offer.product_key)
+            title = str(offer.product_key) if known is None else known.title
+        self.price_history.upsert_product(offer.product_key, title, offer.market, offer.observed_at)
+        recorded = self.price_history.clean_observations(
+            offer.product_key, offer.price.currency, since=offer.observed_at - self.dedup_window
         )
-        self.price_history.record(_price_observation(offer, classification))
+        if not any(self._is_twin(o, decision.twins) for o in recorded):
+            self.price_history.record(_price_observation(offer, decision.classification))
 
     async def _on_comments(self, event: NewComments) -> None:
         brought = self.coupons.by_post(event.source, event.post_id)
@@ -648,6 +719,8 @@ class Engine:
         found: Found,
     ) -> bool:
         """Format, publish, and record one alert to ``destination``; False if rejected."""
+        if offer.personal_only and not destination.is_personal:  # the Router already refused it
+            raise RuntimeError("an Offer marked personal only was routed to a public Destination.")
         link = await publishable_link(destination, url, self.affiliator)
         details = self._watch_details(offer, kind, decision)
 
@@ -707,7 +780,8 @@ class Engine:
             return
         # Concurrent replays must see the receipts of the first dispatch.
         async with self._publishing.setdefault((source, post_id), asyncio.Lock()):
-            if self.dispatcher is None:
+            # Nothing of a personal-only Offer goes to a model (ADR 0111).
+            if self.dispatcher is None or offer.personal_only:
                 await self._route_post(source, post_id, offer, decision, great_deal)
                 return
             before = self.offers.get(source, post_id)
@@ -739,6 +813,7 @@ class Engine:
                 served,
                 lambda: self._watch_details(offer, AlertKind.WATCH_MATCH, decision),
             )
+        told = self._owner_told(decision.twins)
         pending = []
         single = self._router.is_single_channel(offer.store)
         by_id = {d.id: d for d in self._router.destinations}
@@ -752,8 +827,13 @@ class Engine:
                 source=source,
                 great_deal=great_deal,
                 store=offer.store,
+                personal_only=offer.personal_only,
             ):
                 if destination.id in served:
+                    continue
+                if (mine := told.get((destination.id, kind))) and destination.is_personal:
+                    self.offers.add_publication(source, post_id, mine)
+                    served.add(destination.id)
                     continue
                 if in_a_channel and not destination.is_personal:
                     self._note(
@@ -775,13 +855,17 @@ class Engine:
                 served.add(destination.id)
                 if delivered:
                     in_a_channel = in_a_channel or (single and not destination.is_personal)
-        republish = source in self._router.third_party_sources
+        republish = self._router.republishes(source, personal_only=offer.personal_only)
         for match in decision.watch_matches:
             for dest_id in match.rule.destinations:
                 destination = by_id[dest_id]
                 if destination.id in served:
                     continue
                 if not (destination.is_personal or republish):
+                    continue
+                if (mine := told.get((dest_id, AlertKind.WATCH_MATCH))) and destination.is_personal:
+                    self.offers.add_publication(source, post_id, mine)
+                    served.add(dest_id)
                     continue
                 work = self._deliver(
                     source, post_id, offer, url, decision, destination, AlertKind.WATCH_MATCH, match
@@ -796,6 +880,20 @@ class Engine:
             for result in results:
                 if isinstance(result, BaseException):
                     raise result
+
+    @staticmethod
+    def _owner_told(twins: Sequence[StoredOffer]) -> dict[tuple[str, AlertKind], Publication]:
+        """What the personal-only twins of a public Offer already told each Destination.
+
+        The Offer takes those messages over (ADR 0111): the owner gets no second one, and a Phase 2
+        edit gives the message the good title.
+        """
+        return {
+            (publication.destination_id, publication.alert.kind): publication
+            for twin in twins
+            for publication in twin.publications
+            if publication.alert is not None
+        }
 
     async def add_details(
         self, source: str, post_id: str, details: Sequence[str] = (), *, ended: bool = False
@@ -823,11 +921,29 @@ class Engine:
                 and publication.alert.kind == AlertKind.WATCH_MATCH
             ):
                 continue
+            keeper = (
+                self.offers.taken_over_by(source, post_id, publication)
+                if stored.offer.personal_only
+                else None
+            )
+            if keeper is not None:
+                # It shows the good title now: this post would write the doubtful one back.
+                self._note(
+                    f"{where}: publication {publication.publication_id} not edited, it belongs to "
+                    f"{'/'.join(keeper)}" + (", so the end was not shown" if ended else "")
+                )
+                continue
             destination = destinations.get(publication.destination_id)
             if destination is None:
                 self._note(
                     f"{where}: publication {publication.publication_id} not edited, "
                     f"destination {publication.destination_id} is gone"
+                )
+                continue
+            if stored.offer.personal_only and not destination.is_personal:
+                self._note(
+                    f"{where}: publication {publication.publication_id} not edited, the Offer is "
+                    f"personal only and {destination.id} is public now"
                 )
                 continue
             kind, found = self._alert_of(where, publication, stored.offer, decision)

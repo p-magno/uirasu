@@ -67,6 +67,9 @@ __all__ = [
 ]
 
 
+_PERSONAL_ONLY = "personal_only:"  # no Product Key kind has this name
+
+
 def _time(moment: datetime) -> str:
     return moment.astimezone(UTC).isoformat(timespec="microseconds")
 
@@ -108,6 +111,7 @@ def _offer_json(offer: Offer) -> str:
             "coupon": offer.coupon,
             "payment_terms": offer.payment_terms,
             "suggested_niche": offer.suggested_niche,
+            "personal_only": offer.personal_only,
         },
         ensure_ascii=False,
         sort_keys=True,
@@ -128,6 +132,7 @@ def _offer(text: str) -> Offer:
         coupon=data["coupon"],
         payment_terms=data["payment_terms"],
         suggested_niche=data.get("suggested_niche"),  # absent before ADR 0098
+        personal_only=data.get("personal_only", False),  # absent before ADR 0111
     )
 
 
@@ -445,6 +450,45 @@ class SqliteOfferRepository:
             comments,
         )
 
+    def personal_only_twins(self, offer: Offer, window: timedelta) -> tuple[StoredOffer, ...]:
+        # No index covers this. The time of the post comes first, so the JSON of older posts is
+        # never read (ADR 0111 has the measurement).
+        rows = self.connection.execute(
+            "SELECT source, post_id FROM offer_posts WHERE posted_at > ? AND admitted = 1 "
+            "AND json_extract(offer, '$.personal_only') = 1 "
+            "AND json_extract(offer, '$.product_key') = ? ORDER BY rowid",
+            (_time(offer.observed_at - window), _key(offer.product_key)),
+        ).fetchall()
+        posts = [post for row in rows if (post := self.get(*row)) is not None]
+        return tuple(
+            post
+            for post in posts
+            if post.offer.dedup_key == offer.dedup_key
+            and abs(post.offer.observed_at - offer.observed_at) < window
+        )
+
+    def taken_over_by(
+        self, source: str, post_id: str, publication: Publication
+    ) -> tuple[str, str] | None:
+        # A publication is taken over after it was recorded, so only later rows are read.
+        row = self.connection.execute(
+            "SELECT p.source, p.post_id FROM publications AS p "
+            "JOIN offer_posts AS o ON o.source = p.source AND o.post_id = p.post_id "
+            "WHERE p.id > (SELECT id FROM publications "
+            "WHERE source = ? AND post_id = ? AND destination_id = ?) "
+            "AND p.publication_id = ? AND p.destination_id = ? AND p.published_at = ? "
+            "AND COALESCE(json_extract(o.offer, '$.personal_only'), 0) = 0 ORDER BY p.id LIMIT 1",
+            (
+                source,
+                post_id,
+                publication.destination_id,
+                publication.publication_id,
+                publication.destination_id,
+                _time(publication.published_at),
+            ),
+        ).fetchone()
+        return None if row is None else (row[0], row[1])
+
     def add_comments(self, source: str, post_id: str, comments: Iterable[SourceComment]) -> None:
         check_ids(source, post_id)
         new = check_comments(comments)
@@ -503,7 +547,11 @@ class SqliteOfferRepository:
 
 @dataclass
 class SqliteDeduplicator:
-    """The domain Deduplicator rule, kept in SQLite so it survives restarts."""
+    """The domain Deduplicator rule, kept in SQLite so it survives restarts.
+
+    An Offer marked personal only (ADR 0111) has a row of its own, under a prefixed product key,
+    so the table needs no migration.
+    """
 
     connection: sqlite3.Connection
     window: timedelta
@@ -513,17 +561,25 @@ class SqliteDeduplicator:
             raise ValueError("window must be a positive timedelta.")
 
     @staticmethod
-    def _row_key(offer: Offer) -> tuple[str, str, str]:
+    def _row_key(offer: Offer, personal_only: bool) -> tuple[str, str, str]:
         if not isinstance(offer, Offer):
             raise TypeError(f"expected Offer, got {type(offer).__name__}.")
-        return (_key(offer.product_key), _amount_key(offer.price.amount), offer.price.currency)
+        key = f"{_PERSONAL_ONLY}{offer.product_key}" if personal_only else _key(offer.product_key)
+        return (key, _amount_key(offer.price.amount), offer.price.currency)
 
     def is_duplicate(self, offer: Offer) -> bool:
         """Whether ``offer`` would be dropped now (does not change any state)."""
+        return self._recent(offer, False) or (offer.personal_only and self._recent(offer, True))
+
+    def has_personal_only_twin(self, offer: Offer) -> bool:
+        """Whether the same Product at the same price was admitted as personal only (ADR 0111)."""
+        return self._recent(offer, True)
+
+    def _recent(self, offer: Offer, personal_only: bool) -> bool:
         row = self.connection.execute(
             "SELECT admitted_at FROM dedup_admissions "
             "WHERE product_key = ? AND amount_key = ? AND currency = ?",
-            self._row_key(offer),
+            self._row_key(offer, personal_only),
         ).fetchone()
         return row is not None and offer.observed_at < _moment(row[0]) + self.window
 
@@ -536,7 +592,7 @@ class SqliteDeduplicator:
                 "INSERT INTO dedup_admissions VALUES (?, ?, ?, ?) "
                 "ON CONFLICT (product_key, amount_key, currency) "
                 "DO UPDATE SET admitted_at = excluded.admitted_at",
-                (*self._row_key(offer), _time(offer.observed_at)),
+                (*self._row_key(offer, offer.personal_only), _time(offer.observed_at)),
             )
         return True
 

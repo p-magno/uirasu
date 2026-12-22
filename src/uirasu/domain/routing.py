@@ -18,6 +18,8 @@ Two guards are enforced here, in the domain, so no adapter can skip them:
 
 - **Republication policy:** offers from a Source that is not eligible (``sources.toml``) are never
   routed to ``third_party`` Destinations.
+- **Personal only:** an Offer marked ``personal_only`` (ADR 0111) is never routed to a
+  ``third_party`` Destination, whatever its Source and the rules.
 - **Self-referral guard:** a ``personal`` Destination always receives the Canonical URL; passing an
   Affiliate Link for it raises ``SelfReferralError``, since that would be a self-referral and can
   get an affiliate account banned. The Affiliator is asynchronous (ADR 0035), so callers get the
@@ -207,6 +209,16 @@ class Router:
         """Whether an Offer of ``store`` may reach only one third-party channel (ADR 0063)."""
         return store is not None and store in self.single_channel_stores
 
+    def republishes(self, source: str, *, personal_only: bool = False) -> bool:
+        """Whether an Offer of ``source`` may reach ``third_party`` Destinations at all.
+
+        Never when the Offer is marked ``personal_only`` (ADR 0111). Every step that picks a
+        Destination without ``route`` must ask here.
+        """
+        if not isinstance(personal_only, bool):
+            raise TypeError(f"personal_only must be a bool, got {type(personal_only).__name__}.")
+        return source in self.third_party_sources and not personal_only
+
     def route(
         self,
         *,
@@ -217,10 +229,12 @@ class Router:
         great_deal: bool = False,
         store: str | None = None,
         also: str | None = None,
+        personal_only: bool = False,
     ) -> tuple[Destination, ...]:
         """Destinations for an alert, in rule order, without repeats.
 
-        ``third_party`` Destinations are dropped when ``source`` is not eligible for republication.
+        ``third_party`` Destinations are dropped when ``source`` is not eligible for republication
+        or the Offer is ``personal_only`` (``republishes``).
         Every matching rule contributes (a specific niche rule adds to a ``*`` rule); a great-deals
         rule contributes only when ``great_deal`` is true (ADR 0030). When a Great Deal is confirmed
         later (the community signal), routing again with ``great_deal=True`` gives the Destinations
@@ -246,7 +260,7 @@ class Router:
         if store is not None and not isinstance(store, str):
             raise TypeError(f"store must be text or None, got {type(store).__name__}.")
         by_id = {d.id: d for d in self.destinations}
-        republish = source in self.third_party_sources
+        republish = self.republishes(source, personal_only=personal_only)
         chosen: list[Destination] = []
         great_only: list[Destination] = []  # third-party, from great-deals-only rules
         in_niche: list[Destination] = []  # third-party, from rules of this very niche
