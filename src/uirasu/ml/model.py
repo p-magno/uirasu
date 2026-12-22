@@ -57,10 +57,13 @@ def _load(path: Path, task: str) -> Pipeline:
     try:
         unknown = set(sio.get_untrusted_types(data=data)).difference(TRUSTED_TYPES)
     except (BadZipFile, KeyError) as exc:
-        raise UnsafeModelError("expected a skops archive") from exc
+        raise UnsafeModelError("unsupported model file, expected a skops archive") from exc
     if unknown:
         raise UnsafeModelError(f"unapproved model types: {sorted(unknown)}")
     bundle = sio.loads(data, trusted=list(TRUSTED_TYPES))
+    required = {"task", "labels", "sklearn", "model"}
+    if not isinstance(bundle, dict) or not required.issubset(bundle):
+        raise UnsafeModelError("unsupported model file, missing Stage 2 metadata")
     if bundle["task"] != task:
         raise ValueError(f"expected task {task}, got {bundle['task']}")
     if bundle["sklearn"] != sklearn.__version__:
