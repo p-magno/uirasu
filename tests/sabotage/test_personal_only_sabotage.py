@@ -124,13 +124,13 @@ DEFECTS = {
     ),
     "the price of the twin is recorded twice": (
         ENGINE,
-        "if not any(self._same_sighting(offer, o) for o in recorded):",
+        "if self._without_twins(offer, recorded) == recorded:",
         "if True:",
         f"{ENGINE_TESTS}::test_a_good_title_after_a_marked_one_still_reaches_the_channels",
     ),
     "the price of the twin counts as history": (
         ENGINE,
-        "others = [o for o in history if not self._same_sighting(offer, o)]",
+        "others = self._without_twins(offer, history)",
         "others = history",
         f"{ENGINE_TESTS}::test_a_marked_price_does_not_count_in_the_decision_about_its_twin",
     ),

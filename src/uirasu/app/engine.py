@@ -285,7 +285,7 @@ class Engine:
         history = self.price_history.clean_observations(
             offer.product_key, offer.price.currency, since=offer.observed_at - self._lookback
         )
-        others = [o for o in history if not self._same_sighting(offer, o)]
+        others = self._without_twins(offer, history)
         return detect_anomaly(offer, others, self._anomaly_rules, seller)
 
     def _drop_history(self, offer: Offer) -> tuple[PriceObservation, ...]:
@@ -296,13 +296,26 @@ class Engine:
         history = self.price_history.clean_observations(
             offer.product_key, offer.price.currency, since=offer.observed_at - drop.lookback
         )
-        return tuple(o for o in history if not self._same_sighting(offer, o))
+        return self._without_twins(offer, history)
 
-    def _same_sighting(self, offer: Offer, seen: PriceObservation) -> bool:
-        """Whether ``seen`` is this price already recorded inside the dedup window: by this post,
-        or by its personal-only twin (ADR 0111). It counts once, and not as history of itself."""
-        age = offer.observed_at - seen.observed_at
-        return seen.price == offer.price and timedelta(0) <= age < self.dedup_window
+    def _without_twins(
+        self, offer: Offer, history: Sequence[PriceObservation]
+    ) -> tuple[PriceObservation, ...]:
+        """``history`` without the prices a personal-only twin of ``offer`` left there (ADR 0111):
+        the same deal is one price, and not history of itself."""
+        recent = offer.observed_at - self.dedup_window
+        if offer.personal_only or not any(
+            o.price == offer.price
+            and recent < o.observed_at
+            and (o.source, o.observed_at) != (offer.source, offer.observed_at)
+            for o in history
+        ):
+            return tuple(history)  # nearly every Offer: the repository is not asked
+        twins = {
+            (twin.source, twin.offer.observed_at)
+            for twin in self.offers.personal_only_twins(offer, self.dedup_window)
+        }
+        return tuple(o for o in history if (o.source, o.observed_at) not in twins)
 
     async def _publish_perk(self, event: SourcePost, perk: Perk) -> None:
         now = self.clock()
@@ -473,7 +486,7 @@ class Engine:
         recorded = self.price_history.clean_observations(
             offer.product_key, offer.price.currency, since=offer.observed_at - self.dedup_window
         )
-        if not any(self._same_sighting(offer, o) for o in recorded):
+        if self._without_twins(offer, recorded) == recorded:
             self.price_history.record(_price_observation(offer, classification))
 
     async def _on_comments(self, event: NewComments) -> None:
