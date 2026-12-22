@@ -17,12 +17,13 @@ from uirasu.app.runner import main
 from uirasu.config.enrichment import EnrichmentConfig
 from uirasu.config.loader import load_config
 from uirasu.demo import DEFAULT_CONFIG
-from uirasu.domain.offer import RawOffer
+from uirasu.domain.great_deal import SourceComment
+from uirasu.domain.offer import Offer, RawOffer
 from uirasu.enrichment.dispatcher import Dispatcher
 from uirasu.enrichment.openai_compatible import OpenAICompatible
 from uirasu.ports.enricher import Enrichment, EnrichmentError, ProviderLimitError
 from uirasu.ports.http_client import HttpResponse
-from uirasu.ports.source import SourcePost
+from uirasu.ports.source import NewComments, SourcePost
 
 pytestmark = pytest.mark.integration
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
@@ -206,6 +207,144 @@ def test_end_waits_for_edit_in_progress() -> None:
             release.set()
             assert await ending == 1
             assert "Nebula" not in publisher.edit.await_args.args[1].details
+
+    asyncio.run(asyncio.wait_for(scenario(), 2))
+
+
+@pytest.mark.parametrize("restarted", [False, True])
+def test_later_publication_never_revives_an_ended_post(restarted: bool) -> None:
+    async def scenario() -> None:
+        llm = AsyncMock()
+        llm.enrich.return_value = Enrichment(summary="Nebula")
+        bought = tuple(SourceComment(NOW, text) for text in ("comprei", "peguei"))
+        async with Dispatcher(llm, EnrichmentConfig()) as first:
+            engine, publisher = make_engine(first)
+            await engine.handle(post(1))
+        assert publisher.edit.await_count == 1
+        async with Dispatcher(llm, EnrichmentConfig()) as second:
+            # A restart forgets which posts ended: the stored publications must decide.
+            engine.dispatcher = None if restarted else second
+            await engine.add_details("example", "1", ended=True)
+            engine.dispatcher = second
+            await engine.handle(NewComments("example", "1", NOW, bought))
+        assert publisher.publish.await_count == 2
+        assert llm.enrich.await_count == 1
+        assert publisher.edit.await_count == 2
+
+    asyncio.run(asyncio.wait_for(scenario(), 2))
+
+
+def test_end_during_the_first_publication_prevents_enrichment() -> None:
+    async def scenario() -> None:
+        llm = AsyncMock()
+        llm.enrich.return_value = Enrichment(summary="Nebula")
+        publishing = asyncio.Event()
+        release = asyncio.Event()
+
+        async def publish(*args: object) -> str:
+            publishing.set()
+            await release.wait()
+            return "receipt"
+
+        async with Dispatcher(llm, EnrichmentConfig()) as dispatcher:
+            engine, publisher = make_engine(dispatcher)
+            publisher.publish.side_effect = publish
+            handling = asyncio.create_task(engine.handle(post(1)))
+            await publishing.wait()
+            await engine.add_details("example", "1", ended=True)
+            release.set()
+            await handling
+            await engine.handle(post(2))  # other posts are still enriched
+        assert [call.args[0].title for call in llm.enrich.await_args_list] == [
+            "Water Cooler Nebula 2mm"
+        ]
+
+    asyncio.run(asyncio.wait_for(scenario(), 2))
+
+
+def test_remembered_ends_are_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def scenario() -> None:
+        monkeypatch.setattr("uirasu.enrichment.dispatcher.MAX_ENDED", 2)
+        dispatcher = Dispatcher(AsyncMock(), EnrichmentConfig())
+        for post_id in ("1", "2", "1", "3"):
+            await dispatcher.invalidate("example", post_id)
+        assert list(dispatcher._ended) == [("example", "1"), ("example", "3")]
+
+    asyncio.run(scenario())
+
+
+def test_limit_cancels_calls_but_not_a_started_edit(caplog: pytest.LogCaptureFixture) -> None:
+    async def scenario() -> None:
+        editing = asyncio.Event()
+        limited = asyncio.Event()
+        cancelled = []
+
+        async def enrich(offer: Offer) -> Enrichment:
+            if "Nebula 1mm" in offer.title:
+                return Enrichment(summary="Nebula")
+            if "Nebula 2mm" in offer.title:
+                await editing.wait()
+                await asyncio.sleep(0.01)
+                limited.set()
+                raise ProviderLimitError(30)
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                cancelled.append(offer.title)
+                raise
+            return Enrichment()
+
+        async def edit(*args: object) -> None:
+            editing.set()
+            await limited.wait()
+            await asyncio.sleep(0.01)
+
+        llm = AsyncMock()
+        llm.enrich.side_effect = enrich
+        async with Dispatcher(llm, EnrichmentConfig(concurrency=3)) as dispatcher:
+            engine, publisher = make_engine(dispatcher)
+            publisher.edit.side_effect = edit
+            for i in range(1, 5):
+                await engine.handle(post(i))
+        assert publisher.edit.await_count == 1
+        assert cancelled == ["Water Cooler Nebula 3mm"]
+        assert llm.enrich.await_count == 3
+        assert "1 calls in progress dropped" in caplog.text
+        assert "edit failed" not in caplog.text
+
+    asyncio.run(asyncio.wait_for(scenario(), 2))
+
+
+@pytest.mark.parametrize("failing", [False, True])
+def test_shutdown_logs_what_it_drops(failing: bool, caplog: pytest.LogCaptureFixture) -> None:
+    async def scenario() -> None:
+        llm = AsyncMock()
+        started = asyncio.Event()
+
+        async def endless(*args: object) -> Enrichment:
+            started.set()
+            await asyncio.Event().wait()
+            return Enrichment()
+
+        llm.enrich.side_effect = endless
+        dispatcher = Dispatcher(llm, EnrichmentConfig(timeout_seconds=30))
+        dispatcher._drain_seconds = 0.01
+
+        async def run() -> None:
+            async with dispatcher:
+                engine, _ = make_engine(dispatcher)
+                for i in range(3):
+                    await engine.handle(post(i))
+                await started.wait()
+                if failing:
+                    raise RuntimeError("stop")
+
+        if failing:
+            with pytest.raises(RuntimeError, match="stop"):
+                await run()
+        else:
+            await run()
+        assert "enrichment stopped: 2 queued offers dropped, 1 in progress cancelled" in caplog.text
 
     asyncio.run(asyncio.wait_for(scenario(), 2))
 

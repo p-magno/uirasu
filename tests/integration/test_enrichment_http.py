@@ -3,6 +3,7 @@
 import asyncio
 import json
 from datetime import UTC, datetime
+from unittest.mock import AsyncMock
 
 import pytest
 from aiohttp import web
@@ -11,10 +12,12 @@ from aiohttp.test_utils import TestServer
 from uirasu.config.enrichment import EnrichmentConfig
 from uirasu.domain.money import MARKET_BR
 from uirasu.domain.offer import OfferNormalizer, RawOffer
+from uirasu.enrichment.dispatcher import Dispatcher
 from uirasu.enrichment.openai_compatible import OpenAICompatible
 from uirasu.gateway.client import EgressHttpGateway
 from uirasu.gateway.rate_limit import RateLimiter
 from uirasu.ports.enricher import EnrichmentError, ProviderLimitError, Usage
+from uirasu.ports.http_client import HttpResponse
 
 PRODUCT = "Test"
 pytestmark = pytest.mark.integration
@@ -136,3 +139,71 @@ def test_chat(case: str, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCapt
         assert credential not in caplog.text
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    ("status", "headers", "limited", "delay"),
+    [
+        (503, {"Retry-After": "30"}, True, 30),
+        (503, {"Retry-After": "0"}, True, 0),
+        (503, {}, False, None),
+        (429, {}, True, None),
+        (500, {"Retry-After": "30"}, False, None),
+    ],
+)
+def test_limit_returned_by_the_client(
+    status: int, headers: dict[str, str], limited: bool, delay: float | None
+) -> None:
+    """Another HttpClient may return the response the gateway turns into an error."""
+    client = AsyncMock()
+    client.fetch.return_value = HttpResponse(status, headers, b"", "https://api.example/")
+    offer = OfferNormalizer(MARKET_BR).normalize(
+        RawOffer("Nebula", "73,15", "example", datetime(2026, 1, 1, tzinfo=UTC))
+    )
+    with pytest.raises(EnrichmentError) as error:
+        asyncio.run(OpenAICompatible(client, EnrichmentConfig(), ()).enrich(offer))
+    assert isinstance(error.value, ProviderLimitError) == limited
+    if isinstance(error.value, ProviderLimitError):
+        assert error.value.retry_after_seconds == delay
+
+
+def test_limit_cancels_the_call_waiting_in_the_gateway(caplog: pytest.LogCaptureFixture) -> None:
+    async def scenario() -> None:
+        posts = []
+
+        async def robots(request: web.Request) -> web.Response:
+            return web.Response()
+
+        async def chat(request: web.Request) -> web.Response:
+            posts.append(request)
+            return web.Response(status=429, headers={"Retry-After": "30"})
+
+        app = web.Application()
+        app.router.add_get("/robots.txt", robots)
+        app.router.add_post("/v1/chat/completions", chat)
+        async with TestServer(app) as server:
+            url = str(server.make_url("/v1"))
+            config = EnrichmentConfig(base_url=url, concurrency=2, timeout_seconds=5)
+            engine = AsyncMock()
+            async with (
+                EgressHttpGateway(
+                    user_agent="Test",
+                    product_token=PRODUCT,
+                    loopback_base_url=url,
+                    max_retries=0,
+                    rate_limiter=RateLimiter(rate_per_second=4),
+                ) as gateway,
+                Dispatcher(OpenAICompatible(gateway, config, ()), config) as dispatcher,
+            ):
+                for i in range(4):
+                    offer = OfferNormalizer(MARKET_BR).normalize(
+                        RawOffer(
+                            f"Nebula {i}", "73,15", "example", datetime(2026, 1, 1, tzinfo=UTC)
+                        )
+                    )
+                    dispatcher.submit(engine, "example", str(i), offer)
+        assert len(posts) == 1
+        engine.add_details.assert_not_called()
+        assert "1 calls in progress dropped" in caplog.text
+
+    asyncio.run(asyncio.wait_for(scenario(), 10))

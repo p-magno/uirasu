@@ -2,12 +2,13 @@
 
 import asyncio
 from datetime import UTC, datetime
+from decimal import Decimal
 from unittest.mock import AsyncMock
 
 import pytest
 
 from uirasu.config.enrichment import EnrichmentConfig
-from uirasu.domain.money import MARKET_BR
+from uirasu.domain.money import MARKET_BR, Money
 from uirasu.domain.offer import OfferNormalizer, RawOffer
 from uirasu.enrichment.dispatcher import Dispatcher
 from uirasu.enrichment.guard import safe_summary
@@ -56,10 +57,10 @@ def test_local_scope() -> None:
 
 
 def test_invented_discount() -> None:
-    assert safe_summary("50% off", "Nebula 500", "150.00") is None
+    assert safe_summary("50% off", "Nebula 500", Money(Decimal(150), "BRL"), MARKET_BR) is None
 
 
-@pytest.mark.parametrize("delay", [None, 90])
+@pytest.mark.parametrize("delay", [None, 0, 90])
 def test_enqueue_to_await_and_pause_to_retry(
     delay: int | None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
