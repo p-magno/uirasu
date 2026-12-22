@@ -8,12 +8,12 @@ from pathlib import Path
 from uirasu.ml.data import read_data
 
 
-def _dataset(path: Path) -> Path:
+def _dataset(path: Path, kind: str = "dataset") -> Path:
     """Allow explicit private directories but keep the file inside the selected one."""
     directory = path.parent.resolve()
     resolved = path.resolve()
     if resolved.parent != directory or not resolved.is_file():
-        raise ValueError("expected a regular dataset file in the selected directory")
+        raise ValueError(f"expected a regular {kind} file in the selected directory")
     return resolved
 
 
@@ -68,7 +68,10 @@ def main(argv: list[str] | None = None) -> None:
         if args.command == "benchmark":
             from uirasu.ml.benchmark import render
 
-            print(render(args, read_data(_dataset(args.data), "niche")))
+            recorded = _dataset(args.recorded, "recording") if args.llm == "recorded" else None
+            document = _dataset(args.update_doc, "document") if args.update_doc else None
+            rows = read_data(_dataset(args.data), "niche")
+            print(render(args, rows, recorded, document))
             return
         rows = read_data(_dataset(args.data), args.task)
         if args.command == "train":

@@ -13,6 +13,7 @@ from math import ceil
 from pathlib import Path
 from statistics import fmean
 from tempfile import TemporaryDirectory
+from typing import TypedDict
 
 from uirasu.config.enrichment import ENRICHMENT_FILE, load_enrichment
 from uirasu.config.loader import load_config
@@ -35,13 +36,21 @@ class Prices:
     output: Decimal = Decimal(0)
 
 
+class Details(TypedDict):
+    """Per-class scores without their own macro F1, which would count ``INVALID`` as a class."""
+
+    labels: list[str]
+    matrix: list[list[int]]
+    classes: dict[str, dict[str, float]]
+
+
 @dataclass(frozen=True, slots=True)
 class Stage:
     macro_f1: float
     macro_f1_ci95: tuple[float, float]
     macro_precision: float
     macro_recall: float
-    scores: Scores
+    scores: Details
     p50_ms: float
     p95_ms: float
     failures: dict[str, int]
@@ -118,7 +127,7 @@ def _stage(
         macro_f1_ci95=_interval(rows, predicted, niches),
         macro_precision=_macro(scores, niches, "precision"),
         macro_recall=_macro(scores, niches, "recall"),
-        scores=scores,
+        scores=Details(labels=scores["labels"], matrix=scores["matrix"], classes=scores["classes"]),
         p50_ms=latencies[0],
         p95_ms=latencies[1],
         failures=dict(sorted(Counter(a.failure for a in answers if a.failure).items())),
@@ -157,10 +166,10 @@ def _llm(
 
 
 def _answers(
-    args: argparse.Namespace, test: Sequence[Sample], ids: Sequence[str]
+    args: argparse.Namespace, test: Sequence[Sample], ids: Sequence[str], recorded: Path | None
 ) -> tuple[Origin, list[Answer]]:
-    if args.llm == "recorded":
-        return read_recording(args.recorded, test, ids)
+    if recorded is not None:
+        return read_recording(recorded, test, ids)
     if args.enrichment is None:
         raise ValueError(f"--llm live needs --enrichment, the directory of {ENRICHMENT_FILE}")
     settings = load_enrichment(args.enrichment)
@@ -183,8 +192,11 @@ def _answers(
     return origin, asyncio.run(run_live(test, settings, origin, args.record))
 
 
-def run(args: argparse.Namespace, rows: Sequence[Sample]) -> Report:
-    """Score every stage on the ``test`` titles with one list of Niches."""
+def run(args: argparse.Namespace, rows: Sequence[Sample], recorded: Path | None) -> Report:
+    """Score every stage on the ``test`` titles with one list of Niches.
+
+    ``recorded`` is the checked path of the recording, given only in the ``recorded`` mode.
+    """
     if args.record and args.llm != "live":
         raise ValueError("--record only works with --llm live")
     config = load_config(args.config)
@@ -198,7 +210,7 @@ def run(args: argparse.Namespace, rows: Sequence[Sample]) -> Report:
             )
     test = [r for r in rows if r.split == "test"]
     prices = Prices(args.price_input, args.price_output)
-    origin, answers = (None, []) if args.llm == "off" else _answers(args, test, ids)
+    origin, answers = (None, []) if args.llm == "off" else _answers(args, test, ids, recorded)
     rules, trained = config.niche_classifier(), _trained(rows)
     stages = {
         "rules": _local(rows, test, niches, lambda text: rules.classify(text).niche),
@@ -298,18 +310,20 @@ def update_document(path: Path, report: Report) -> None:
         ("latency", latency_markdown(report)),
     ):
         start, end = (f"<!-- benchmark:{name}:{edge} -->" for edge in ("start", "end"))
-        if text.count(start) != 1 or text.count(end) != 1:
-            raise ValueError(f"{path}: expected one {start} and one {end}")
+        if text.count(start) != 1 or text.count(end) != 1 or text.index(end) < text.index(start):
+            raise ValueError(f"{path}: expected one {start} and then one {end}")
         before, rest = text.split(start)
         text = f"{before}{start}\n\n{table}\n\n{end}{rest.split(end)[1]}"
     path.write_text(text, encoding="utf-8")
 
 
-def render(args: argparse.Namespace, rows: Sequence[Sample]) -> str:
-    """Run the benchmark for the command line."""
-    report = run(args, rows)
-    if args.update_doc:
-        update_document(args.update_doc, report)
+def render(
+    args: argparse.Namespace, rows: Sequence[Sample], recorded: Path | None, document: Path | None
+) -> str:
+    """Run the benchmark for the command line, with both paths already checked."""
+    report = run(args, rows, recorded)
+    if document is not None:
+        update_document(document, report)
     if args.json:
         return report.to_json()
     return f"{results_markdown(report)}\n\n### Latency\n\n{latency_markdown(report)}"
