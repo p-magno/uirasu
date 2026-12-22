@@ -20,10 +20,14 @@ The Worker already holds the pushed Offers (ADR 0110) and can show something mor
 4. The complete look waits for the owner's references (#141). Until then the page is simple and follows
    the design system.
 
+5. The page says, in one discreet line in its footer, that its links are affiliate links. The line is always
+   there, with or without options.
+
 Still suspended by the owner (ADR 0110): any signal or notice that an Offer ended. The page says that the
 price may have changed, and never that the offer ended, sold out or expired.
 
-**User rationale:** The owner chose this option on 2026-12-22; no reason was recorded.
+**User rationale:** The owner chose this option on 2026-12-22; no reason was recorded, for the
+page or for the affiliate notice.
 
 ## Considered Options
 
@@ -33,6 +37,13 @@ price may have changed, and never that the offer ended, sold out or expired.
   something they did not choose.
 - **A page with the original product and current options (chosen):** the visitor sees what changed and
   chooses; it costs one more step before the store.
+
+For the affiliate notice (item 5):
+
+- **A fixed line on the page (chosen):** every visitor can read it, at the cost of one more line.
+- **No notice on the page:** cleaner, but only the channel's description would say it (ADR 0097).
+- **A notice only for the stores whose rules ask for one:** no line where none is asked for, but each
+  store's rule has to be read and kept up to date.
 
 ## Details settled during implementation
 
@@ -68,9 +79,8 @@ These were not put to the owner as choices, and all are cheap to change:
   answers 404.
 - The price on the page is the published one. A store whose rules demand a current price beside each
   product (Amazon, ADR 0064) cannot enter the allowlist without revisiting this page.
-- The page has affiliate links and no advertising notice of its own: ADR 0097 puts the notice in the
-  channel's description, which a visitor of the page may not have seen. Whether the page needs one is
-  open for the owner, before the first store is enabled.
+- The advertising notice of the channels stays where ADR 0097 put it, in their descriptions. The page has
+  its own line because it is outside the channels: a visitor may never have seen a description.
 - When the original product is a Possible Price Bug, its warnings, such as a possible cancellation, are
   not on the page.
 - After the page, the referrer host of a click is unknown.

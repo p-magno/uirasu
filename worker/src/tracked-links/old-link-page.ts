@@ -7,7 +7,7 @@ type Shown = Pick<PublishedOffer, "title" | "priceText" | "firstSeenAt" | "updat
 export const STYLE = `
 body{margin:0;background:#F5F0E6;color:#1D1B17;font:1.125rem/1.5 Newsreader,Georgia,"Times New Roman",serif;overflow-wrap:anywhere}
 header{background:#0D1718;color:#CBD4DF;font-style:italic;font-size:1.5rem}
-header p,main{max-width:40rem;margin:0 auto;padding:1rem}
+header p,main,footer{max-width:40rem;margin:0 auto;padding:1rem}
 h1{font-size:1.75rem;font-weight:500;line-height:1.25;margin:.25rem 0 1rem}
 h2{font-size:1.375rem;font-weight:600;margin:0 0 .5rem}
 p{margin:0}
@@ -24,6 +24,7 @@ li{position:relative;min-height:2.75rem;border-bottom:1px solid #1D1B17;padding:
 li a{display:block;padding:.25rem 0}
 li a::after{content:"";position:absolute;inset:0}
 li .price{font-size:1.25rem}
+footer{color:#575044;font-size:1rem}
 `;
 
 const REL = 'rel="sponsored nofollow noopener"';
@@ -79,7 +80,7 @@ ${published(offer.firstSeenAt, offer.updatedAt)}
 
 /**
  * The page an old Tracked Link opens (ADR 0112): the original product, the price as it was
- * published, the notice that it may have changed, and current options. It never says that the
+ * published, the notice that it may have changed, current options, and a line that the links are affiliate links. It never says that the
  * offer ended, because the Worker does not know. Without the Offer (`null`) it names the store.
  */
 export function oldLinkPage(
@@ -120,6 +121,7 @@ ${facts}
 <p class="notice">O preço pode ter mudado desde a publicação. Confira o valor na loja.</p>
 <a class="button" href="${pathOf(link)}?go=1" ${REL}>Ver na loja</a>
 ${section}</main>
+<footer><p>Os links desta página são de afiliado: podemos receber comissão pela compra, sem custo a mais para você.</p></footer>
 </body>
 </html>
 `;
