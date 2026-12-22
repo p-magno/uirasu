@@ -6,10 +6,10 @@ from decimal import Decimal
 
 from hypothesis import given
 from hypothesis import strategies as st
-from uirasu.app.deal_assistant import DealAssistant
-from uirasu.app.deal_queries import DealQueries
 
 from uirasu.adapters.memory_price_history import InMemoryPriceHistoryRepository
+from uirasu.app.deal_assistant import DealAssistant
+from uirasu.app.deal_queries import DealQueries
 from uirasu.domain.money import MARKET_US, Money
 from uirasu.domain.product_key import ProductKey, ProductKeyKind
 from uirasu.ports.price_history import PriceObservation

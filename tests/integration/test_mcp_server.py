@@ -75,7 +75,30 @@ sys.modules['mcp']=None
 import uirasu, uirasu.app.engine, uirasu.app.deal_assistant, uirasu.adapters.sqlite_repository
 import uirasu.mcp.server
 """
-    result = subprocess.run(
+    result = subprocess.run(  # noqa: S603 - fixed interpreter and inline imports
         [sys.executable, "-c", code], capture_output=True, text=True, check=False
-    )  # noqa: S603 - fixed interpreter and inline imports
-    assert result.returncode and "uirasu[mcp]" in result.stderr
+    )
+    assert result.returncode
+    assert "uirasu[mcp]" in result.stderr
+
+
+def test_entrypoint_uses_readonly_repository(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pytest.importorskip("mcp")
+    from unittest.mock import patch
+
+    from uirasu.mcp import __main__
+
+    path = tmp_path / "mock.db"
+    with closing(connect(path)) as db:
+        migrate(db)
+    monkeypatch.setattr(
+        sys, "argv", ["uirasu.mcp", "--config", "config/examples", "--database", str(path)]
+    )
+    with patch.object(__main__, "create_server") as factory:
+        __main__.main()
+        factory.return_value.run.assert_called_once_with(transport="stdio")
+        db = factory.call_args.args[0].repository.connection
+        with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+            db.execute("SELECT 1")

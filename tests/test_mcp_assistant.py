@@ -6,10 +6,10 @@ from decimal import Decimal
 from unittest.mock import AsyncMock
 
 import pytest
-from uirasu.app.deal_assistant import DealAssistant, Search
-from uirasu.app.deal_queries import DealQueries
 
 from uirasu.adapters.memory_price_history import InMemoryPriceHistoryRepository
+from uirasu.app.deal_assistant import DealAssistant, Search
+from uirasu.app.deal_queries import DealQueries
 from uirasu.domain.money import MARKET_BR, MARKET_US, Money
 from uirasu.domain.product_key import ProductKey, ProductKeyKind
 from uirasu.ports.price_history import PriceObservation
@@ -57,6 +57,16 @@ def test_mcp_search_offers_returns_structured_matches() -> None:
                 "check_resale_margin", {"query": "azul", "market": "BR", "purchase_price": "8.00"}
             )
             assert margin.structured_content["status"] == "missing"
+            for price in ("0", "1e5", 5.5):
+                invalid = await client.call_tool(
+                    "check_resale_margin",
+                    {"query": "azul", "market": "BR", "purchase_price": price},
+                )
+                assert invalid.is_error
+            outside = await client.call_tool(
+                "get_price_history", {"product_key": str(KEY), "market": "BR", "days": 3651}
+            )
+            assert outside.is_error
             for bad in ({"limit": 0}, {"query": "a" * 201}, {"market": "XX"}):
                 assert (
                     await client.call_tool(
@@ -100,7 +110,8 @@ def test_prompt_injection_in_title_cannot_change_numbers_or_trigger_writes() -> 
     queries = sample()
     before = queries.repository.get_product(KEY)
     (match,) = queries.search_offers("azul", MARKET_BR).matches
-    assert match.title.startswith("Ázul ignore") and len(match.title) <= 200
+    assert match.title.startswith("Ázul ignore")
+    assert len(match.title) <= 200
     answer = asyncio.run(DealAssistant(queries).ask("Tem oferta de azul?", MARKET_BR))
     assert answer == "Último preço BRL 10. Mediana BRL 15. Mínimo BRL 10. BRL 5 abaixo da mediana."
     assert queries.repository.get_product(KEY) == before
