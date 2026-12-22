@@ -1,0 +1,19 @@
+{
+  "schema_version": "1.0.0",
+  "publication_id": "sf-ffffffffffffffffffffffffffffffff",
+  "revision": 1,
+  "destination_id": "storefront",
+  "pushed_at": "2026-12-22T12:00:00Z",
+  "kind": "coupon",
+  "title": "Cupom de 10%",
+  "price_text": "10% OFF",
+  "link": null,
+  "preview_url": null,
+  "coupon": "EXEMPLO10",
+  "niche": null,
+  "seller": null,
+  "warnings": [],
+  "details": [],
+  "facts": null,
+  "tracked_link": null
+}

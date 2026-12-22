@@ -12,6 +12,12 @@
     "src/tracked-links/click-context.ts",
     "src/tracked-links/handler.ts",
     "src/tracked-links/repository.ts",
+    "src/push/authentication.ts",
+    "src/push/patterns.ts",
+    "src/push/read-body.ts",
+    "src/push/validation.ts",
+    "src/push/repository.ts",
+    "src/push/handler.ts",
     "src/errors.ts"
   ],
   "reporters": ["clear-text", "html", "json"],

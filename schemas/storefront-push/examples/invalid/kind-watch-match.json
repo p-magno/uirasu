@@ -1,0 +1,38 @@
+{
+  "schema_version": "1.0.0",
+  "publication_id": "sf-0123456789abcdef0123456789abcdef",
+  "revision": 1,
+  "destination_id": "storefront",
+  "pushed_at": "2026-12-22T12:00:00Z",
+  "kind": "watch_match",
+  "title": "Teclado mecânico Exemplo 75%",
+  "price_text": "R$ 199,90",
+  "link": "https://s.shop.example/p/42?sub_id=storefront",
+  "preview_url": "https://shop.example/p/42",
+  "coupon": "EXEMPLO10",
+  "niche": "hardware",
+  "seller": "Loja Exemplo",
+  "warnings": [
+    "Preço pode mudar a qualquer momento"
+  ],
+  "details": [
+    "Frete grátis",
+    "Cupom na página do produto"
+  ],
+  "facts": {
+    "store": "example-shop",
+    "price": {
+      "amount_minor": 19990,
+      "currency": "BRL"
+    },
+    "reference_price": null,
+    "median_price": {
+      "amount_minor": 27990,
+      "currency": "BRL"
+    }
+  },
+  "tracked_link": {
+    "store": "example-shop",
+    "code": "k3T9xQ2a"
+  }
+}
