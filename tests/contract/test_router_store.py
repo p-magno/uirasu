@@ -20,20 +20,28 @@ def test_store(persistent: bool, tmp_path: Path) -> None:
     migrate(db)
     store = SqliteEnrichment(db) if persistent else MemoryEnrichment()
     assert store.get("a", 0) is None
-    store.put("a", 10, Enrichment("star", 0.5, "glow", Usage("m", 1, 2)))
+    store.put("a", 0, 10, "moon", Enrichment("star", 0.5, "glow", Usage("m", 1, 2)))
     cap = Decimal(".3")
-    assert store.adjust("d", cap, cap)
+    assert store.reserve("d", cap, cap)
     if persistent:
         db.close()
         db = connect(path)
         store = SqliteEnrichment(db)
     assert store.spent("d") == cap
-    assert not store.adjust("d", Decimal(".01"), cap)
-    assert store.adjust("d", Decimal("-.1"), cap)
+    assert not store.reserve("d", Decimal(".01"), cap)
+    store.settle("d", Decimal("-.1"))
     assert store.spent("d") == Decimal(".2")
     assert store.spent("e") == 0
-    assert store.get("a", 9) == Enrichment("star", 0.5, "glow")
+    store.settle("d", Decimal(".3"))
+    store.settle("d", Decimal("-.1"))
+    assert store.spent("d") == Decimal(".4")
+    assert not store.reserve("d", Decimal(".01"), cap)
+    hit = store.get("a", 9)
+    assert hit and hit.store == "moon" and hit.result == Enrichment("star", 0.5, "glow")
     assert store.get("a", 10) is None
+    store.put("b", 10, 20, None, Enrichment())
+    assert store.get("a", 0) is None
+    assert store.get("b", 10) is not None
     db.close()
 
 

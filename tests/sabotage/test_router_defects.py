@@ -31,7 +31,7 @@ DEFECTS = [
         "try:\n"
         "            result = await provider.enrich(offer)\n"
         "        except BaseException:\n"
-        "            self.ledger.adjust(day, -reserve, self.cap)\n"
+        "            self.ledger.settle(day, -reserve)\n"
         "            raise",
         ("tests/property/test_budget_guard.py",),
     ),
@@ -53,7 +53,7 @@ DEFECTS = [
         "stale price",
         ROUTER,
         "                    summary,",
-        "                    cached.summary,",
+        "                    cached.result.summary,",
         GUARDS,
     ),
 ]

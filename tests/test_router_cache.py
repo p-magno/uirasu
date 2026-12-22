@@ -52,11 +52,33 @@ def test_high_confidence_tfidf_skips_llm() -> None:
     r.cheap.enrich.assert_not_called()
 
 
-def test_cache_hit_avoids_duplicate_llm_call() -> None:
+@pytest.mark.parametrize("cancel", [True, False])
+def test_cache_hit_avoids_duplicate_llm_call(cancel: bool) -> None:
     r = router()
 
     async def run() -> None:
-        assert len(set(await asyncio.gather(r.enrich(OFFER), r.enrich(OFFER)))) == 1
+        release = asyncio.Event()
+        started = asyncio.Event()
+
+        async def wait(offer: object) -> Enrichment:
+            started.set()
+            await release.wait()
+            return Enrichment("space", 0.9)
+
+        r.cheap.enrich.side_effect = wait
+        first = asyncio.create_task(r.enrich(OFFER))
+        await started.wait()
+        second = asyncio.create_task(r.enrich(OFFER))
+        await asyncio.sleep(0)
+        if cancel:
+            second.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await second
+        release.set()
+        result = await first
+        assert result.niche == "space"
+        if not cancel:
+            assert await second == result
 
     asyncio.run(run())
     r.cheap.enrich.assert_awaited_once()
@@ -64,7 +86,7 @@ def test_cache_hit_avoids_duplicate_llm_call() -> None:
 
 def test_budget_guard_stops_when_daily_cap_reached() -> None:
     r = router(
-        routing={"max_tokens": 10},
+        routing={"max_output": 10},
         budget={"daily_usd": "0.02"},
         prices={"local-model": {"input": "1000", "output": "1000"}},
     )
@@ -172,3 +194,73 @@ def test_wire_bound() -> None:
     sent = client.fetch.await_args.args[0].body
     assert len(sent) == provider.input_bound(OFFER)
     assert json.loads(sent)["max_tokens"] == 256
+
+
+def test_overrun_survives_late_refund() -> None:
+    from decimal import Decimal
+
+    from uirasu.ports.enricher import Usage
+
+    r = router(
+        routing={},
+        budget={"daily_usd": "0.50"},
+        prices={"local-model": {"input": "10000", "output": "781.25"}},
+    )
+    r.cheap.input_bound.return_value = 0
+
+    async def run() -> None:
+        gate = asyncio.Event()
+
+        async def complete(offer: object) -> Enrichment:
+            if r.cheap.enrich.await_count == 1:
+                await gate.wait()
+                return Enrichment(usage=Usage("local-model", 5, 0))
+            return Enrichment(usage=Usage("local-model", 50, 0))
+
+        r.cheap.enrich.side_effect = complete
+
+        async def call() -> Enrichment | None:
+            return await r.budget.call(r.cheap, "local-model", OFFER, "d")
+
+        pending = asyncio.create_task(call())
+        await asyncio.sleep(0)
+        assert await call()
+        gate.set()
+        assert await pending
+        assert r.budget.ledger.spent("d") == Decimal(".55")
+        assert await call() is None
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("mentioned", [True, False])
+def test_other_store(mentioned: bool) -> None:
+    from dataclasses import replace
+
+    r = router()
+    text = "Orbit at MOON" if mentioned else "Orbit"
+    r.cheap.enrich.return_value = Enrichment("space", 0.8, text)
+    asyncio.run(r.enrich(OFFER))
+    assert asyncio.run(r.enrich(replace(OFFER, store="sun"))) == Enrichment(
+        "space", 0.8, None if mentioned else text
+    )
+    r.cheap.enrich.assert_awaited_once()
+
+
+def test_warning(caplog: pytest.LogCaptureFixture) -> None:
+    router()
+    assert not caplog.records
+    router(routing={"local_path": "missing"})
+    assert len(caplog.records) == 1
+
+
+@pytest.mark.parametrize("rates", [("1", "0"), ("0", "1")])
+def test_rates(rates: tuple[str, str]) -> None:
+    with pytest.raises(ValueError, match="daily_usd"):
+        router(base_url="https://remote.example")
+    with pytest.raises(ValueError, match="prices"):
+        router(
+            routing={},
+            budget={"daily_usd": "1"},
+            prices={"local-model": dict(zip(("input", "output"), rates, strict=True))},
+        )
