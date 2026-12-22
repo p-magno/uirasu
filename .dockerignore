@@ -1,4 +1,4 @@
-# Only pyproject.toml, uv.lock, README.md, src/, and config/examples/ are needed in the image.
+# Only pyproject.toml, uv.lock, README.md, src/, config/examples/, and schemas/ are needed in the image.
 .git
 .github
 .venv

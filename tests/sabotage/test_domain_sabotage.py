@@ -23,8 +23,12 @@ intake stays closed without the flag or while PostHog fails, ``/parar`` and a bl
 and a replayed Telegram update has one effect (ADR 0086, ADR 0087); Source Provenance, where
 only a sole first poster votes for an upstream and a tie names none (ADR 0044); and the Offer
 Score, where a missing criterion is left out instead of counting as zero and every sub-score
-stays from 0 to 100 (ADR 0059); and the Product Key, where a gift card keeps its face value, so
-it never shares price history with a card of another value (issue #241).
+stays from 0 to 100 (ADR 0059); the Offer Outbox, where an edit adds the next revision of the
+same publication, a cut line is never written after, a publication id is checked before the line
+is written, and every amount is at least one whole minor unit, while a smaller Offer price or an
+overlong store id is left out of the facts instead of stopping the alert (ADR 0091); and the
+Product Key, where a gift card keeps its face value, so it never shares price history with a card
+of another value (issue #241).
 
 The child pytest runs isolated from the parent: ``PYTEST_ADDOPTS`` and coverage variables are
 removed, the coverage plugin is disabled, and ``PYTHONPATH`` points at the copy.
@@ -77,6 +81,11 @@ _PILOT_TESTS = (
 )
 _EVIDENCE_CHAT_TESTS = ("tests/integration/test_evidence_watch_chat.py",)
 _PROVENANCE_TESTS = ("tests/unit/test_source_provenance.py",)
+_OUTBOX_TESTS = (
+    "tests/integration/test_offer_outbox.py",
+    "tests/unit/test_formatter.py",
+    "tests/property/test_offer_outbox_properties.py",
+)
 _WATCH_TEMPLATE_TESTS = (
     "tests/unit/test_watch_template.py",
     "tests/integration/test_watch_templates.py",
@@ -922,11 +931,60 @@ CATALOG = [
         '"SELECT product_key, source, MAX(observed_at) FROM price_observations "',
         _PROVENANCE_TESTS,
     ),
+    Defect(
+        "an Offer Outbox edit repeats the revision instead of adding one",
+        "src/uirasu/adapters/offer_outbox_publisher.py",
+        'revision=latest["revision"] + 1,',
+        'revision=latest["revision"],',
+        _OUTBOX_TESTS,
+    ),
+    Defect(
+        "an Offer Outbox amount is written in major units",
+        "src/uirasu/adapters/offer_outbox_publisher.py",
+        "    exact = value.quantized().amount.scaleb(value.minor_units)",
+        "    exact = value.quantized().amount",
+        _OUTBOX_TESTS,
+    ),
+    Defect(
+        "an alert fact below one minor unit is accepted when it rounds up to one",
+        "src/uirasu/ports/publisher.py",
+        "            if value.amount < Decimal(1).scaleb(-value.minor_units):",
+        "            if not value.quantized().is_positive:",
+        _OUTBOX_TESTS,
+    ),
+    Defect(
+        "an Offer price below one minor unit stops the alert for every Destination",
+        "src/uirasu/formatting/formatter.py",
+        "                price=_fact(offer.price),",
+        "                price=offer.price,",
+        _OUTBOX_TESTS,
+    ),
+    Defect(
+        "a store id too long for the facts stops the alert for every Destination",
+        "src/uirasu/formatting/formatter.py",
+        "                store=_store_fact(offer.store),",
+        "                store=offer.store,",
+        _OUTBOX_TESTS,
+    ),
+    Defect(
+        "an Offer Outbox write lands after a cut line and makes it invalid JSON",
+        "src/uirasu/adapters/offer_outbox_publisher.py",
+        '        if outbox.read(1) != b"\\n":',
+        "        if False:",
+        _OUTBOX_TESTS,
+    ),
+    Defect(
+        "an Offer Outbox line is written for a publication id the engine refuses",
+        "src/uirasu/adapters/offer_outbox_publisher.py",
+        "            check_ids(\n",
+        "            (lambda *_, **__: None)(\n",
+        _OUTBOX_TESTS,
+    ),
 ]
 
 
 def _copy_tree(destination: Path) -> None:
-    for folder in ("src", "tests", "config"):
+    for folder in ("src", "tests", "config", "schemas"):
         shutil.copytree(
             ROOT / folder,
             destination / folder,

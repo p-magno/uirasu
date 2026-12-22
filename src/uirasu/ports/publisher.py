@@ -12,17 +12,24 @@ The Formatter decides what an alert says and returns an ``AlertMessage`` of name
 A Publisher does not know whether ``message.link`` is an Affiliate Link: the engine builds every
 link with ``uirasu.ports.affiliator.publishable_link``, which never affiliates a personal
 Destination (ADR 0006). Network adapters are asynchronous (ADR 0015, ADR 0024).
+
+``AlertMessage.facts`` (ADR 0091) carries the structured facts behind the text (store, price,
+reference price, recent median) for Publishers that hand alerts to another program, such as the
+Offer Outbox; a Publisher that shows text ignores it.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Protocol, runtime_checkable
 
+from uirasu.domain.money import Money
 from uirasu.domain.routing import AlertKind, Destination
 from uirasu.domain.shopper_action import ShopperAction
 
 __all__ = [
+    "AlertFacts",
     "AlertMessage",
     "MessageRejectedError",
     "PublicationNotFoundError",
@@ -50,6 +57,32 @@ def _texts(values: object, what: str) -> tuple[str, ...]:
 
 
 @dataclass(frozen=True, slots=True)
+class AlertFacts:
+    """The structured facts behind an alert's text (ADR 0091); every one is optional.
+
+    ``store`` is the store id (``"shopee"``); ``price`` the Offer price; ``reference_price`` the
+    price the engine measures the discount against (a Curated Item's expected resale price);
+    ``median_price`` the clean median of the Product's recent prices behind a Price Anomaly.
+    """
+
+    store: str | None = None
+    price: Money | None = None
+    reference_price: Money | None = None
+    median_price: Money | None = None
+
+    def __post_init__(self) -> None:
+        _text(self.store, "store", optional=True)
+        for name in ("price", "reference_price", "median_price"):
+            value = getattr(self, name)
+            if value is None:
+                continue
+            if not isinstance(value, Money):
+                raise TypeError(f"{name} must be Money, got {type(value).__name__}.")
+            if value.amount < Decimal(1).scaleb(-value.minor_units):  # ADR 0091: at least 1
+                raise ValueError(f"{name} must be at least one minor unit, got {value}.")
+
+
+@dataclass(frozen=True, slots=True)
 class AlertMessage:
     """What an alert says, in named parts (ADR 0031)."""
 
@@ -65,10 +98,14 @@ class AlertMessage:
     # Optional (ADR 0088): a Publisher that knows it labels the button by its kind; one that
     # does not keeps showing ``link``, which always equals ``action.url``.
     action: ShopperAction | None = None
+    # Optional (ADR 0091): structured facts for Publishers that hand alerts to another program.
+    facts: AlertFacts | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.kind, AlertKind):
             raise ValueError(f"kind must be an AlertKind, got {self.kind!r}.")
+        if self.facts is not None and not isinstance(self.facts, AlertFacts):
+            raise TypeError(f"facts must be AlertFacts, got {self.facts!r}.")
         if self.action is not None:
             if not isinstance(self.action, ShopperAction):
                 raise TypeError(f"action must be a ShopperAction, got {self.action!r}.")

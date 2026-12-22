@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from types import MappingProxyType
@@ -10,6 +11,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from uirasu.domain.anomaly import PriceAnomaly
+from uirasu.domain.classification import Perk, PerkKind
 from uirasu.domain.coupon import Coupon
 from uirasu.domain.money import MARKET_BR, MARKET_US, Money
 from uirasu.domain.offer import Offer, OfferNormalizer, RawOffer
@@ -22,10 +24,11 @@ from uirasu.domain.shopper_action import (
     ShopperActionKind,
     ShopperActionReason,
 )
+from uirasu.domain.url import CanonicalUrl
 from uirasu.domain.watch import WatchMatch, WatchRule
 from uirasu.formatting.catalog import CATALOGS, TEXT_KEYS, MissingTextError, catalog_for, phrase
 from uirasu.formatting.formatter import Formatter, percent_text
-from uirasu.ports.publisher import AlertMessage
+from uirasu.ports.publisher import AlertFacts, AlertMessage
 
 T0 = datetime(2026, 12, 12, 12, 0, tzinfo=UTC)
 SAO_PAULO = ZoneInfo("America/Sao_Paulo")
@@ -81,6 +84,7 @@ class TestPhase1:
             coupon="Cupom: NV2OFF",
             niche="#hardware",
             seller="Vendedor verificado",
+            facts=AlertFacts(store="amazon", price=brl("299.90")),
         )
 
     def test_unreported_seller_gets_a_neutral_reminder(self) -> None:
@@ -213,6 +217,7 @@ class TestCouponMessages:
             link="https://www.mercadolivre.com.br/cupons",
             coupon="Cupom: AOPLFFKWFJIOQWFN",
             details=("Em compras acima de R$ 299,00",),
+            facts=AlertFacts(store="mercado_livre"),
         )
 
     def test_a_percentage_coupon_shows_its_cap_and_validity(self) -> None:
@@ -523,3 +528,114 @@ class TestShopperAction:
             self.OFFER, kind=AlertKind.PROMOTION, link=self.LINK, action=action
         )
         assert message.link == cart
+
+
+@pytest.mark.unit
+class TestAlertFacts:
+    """Every Offer and Coupon message carries its structured facts (ADR 0091)."""
+
+    def test_a_resale_alert_carries_the_expected_resale_price_as_reference(self) -> None:
+        found = find_resale_opportunities(offer(), [ITEM], VERIFIED)[0]
+        message = FORMATTER.alert(
+            offer(), kind=AlertKind.RESALE_OPPORTUNITY, link=LINK, seller=VERIFIED, resale=found
+        )
+        assert message.facts == AlertFacts(
+            store="amazon", price=brl("299.90"), reference_price=brl("450.00")
+        )
+
+    def test_an_anomaly_alert_carries_its_median(self) -> None:
+        found = TestPriceAnomaly().anomaly()
+        message = FORMATTER.alert(
+            found.offer, kind=AlertKind.RESALE_OPPORTUNITY, link=LINK, anomaly=found
+        )
+        assert message.facts == AlertFacts(
+            store="amazon", price=brl("149.90"), median_price=brl("299.90")
+        )
+
+    def test_a_perk_carries_no_facts(self) -> None:
+        perk = Perk("Jogo grátis", CanonicalUrl.parse(LINK), PerkKind.FREE_GAME)
+        assert FORMATTER.perk(perk, link=LINK, niche="hardware").facts is None
+
+    @pytest.mark.parametrize(
+        ("field", "value", "error"),
+        [
+            ("store", " ", ValueError),
+            ("price", Decimal("1"), TypeError),
+            ("reference_price", brl("0.00"), ValueError),
+            ("median_price", brl("-1.00"), ValueError),
+            ("price", brl("0.004"), ValueError),
+            ("price", brl("0.009"), ValueError),
+            ("median_price", Money(Decimal("0.9"), "JPY"), ValueError),
+        ],
+    )
+    def test_invalid_facts_are_refused(self, field: str, value: object, error: type) -> None:
+        with pytest.raises(error):
+            AlertFacts(**{field: value})  # type: ignore[arg-type]
+
+    def test_one_minor_unit_is_the_smallest_fact(self) -> None:
+        assert AlertFacts(price=brl("0.01")).price == brl("0.01")
+        assert AlertFacts(price=Money(Decimal("1"), "JPY")).price is not None
+
+    def test_a_price_below_one_centavo_is_left_out_of_the_facts(self) -> None:
+        tiny = offer(price="0,005")  # the normalizer accepts it; AlertFacts does not
+        message = FORMATTER.alert(tiny, kind=AlertKind.PROMOTION, link=LINK)
+        assert message.price == "R$ 0,01"  # the same text as before the facts existed
+        assert message.facts == AlertFacts(store="amazon")
+
+    def test_a_median_below_one_centavo_is_left_out_of_the_facts(self) -> None:
+        tiny = offer(price="0,001")
+        anomaly = PriceAnomaly(tiny, brl("0.009"), Decimal("88.89"), 7, VERIFIED)
+        message = FORMATTER.alert(
+            tiny, kind=AlertKind.RESALE_OPPORTUNITY, link=LINK, anomaly=anomaly
+        )
+        assert message.facts == AlertFacts(store="amazon")
+
+    def test_a_reference_below_one_centavo_is_left_out_of_the_facts(self) -> None:
+        found = find_resale_opportunities(offer(), [ITEM], VERIFIED)[0]
+        tiny = replace(found, item=replace(ITEM, expected_resale_price=brl("0.009")))
+        message = FORMATTER.alert(
+            offer(), kind=AlertKind.RESALE_OPPORTUNITY, link=LINK, seller=VERIFIED, resale=tiny
+        )
+        assert message.facts == AlertFacts(store="amazon", price=brl("299.90"))
+
+    def test_a_store_too_long_for_the_facts_is_left_out(self) -> None:
+        long_store = "s" * 1001  # the normalizer accepts it; AlertFacts takes up to 1000
+        offer_with_store = OfferNormalizer(MARKET_BR).normalize(
+            RawOffer(
+                title="SSD Kingston NV2 1TB",
+                price="299,90",
+                source="example",
+                observed_at=T0,
+                url=LINK,
+                store=long_store,
+            )
+        )
+        assert offer_with_store.store == long_store
+        message = FORMATTER.alert(offer_with_store, kind=AlertKind.PROMOTION, link=LINK)
+        assert message.price == "R$ 299,90"
+        assert message.facts == AlertFacts(price=brl("299.90"))
+
+    def test_a_store_of_1000_characters_is_kept(self) -> None:
+        store = "s" * 1000
+        offer_with_store = OfferNormalizer(MARKET_BR).normalize(
+            RawOffer(
+                title="SSD Kingston NV2 1TB",
+                price="299,90",
+                source="example",
+                observed_at=T0,
+                url=LINK,
+                store=store,
+            )
+        )
+        message = FORMATTER.alert(offer_with_store, kind=AlertKind.PROMOTION, link=LINK)
+        assert message.facts == AlertFacts(store=store, price=brl("299.90"))
+
+    def test_a_message_refuses_facts_of_another_type(self) -> None:
+        with pytest.raises(TypeError, match="facts"):
+            AlertMessage(
+                kind=AlertKind.PROMOTION,
+                title="t",
+                price="p",
+                link=None,
+                facts={},  # type: ignore[arg-type]
+            )
