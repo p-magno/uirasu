@@ -62,9 +62,14 @@ def test_invalid_row(tmp_path: Path, change: dict[str, object], message: str) ->
 def test_base_install() -> None:
     code = """
 import sys, runpy
-sys.modules['sklearn']=sys.modules['skops']=None
+sys.modules['sklearn']=sys.modules['skops']=sys.modules['numpy']=sys.modules['scipy']=None
 import uirasu, uirasu.app, uirasu.config.loader, uirasu.domain.niche, uirasu.ports.classifier
 import uirasu.ml.metrics
+from pathlib import Path
+from uirasu.ml.data import read_data
+config=uirasu.config.loader.load_config('config/examples')
+assert config.niche_classifier().classify('tablet').niche=='tablets'
+assert read_data(Path('data/synthetic/comment_signals.jsonl'),'comments')
 runpy.run_module('uirasu.ml',run_name='__main__')
 """
     result = subprocess.run(  # noqa: S603 - fixed interpreter and inline import probe
@@ -88,3 +93,20 @@ def test_niche_ids_and_split_validation(tmp_path: Path) -> None:
     path.write_text(json.dumps(dict(row, niche="!!!")))
     with pytest.raises(ValueError, match="invalid niche"):
         read_data(path, "niche")
+
+
+def test_internal_import_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    import builtins
+
+    from uirasu.ml.__main__ import main
+
+    original = builtins.__import__
+
+    def missing(name: str, *args: object, **kwargs: object) -> object:
+        if name == "uirasu.ml":
+            raise ModuleNotFoundError("internal error", name="other_package")
+        return original(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", missing)
+    with pytest.raises(ModuleNotFoundError, match="internal error"):
+        main(["train", "--task", "niche", "--data", "x", "--out", "y"])
