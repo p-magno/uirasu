@@ -1,0 +1,25 @@
+# Set model to a name served by your local Ollama instance before enabling.
+enabled = false
+base_url = "http://127.0.0.1:11434/v1"
+model = "local-model"
+key_env = ""
+timeout_seconds = 15
+queue_size = 64
+concurrency = 1
+pause_seconds = 60
+
+[routing]
+local_threshold = 0.9
+escalation_threshold = 0.7
+ttl_seconds = 3600
+max_output = 256
+# local_path = "niche.skops"
+# strong = "larger-model"
+
+[budget]
+daily_usd = "0"
+
+# Replace both sample USD rates before billing. See docs/enrichment.md.
+# [prices."local-model"]
+# input = "1"
+# output = "3"

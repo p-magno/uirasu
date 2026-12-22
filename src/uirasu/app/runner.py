@@ -27,6 +27,7 @@ from pathlib import Path
 
 from uirasu.adapters.memory_offer_repository import InMemoryOfferRepository
 from uirasu.adapters.memory_price_history import InMemoryPriceHistoryRepository
+from uirasu.adapters.otel_telemetry import configured
 from uirasu.adapters.sqlite_migrations import connect, migrate
 from uirasu.adapters.sqlite_repository import (
     SqliteCouponRepository,
@@ -38,6 +39,7 @@ from uirasu.app.engine import DEFAULT_DEDUP_WINDOW, Engine, MalformedPostError
 from uirasu.app.log import configure
 from uirasu.app.ops_watcher import OpsWatcher
 from uirasu.app.retry import TRANSIENT
+from uirasu.config.enrichment import load_enrichment
 from uirasu.config.loader import load_config
 from uirasu.plugins import load_affiliator, load_publisher, load_source
 from uirasu.ports.publisher import MessageRejectedError
@@ -274,7 +276,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not sources:
         parser.error("no Source in sources.toml names a plugin")
 
-    async def run_all() -> None:
+    async def consume() -> None:
         if args.once:
             await asyncio.gather(*(run_once(s, engine) for s in sources))
         else:
@@ -287,5 +289,64 @@ def main(argv: Sequence[str] | None = None) -> int:
                 clock.cancel()
                 await asyncio.gather(clock, return_exceptions=True)
 
-    asyncio.run(run_all())
+    async def run_all() -> None:
+        settings = load_enrichment(args.config)
+        if not settings.enabled:
+            await consume()
+            return
+        from contextlib import closing
+        from decimal import Decimal
+
+        from uirasu.adapters.sqlite_enrichment import SqliteEnrichment
+        from uirasu.app.model_router import ModelRouter
+        from uirasu.enrichment.dispatcher import Dispatcher
+        from uirasu.enrichment.openai_compatible import OpenAICompatible
+        from uirasu.gateway.client import EgressHttpGateway
+        from uirasu.gateway.ssrf import RedirectPolicy
+
+        try:
+            settings.validate_budget()
+        except ValueError as error:
+            parser.error(str(error))
+        if Decimal(settings.budget.daily_usd) and (
+            not args.database or str(args.database) == ":memory:"
+        ):
+            parser.error("A daily enrichment budget requires --database for persistent spend")
+        classifier = None
+        if settings.routing.local_path:
+            try:
+                from uirasu.ml.model import TrainedNicheClassifier
+
+                classifier = TrainedNicheClassifier(args.config / settings.routing.local_path)
+            except (ImportError, OSError, ValueError):
+                pass  # ModelRouter logs the fallback once.
+        product = "Uirasu"
+        async with EgressHttpGateway(
+            user_agent=product,
+            product_token=product,
+            max_retries=0,
+            loopback_base_url=settings.base_url,
+            api_base_url=settings.base_url,  # the only gateway with this exemption (ADR 0103)
+            redirect_policy=RedirectPolicy(max_hops=0),
+        ) as gateway:
+            niches = tuple(n.id for n in engine.config.niches)
+            adapter = OpenAICompatible(gateway, settings, niches)
+            strong = None
+            if settings.routing.strong:
+                strong = OpenAICompatible(
+                    gateway, settings.model_copy(update={"model": settings.routing.strong}), niches
+                )
+            with closing(connect(args.database or ":memory:")) as db:
+                migrate(db)
+                store = SqliteEnrichment(db)
+                router = ModelRouter(
+                    settings, niches, adapter, store, store, strong=strong, classifier=classifier
+                )
+                async with Dispatcher(router, settings) as dispatcher:
+                    engine.dispatcher = dispatcher
+                    await consume()
+
+    with configured() as telemetry:
+        engine.telemetry = telemetry
+        asyncio.run(run_all())
     return 0

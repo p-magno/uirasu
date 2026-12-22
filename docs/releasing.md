@@ -4,7 +4,7 @@ A release is a published GitHub Release built from a `vX.Y.Z` tag on `main`; eac
 
 ## Steps
 
-1. **Prepare, in a pull request:** set `__version__` in `src/uirasu/__init__.py` to `X.Y.Z`; in `CHANGELOG.md`, move the `[Unreleased]` entries under `## [X.Y.Z] - YYYY-MM-DD`, start a new empty `[Unreleased]`, and update the links at the bottom (`[Unreleased]` compares `vX.Y.Z...HEAD`, `[X.Y.Z]` points to its release).
+1. **Prepare, in a pull request:** set `__version__` in `src/uirasu/__init__.py` and `version` in `src/uirasu/plugin/bundle/.claude-plugin/plugin.json` to `X.Y.Z` (the tests fail if they differ); in `CHANGELOG.md`, move the `[Unreleased]` entries under `## [X.Y.Z] - YYYY-MM-DD`, start a new empty `[Unreleased]`, and update the links at the bottom (`[Unreleased]` compares `vX.Y.Z...HEAD`, `[X.Y.Z]` points to its release).
 2. **Merge it** once the required checks pass.
 3. **Tag the merge commit and push the tag:**
 
