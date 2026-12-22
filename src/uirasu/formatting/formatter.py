@@ -21,6 +21,12 @@ warning, and a store without a coupon page gives a message without a link.
 
 A **Phase 2** edit calls ``alert`` again with the enrichment (``details``) or ``ended=True`` and
 sends the whole new message (ADR 0036). The same inputs always give the same message.
+
+Every Offer and Coupon message also carries its ``AlertFacts`` (ADR 0091): the store, the Offer
+price, the Curated Item's expected resale price as the reference, and the Price Anomaly's median.
+Every fact is optional: an amount below one minor unit (an Offer at R$ 0,005) or a store id
+longer than ``AlertFacts`` takes, which ``AlertFacts`` refuses, is left out of the facts, and the
+alert still reaches every Destination as before.
 """
 
 from __future__ import annotations
@@ -48,7 +54,7 @@ from uirasu.formatting.catalog import (
     check_catalogs,
     phrase,
 )
-from uirasu.ports.publisher import AlertMessage
+from uirasu.ports.publisher import AlertFacts, AlertMessage
 
 __all__ = ["Formatter", "percent_text", "watch_template_values"]
 
@@ -172,6 +178,14 @@ class Formatter:
             warnings=tuple(warnings),
             details=tuple(lines),
             action=action,
+            facts=AlertFacts(
+                store=_store_fact(offer.store),
+                price=_fact(offer.price),
+                reference_price=(
+                    None if resale is None else _fact(resale.item.expected_resale_price)
+                ),
+                median_price=None if anomaly is None else _fact(anomaly.median),
+            ),
         )
 
     def perk(
@@ -240,6 +254,7 @@ class Formatter:
             coupon=phrase(catalog, "coupon", coupon=coupon.code),
             warnings=(phrase(catalog, "coupon_ended"),) if ended else (),
             details=tuple(lines),
+            facts=AlertFacts(store=coupon.store),
         )
 
     @staticmethod
@@ -333,6 +348,30 @@ class Formatter:
                 percent=percent_text(catalog, resale.margin.percent),
             ),
         ]
+
+
+def _fact(amount: Money) -> Money | None:
+    """``amount`` when ``AlertFacts`` accepts it, else None (ADR 0091: facts are optional).
+
+    ``AlertFacts`` stays the only judge of what the Offer Outbox may write (at least one minor
+    unit); asking it here keeps one tiny price from stopping the alert for every Destination.
+    """
+    try:
+        AlertFacts(price=amount)
+    except ValueError:
+        return None
+    return amount
+
+
+def _store_fact(store: str | None) -> str | None:
+    """``store`` when ``AlertFacts`` accepts it, else None (ADR 0091: facts are optional)."""
+    if store is None:
+        return None
+    try:
+        AlertFacts(store=store)
+    except ValueError:
+        return None
+    return store
 
 
 def _default_watch_line(

@@ -192,5 +192,26 @@ jobs:
           grep -q "tag=demo-20" sample.txt
           grep -q '"message": "source pass finished"' sample.log
 
+      - name: Check that the Offer Outbox plugin and its schema ship in the image (ADR 0091)
+        run: |
+          docker run --rm --network none --entrypoint python uirasu:ci -c '
+          import asyncio, json
+          from importlib.metadata import entry_points
+          from importlib.resources import files
+          from pathlib import Path
+          from uirasu.domain.routing import AlertKind, Destination, DestinationKind
+          from uirasu.ports.publisher import AlertMessage
+          publisher = entry_points(group="uirasu.publishers")["offer_outbox"].load()()
+          schema = files("uirasu") / "schemas" / "offer-outbox" / "v1.schema.json"
+          required = set(json.loads(schema.read_text("utf-8"))["required"])
+          target = "/tmp/offer-outbox.jsonl"
+          destination = Destination("video-outbox", DestinationKind.THIRD_PARTY, "offer_outbox", target)
+          message = AlertMessage(kind=AlertKind.PROMOTION, title="t", price="R$ 1,00", link="https://example.com/p")
+          asyncio.run(publisher.publish(destination, message))
+          line = json.loads(Path(target).read_text("utf-8"))
+          assert required <= set(line), required - set(line)
+          print("offer_outbox", line["schema_version"], "ok")
+          '
+
       - name: Check that the image runs as a non-root user
         run: test "$(docker run --rm --entrypoint id uirasu:ci -u)" != "0"
