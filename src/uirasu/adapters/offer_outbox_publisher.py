@@ -16,29 +16,46 @@ written, so the engine never loses a line it already wrote.
 Every write runs in a worker thread that holds one process-wide lock from reading the latest
 revision to the end of the write: a cancelled ``publish`` or ``edit`` stops waiting, but its write
 still finishes before the next one reads the file, so revisions never repeat. A file that ends in
-a cut line (a write that failed half-way) is never appended to or rewritten: every later write
-raises ``OfferOutboxDamagedError`` until the owner repairs the file by hand.
+a cut line (a write that failed half-way) is never appended to or rewritten: every later write is
+skipped until the owner repairs the file by hand.
+
+A failed write never stops the channels (ADR 0108). A damaged file (``OfferOutboxDamagedError``) or
+a disk error (``OSError``) becomes a ``DeliverySkippedError``: the engine records no publication and
+goes on with the other Destinations. Each skip is logged, and ``alerts``, when set, tells the
+operator at most once per file per ``ALERT_COOLDOWN``. The translation happens here, before the
+``RetryPolicy`` sees the error, because ``TimeoutError`` and ``ConnectionError`` are ``OSError``s it
+would retry. An edit of a publication that left the file (the owner cleared it) is a skip too, and
+still a ``PublicationNotFoundError``.
 """
 
 from __future__ import annotations
 
 import asyncio
+import errno
 import json
+import logging
 import os
 import threading
 import uuid
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any
 
 from uirasu.domain.money import Money
 from uirasu.domain.routing import Destination
-from uirasu.ports.publisher import AlertFacts, AlertMessage, PublicationNotFoundError
+from uirasu.ports.ops_alerts import AlertSeverity, OpsAlert, OpsAlertPort
+from uirasu.ports.publisher import (
+    AlertFacts,
+    AlertMessage,
+    DeliverySkippedError,
+    PublicationNotFoundError,
+)
 from uirasu.ports.source import check_ids
 
 __all__ = [
+    "ALERT_COOLDOWN",
     "SCHEMA_VERSION",
     "OfferOutboxDamagedError",
     "OfferOutboxPublisher",
@@ -47,22 +64,87 @@ __all__ = [
 ]
 
 SCHEMA_VERSION = "1.0.0"
+ALERT_COOLDOWN = timedelta(minutes=60)
+_ALERT_TIMEOUT_SECONDS = 10.0  # an alert port that hangs must not hold the delivery
 _SEPARATOR = "#"
 _PREFIX = "outbox-"
 # Held by the thread that writes, never by the awaiting coroutine, so a cancellation cannot free it
 # while a write is still running. One lock for the process: every Offer Outbox file shares it.
 _WRITE_LOCK = threading.Lock()
+_log = logging.getLogger("uirasu.offer_outbox")
+
+# What the operator reads (pt-BR): what failed, what to do.
+_CUT = (
+    "a última linha do arquivo está incompleta (uma gravação parou no meio)",
+    "abra o arquivo e apague à mão a última linha, a incompleta.",
+)
+_UNREADABLE = (
+    "uma linha do arquivo está ilegível",
+    "abra o arquivo e corrija ou apague à mão a linha ilegível.",
+)
+_GONE = (
+    "a linha que seria atualizada não está mais no arquivo",
+    "nada, se você limpou o arquivo; se não, confira se ele foi movido ou se o disco está fora.",
+)
+_NO_PERMISSION = (
+    "sem permissão para gravar o arquivo",
+    "confira a permissão de escrita do arquivo e da pasta.",
+)
+_NOT_FOUND = (
+    "a pasta ou o disco do arquivo não foi encontrado",
+    "confira se o disco está conectado e se a pasta existe.",
+)
+_DISK_ERRORS = {
+    errno.ENOSPC: ("o disco está cheio", "libere espaço no disco."),
+    errno.EACCES: _NO_PERMISSION,
+    errno.EPERM: _NO_PERMISSION,
+    errno.EROFS: _NO_PERMISSION,
+    errno.ENOENT: _NOT_FOUND,
+    errno.ENOTDIR: _NOT_FOUND,
+}
 
 
 class OfferOutboxDamagedError(RuntimeError):
-    """The Offer Outbox file ends in a cut line; nothing more is written to it."""
+    """The Offer Outbox file holds a cut or unreadable line; nothing was written to it."""
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, *, unreadable: bool = False) -> None:
         super().__init__(
-            f"{path} ends in an incomplete line (a write failed half-way); nothing was written. "
-            "Remove the incomplete last line by hand before publishing again."
+            f"{path} holds an unreadable line; nothing was written. "
+            "Fix or remove that line by hand."
+            if unreadable
+            else f"{path} ends in an incomplete line (a write failed half-way); nothing was "
+            "written. Remove the incomplete last line by hand before publishing again."
         )
         self.path = path
+        self.unreadable = unreadable
+
+
+class _PublicationGoneError(DeliverySkippedError, PublicationNotFoundError):
+    """The publication left the file: not found (port contract), and a skip for the engine."""
+
+    def __init__(self, publication_id: str, destination_id: str, reason: str) -> None:
+        super().__init__(destination_id, reason)
+        self.publication_id = publication_id
+
+
+def _file_name(target: str) -> str:
+    """Only the last part of ``target``, for logs and alerts; both kinds of separator count."""
+    return PureWindowsPath(target).name
+
+
+def _explain(error: Exception | None, name: str) -> tuple[str, str, str]:
+    """The reason for the log, then what failed and what to do for the operator."""
+    if error is None:
+        return (f"the publication is no longer in {name}", *_GONE)
+    if isinstance(error, OfferOutboxDamagedError):
+        if error.unreadable:
+            return (f"{name} holds an unreadable line", *_UNREADABLE)
+        return (f"{name} ends in an incomplete line", *_CUT)
+    kind = type(error).__name__
+    code = error.errno if isinstance(error, OSError) else None
+    unknown = (f"erro de disco ({kind})", "confira o disco e a pasta do arquivo.")
+    # Never str(error): an OSError carries the full path.
+    return (f"{kind} (errno {code}) on {name}", *_DISK_ERRORS.get(code or 0, unknown))
 
 
 def _money(value: Money | None) -> dict[str, Any] | None:
@@ -121,9 +203,18 @@ def _now() -> datetime:
 class OfferOutboxPublisher:
     """A Publisher whose Destinations are Offer Outbox files."""
 
-    def __init__(self, base_dir: Path | None = None, clock: Callable[[], datetime] = _now) -> None:
+    def __init__(
+        self,
+        base_dir: Path | None = None,
+        clock: Callable[[], datetime] = _now,
+        alerts: OpsAlertPort | None = None,
+    ) -> None:
         self._base_dir = base_dir
         self._clock = clock
+        # Public: the entry-point factory takes no arguments, so the caller sets it after loading.
+        self.alerts = alerts
+        self._alerted_at: dict[str, datetime] = {}  # by target; a successful write removes it
+        self._untold: dict[str, int] = {}  # skipped writes no delivered alert has counted yet
 
     def path_of(self, target: str) -> Path:
         """The file a Destination ``target`` names."""
@@ -151,7 +242,13 @@ class OfferOutboxPublisher:
             destination_id=destination.id,
             written_at=self._clock(),
         )
-        await asyncio.to_thread(_publish_line, self.path_of(destination.target), line)
+        target = destination.target
+        try:
+            await asyncio.to_thread(lambda: _publish_line(self.path_of(target), line))
+        except (OfferOutboxDamagedError, OSError) as error:
+            reason = await self._skipped(target, destination.id, "publish", error)
+            raise DeliverySkippedError(destination.id, reason) from error
+        self._alerted_at.pop(target, None)
         return publication_id
 
     async def edit(self, publication_id: str, message: AlertMessage) -> None:
@@ -169,9 +266,58 @@ class OfferOutboxPublisher:
                 written_at=written_at,
             )
 
-        found = await asyncio.to_thread(_edit_line, self.path_of(target), line_id, next_revision)
+        # An edit is not told its Destination's id; the file name stands for it (the engine knows).
+        name = _file_name(target)
+        try:
+            found = await asyncio.to_thread(
+                lambda: _edit_line(self.path_of(target), line_id, next_revision)
+            )
+        except (OfferOutboxDamagedError, OSError) as error:
+            reason = await self._skipped(target, name, "edit", error)
+            raise DeliverySkippedError(name, reason) from error
         if not found:
-            raise PublicationNotFoundError(publication_id)
+            reason = await self._skipped(target, name, "edit", None)
+            raise _PublicationGoneError(publication_id, name, reason)
+        self._alerted_at.pop(target, None)
+
+    async def _skipped(
+        self, target: str, destination_id: str, operation: str, error: Exception | None
+    ) -> str:
+        """Log a skipped write, tell the operator when it is time, and return the reason."""
+        name = _file_name(target)
+        reason, failed, advice = _explain(error, name)
+        skipped = self._untold[target] = self._untold.get(target, 0) + 1
+        _log.warning(
+            "offer outbox write skipped",
+            extra={
+                "destination": destination_id,
+                "file": name,
+                "operation": operation,
+                "error_type": None if error is None else type(error).__name__,
+                "reason": reason,
+                "skipped": skipped,
+            },
+        )
+        if self.alerts is None:
+            return reason
+        now, before = self._clock(), self._alerted_at.get(target)
+        if before is not None and now - before < ALERT_COOLDOWN:
+            return reason
+        self._alerted_at[target] = now  # before the send: a dead port is not called every time
+        alert = OpsAlert(
+            title=f"Offer Outbox: gravação pulada em {name}",
+            body=(
+                f"O que falhou: {failed}.\n"
+                "Os canais continuam recebendo normalmente.\n"
+                f"Gravações puladas desde o último aviso: {skipped}.\n"
+                f"O que fazer: {advice}"
+            ),
+            severity=AlertSeverity.WARNING,
+            component="offer_outbox",
+        )
+        if await _send(self.alerts, alert):
+            self._untold[target] -= skipped
+        return reason
 
     def shown(self, publication_id: str) -> str:
         """The latest line of ``publication_id`` as text, for tests and the Publisher contract."""
@@ -180,6 +326,18 @@ class OfferOutboxPublisher:
         if latest is None:
             raise PublicationNotFoundError(publication_id)
         return json.dumps(latest, ensure_ascii=False)
+
+
+async def _send(alerts: OpsAlertPort, alert: OpsAlert) -> bool:
+    """Send ``alert``; an alert port that fails, raises, or hangs never breaks the delivery."""
+    failure = "refused"
+    try:
+        if await asyncio.wait_for(alerts.send(alert), _ALERT_TIMEOUT_SECONDS):
+            return True
+    except Exception as error:
+        failure = type(error).__name__
+    _log.warning("offer outbox alert not delivered", extra={"error_type": failure})
+    return False
 
 
 def _publish_line(path: Path, line: dict[str, Any]) -> None:
@@ -224,16 +382,30 @@ def _latest(path: Path, line_id: str) -> dict[str, Any] | None:
     if not path.is_file():
         return None
     latest: dict[str, Any] | None = None
-    with path.open(encoding="utf-8") as outbox:
-        for raw in outbox:
-            if line_id not in raw:
-                continue
-            line = json.loads(raw, parse_float=Decimal)
-            if line.get("publication_id") == line_id and (
-                latest is None or line["revision"] > latest["revision"]
-            ):
-                latest = line
+    try:
+        with path.open(encoding="utf-8") as outbox:
+            for raw in outbox:
+                if line_id not in raw:
+                    continue
+                line = _parsed(raw)
+                if line.get("publication_id") == line_id and (
+                    latest is None or line["revision"] > latest["revision"]
+                ):
+                    latest = line
+    except ValueError as error:  # invalid UTF-8, invalid JSON, or not an Offer Outbox line
+        raise OfferOutboxDamagedError(path, unreadable=True) from error
     return latest
+
+
+def _parsed(raw: str) -> dict[str, Any]:
+    line = json.loads(raw, parse_float=Decimal)
+    if (
+        not isinstance(line, dict)
+        or type(line.get("revision")) is not int
+        or not isinstance(line.get("destination_id"), str)
+    ):
+        raise ValueError("not an Offer Outbox line")
+    return line
 
 
 def offer_outbox_publisher() -> OfferOutboxPublisher:

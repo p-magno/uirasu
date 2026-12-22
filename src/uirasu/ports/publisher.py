@@ -35,6 +35,7 @@ from uirasu.domain.shopper_action import ShopperAction
 __all__ = [
     "AlertFacts",
     "AlertMessage",
+    "DeliverySkippedError",
     "MessageRejectedError",
     "PublicationNotFoundError",
     "Publisher",
@@ -147,6 +148,20 @@ class MessageRejectedError(Exception):
         super().__init__(f"destination {destination_id!r} rejected message: {reason}")
         self.destination_id = destination_id
         self.reason = reason
+
+
+class DeliverySkippedError(MessageRejectedError):
+    """A side Destination could not take this delivery: skip it and go on (ADR 0108).
+
+    It is a ``MessageRejectedError``, so it is never retried, records no publication, and the
+    other Destinations continue (ADR 0072). Only a Destination that is not a channel may raise it
+    for its own failure, such as the Offer Outbox file on a full disk, and its Publisher must warn
+    the operator. A channel's configuration and permission failures still raise as they are.
+    """
+
+    def __init__(self, destination_id: str, reason: str) -> None:
+        super().__init__(destination_id, reason)
+        self.args = (f"destination {destination_id!r} skipped this delivery: {reason}",)
 
 
 class RecipientBlockedError(Exception):
