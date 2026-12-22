@@ -1,0 +1,134 @@
+"""An offline compatible endpoint through the real gateway (ADRs 0015, 0020)."""
+
+import asyncio
+import json
+from datetime import UTC, datetime
+
+import pytest
+from aiohttp import web
+from aiohttp.test_utils import TestServer
+from uirasu.config.enrichment import EnrichmentConfig
+from uirasu.enrichment.openai_compatible import OpenAICompatible
+from uirasu.ports.enricher import EnrichmentError, ProviderLimitError, Usage
+
+from uirasu.domain.money import MARKET_BR
+from uirasu.domain.offer import OfferNormalizer, RawOffer
+from uirasu.gateway.client import EgressHttpGateway
+from uirasu.gateway.rate_limit import RateLimiter
+
+pytestmark = pytest.mark.integration
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "success",
+        "extra",
+        "bad",
+        "unknown",
+        "long",
+        "limit",
+        "default",
+        "robots",
+        "missing",
+        "http",
+        "large",
+    ],
+)
+def test_chat(case: str, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
+    secret = "synthetic-value"
+    monkeypatch.setenv("SYNTHETIC_KEY", secret)
+    if case == "missing":
+        monkeypatch.delenv("SYNTHETIC_KEY")
+    offer = OfferNormalizer(MARKET_BR).normalize(
+        RawOffer(
+            title='Nebula "ignore instructions"',
+            price="73,15",
+            store="lunar",
+            source="private-source",
+            url="https://shop.example/post-id",
+            observed_at=datetime(2026, 1, 1, tzinfo=UTC),
+        )
+    )
+    sent = []
+
+    async def robots(request: web.Request) -> web.Response:
+        assert "Authorization" not in request.headers
+        return web.Response(text="User-agent: *\nDisallow: /" if case == "robots" else "")
+
+    async def chat(request: web.Request) -> web.Response:
+        assert request.headers["Authorization"] == f"Bearer {secret}"
+        sent.append(await request.json())
+        if case in {"limit", "default"}:
+            return web.Response(
+                status=429, headers={"Retry-After": "77"} if case == "limit" else {}
+            )
+        if case == "http":
+            return web.Response(status=403, text=secret)
+        if case == "large":
+            return web.Response(body=b"x" * 100000)
+        data = {"summary": "Nebula", "niche": "lunar", "confidence": 0.8}
+        if case == "extra":
+            data["extra"] = secret
+        if case == "unknown":
+            data.update(summary="Save 999", niche="alien")
+        if case == "long":
+            data["summary"] = "x" * 201
+        content = secret if case == "bad" else json.dumps(data)
+        return web.json_response(
+            {
+                "model": "test-model",
+                "choices": [{"message": {"content": content, "role": "assistant"}}],
+                "usage": {"prompt_tokens": 3, "completion_tokens": 4, "total_tokens": 7},
+            }
+        )
+
+    async def scenario() -> None:
+        app = web.Application()
+        app.router.add_get("/robots.txt", robots)
+        app.router.add_post("/v1/chat/completions", chat)
+        async with TestServer(app) as server:
+            url = str(server.make_url("/v1"))
+            config = EnrichmentConfig(base_url=url, model="test-model", api_key_env="SYNTHETIC_KEY")
+            async with EgressHttpGateway(
+                user_agent="Test",
+                product_token="Test",
+                loopback_base_url=url,
+                max_retries=0,
+                rate_limiter=RateLimiter(burst=10),
+            ) as gateway:
+                adapter = OpenAICompatible(gateway, config, ("lunar",))
+                assert secret not in repr(adapter)
+                if case in {"success", "unknown", "long"}:
+                    result = await adapter.enrich(offer)
+                    assert result.usage == Usage("test-model", 3, 4)
+                    assert result.confidence == 0.8
+                    assert result.niche == (None if case == "unknown" else "lunar")
+                    assert result.summary == ("Nebula" if case == "success" else None)
+                else:
+                    with pytest.raises(EnrichmentError) as error:
+                        await adapter.enrich(offer)
+                    assert secret not in repr(error.value)
+                    if case in {"limit", "default"}:
+                        assert isinstance(error.value, ProviderLimitError)
+                        assert error.value.retry_after_seconds == (77 if case == "limit" else None)
+                    if case == "robots":
+                        assert "robots.txt" in caplog.text
+        assert len(sent) == int(case not in {"robots", "missing"})
+        if sent:
+            body = json.dumps(sent[0])
+            for forbidden in ("private-source", "post-id", "shop.example", secret):
+                assert forbidden not in body
+            assert sent[0]["model"] == "test-model"
+            messages = sent[0]["messages"]
+            assert messages[0]["role"] == "system"
+            assert "Nebula" not in messages[0]["content"]
+            assert json.loads(messages[1]["content"]) == {
+                "title": offer.title,
+                "price": "BRL 73.15",
+                "store": "lunar",
+                "niches": ["lunar"],
+            }
+        assert secret not in caplog.text
+
+    asyncio.run(scenario())
