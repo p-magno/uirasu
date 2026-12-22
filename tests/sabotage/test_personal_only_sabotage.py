@@ -118,7 +118,7 @@ DEFECTS = {
     ),
     "the owner gets the same Offer twice": (
         ENGINE,
-        "told = self._owner_told(offer)",
+        "told = self._owner_told(decision.twins)",
         "told = {}",
         f"{ENGINE_TESTS}::test_a_good_title_after_a_marked_one_still_reaches_the_channels",
     ),
@@ -130,8 +130,8 @@ DEFECTS = {
     ),
     "the owner gets a marked Perk again": (
         ENGINE,
-        "                if personal_only:\n                    self._perks_published[told] = now\n",
-        "",
+        "self._perks_published[told] = now",
+        "pass",
         f"{ENGINE_TESTS}::test_a_marked_perk_reaches_only_the_owner_and_leaves_the_channels_open",
     ),
     "the price of the twin is recorded twice": (

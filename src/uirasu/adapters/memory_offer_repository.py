@@ -61,6 +61,21 @@ class InMemoryOfferRepository:
             and post.offer.personal_only
             and post.offer.dedup_key == offer.dedup_key
             and abs(post.offer.observed_at - offer.observed_at) < window
+            and post.posted_at > offer.observed_at - window
+        )
+
+    def taken_over_by(
+        self, source: str, post_id: str, publication: Publication
+    ) -> tuple[str, str] | None:
+        return next(
+            (
+                key
+                for key, post in self._posts.items()
+                if key != (source, post_id)
+                and not post.offer.personal_only
+                and publication in post.publications
+            ),
+            None,
         )
 
     def mark_admitted(self, source: str, post_id: str) -> None:

@@ -53,8 +53,23 @@ twin's messages of the same kind in the personal Destinations: the owner is not 
 gives that message the good title. A Destination that did not get the marked one, or got another kind of
 alert, receives the public one.
 
+A message that was taken over belongs to the public post. An edit of the marked post leaves it alone, or
+it would write the doubtful title back. This includes an edit that says the Offer ended: when only the
+marked post ends, the message is not changed, because the public post may still be live, and the engine logs
+a note naming the post that owns it. Ending the public post updates the message.
+
 **One price per window.** The price of the twin is recorded once, and does not count as history when the
-public Offer is judged.
+public Offer is judged. When the marked one is a Possible Price Bug, both rows are kept, and the price
+still counts once, because a price bug never enters a baseline.
+
+**Cost.** The marked posts are searched at most once each time an Offer is judged, and only when the
+deduplicator or the price history says there may be one. No index covers the search, so it reads the
+table and skips older posts by the time of the post. A marked post whose post time is older than the
+window is not found, and the owner gets a second message. On an invented table of 100,000 posts the search
+took a median of 7 ms, against 50 ms without the time filter; an index would need a migration.
+
+**Perks.** What the owner got is remembered for each personal Destination after the delivery, so a marked
+Perk that failed does not silence the good one.
 
 **Product name.** The deal assistant (ADR 0022) hands product names to a model, so a doubtful title is
 never written as one: a known product keeps its name, and a new one is named by its Product Key until a

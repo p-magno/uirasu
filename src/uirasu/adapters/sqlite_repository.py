@@ -451,11 +451,13 @@ class SqliteOfferRepository:
         )
 
     def personal_only_twins(self, offer: Offer, window: timedelta) -> tuple[StoredOffer, ...]:
+        # No index covers this. The time of the post comes first, so the JSON of older posts is
+        # never read (ADR 0111 has the measurement).
         rows = self.connection.execute(
-            "SELECT source, post_id FROM offer_posts WHERE admitted = 1 "
+            "SELECT source, post_id FROM offer_posts WHERE posted_at > ? AND admitted = 1 "
             "AND json_extract(offer, '$.personal_only') = 1 "
             "AND json_extract(offer, '$.product_key') = ? ORDER BY rowid",
-            (_key(offer.product_key),),
+            (_time(offer.observed_at - window), _key(offer.product_key)),
         ).fetchall()
         posts = [post for row in rows if (post := self.get(*row)) is not None]
         return tuple(
@@ -464,6 +466,28 @@ class SqliteOfferRepository:
             if post.offer.dedup_key == offer.dedup_key
             and abs(post.offer.observed_at - offer.observed_at) < window
         )
+
+    def taken_over_by(
+        self, source: str, post_id: str, publication: Publication
+    ) -> tuple[str, str] | None:
+        # A publication is taken over after it was recorded, so only later rows are read.
+        row = self.connection.execute(
+            "SELECT p.source, p.post_id FROM publications AS p "
+            "JOIN offer_posts AS o ON o.source = p.source AND o.post_id = p.post_id "
+            "WHERE p.id > (SELECT id FROM publications "
+            "WHERE source = ? AND post_id = ? AND destination_id = ?) "
+            "AND p.publication_id = ? AND p.destination_id = ? AND p.published_at = ? "
+            "AND COALESCE(json_extract(o.offer, '$.personal_only'), 0) = 0 ORDER BY p.id LIMIT 1",
+            (
+                source,
+                post_id,
+                publication.destination_id,
+                publication.publication_id,
+                publication.destination_id,
+                _time(publication.published_at),
+            ),
+        ).fetchone()
+        return None if row is None else (row[0], row[1])
 
     def add_comments(self, source: str, post_id: str, comments: Iterable[SourceComment]) -> None:
         check_ids(source, post_id)

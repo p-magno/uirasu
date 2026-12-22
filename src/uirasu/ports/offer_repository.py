@@ -190,7 +190,15 @@ class OfferRepository(Protocol):
 
     def personal_only_twins(self, offer: Offer, window: timedelta) -> tuple[StoredOffer, ...]:
         """The admitted posts marked personal only (ADR 0111) of the same Product at the same
-        price, observed less than ``window`` before or after ``offer``."""
+        price, observed less than ``window`` before or after ``offer`` and posted after that
+        window began."""
+        ...
+
+    def taken_over_by(
+        self, source: str, post_id: str, publication: Publication
+    ) -> tuple[str, str] | None:
+        """The public post (source, post id) that recorded this very publication of a personal-only
+        post as its own (ADR 0111), or ``None``."""
         ...
 
     def mark_admitted(self, source: str, post_id: str) -> None:
