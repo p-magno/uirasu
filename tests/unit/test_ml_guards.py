@@ -26,11 +26,18 @@ def model_module() -> ModuleType:
     return model
 
 
-def test_allow_list_to_trust_everything(tmp_path: Path, model_module: ModuleType) -> None:
+def test_allow_list_to_trust_everything(
+    tmp_path: Path, model_module: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
     import skops.io as sio
 
     path = tmp_path / "fake.skops"
     sio.dump(Sample("id", "text", "x", "g", "train"), path)
+
+    def unexpected_load(*args: object, **kwargs: object) -> None:
+        pytest.fail("unapproved types must be rejected before deserialization")
+
+    monkeypatch.setattr(sio, "loads", unexpected_load)
     with pytest.raises(model_module.UnsafeModelError, match="Sample"):
         model_module.TrainedNicheClassifier(path)
 

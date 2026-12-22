@@ -11,7 +11,8 @@ import sklearn
 import skops.io as sio
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
-from sklearn.pipeline import Pipeline, make_pipeline, make_union
+from sklearn.pipeline import FeatureUnion, Pipeline, make_pipeline, make_union
+from sklearn.utils.validation import check_is_fitted
 
 from uirasu.domain.niche import UNCATEGORIZED, NicheAssignment
 from uirasu.ml.data import Sample
@@ -55,21 +56,30 @@ def save(model: Pipeline, task: str, path: Path) -> None:
 def _load(path: Path, task: str) -> Pipeline:
     data = path.read_bytes()
     try:
-        unknown = set(sio.get_untrusted_types(data=data)).difference(TRUSTED_TYPES)
-    except (BadZipFile, KeyError) as exc:
-        raise UnsafeModelError("unsupported model file, expected a skops archive") from exc
+        return _decode(data, task)
+    except (BadZipFile, KeyError, ValueError, AttributeError, TypeError, IndexError) as exc:
+        raise UnsafeModelError(f"unsupported model file: {exc}") from exc
+
+
+def _decode(data: bytes, task: str) -> Pipeline:
+    unknown = set(sio.get_untrusted_types(data=data)).difference(TRUSTED_TYPES)
     if unknown:
-        raise UnsafeModelError(f"unapproved model types: {sorted(unknown)}")
+        raise ValueError(f"unapproved model types: {sorted(unknown)}")
     bundle = sio.loads(data, trusted=list(TRUSTED_TYPES))
     required = {"task", "labels", "sklearn", "model"}
     if not isinstance(bundle, dict) or not required.issubset(bundle):
-        raise UnsafeModelError("unsupported model file, missing Stage 2 metadata")
+        raise ValueError("missing Stage 2 metadata")
     if bundle["task"] != task:
         raise ValueError(f"expected task {task}, got {bundle['task']}")
     if bundle["sklearn"] != sklearn.__version__:
         raise ValueError("scikit-learn version mismatch, retrain the model")
     model = bundle["model"]
-    if not isinstance(model, Pipeline) or bundle["labels"] != model.classes_.tolist():
+    if not isinstance(model, Pipeline) or len(model.steps) != 2:
+        raise ValueError("expected a two-step Stage 2 pipeline")
+    if not isinstance(model[0], FeatureUnion) or not isinstance(model[1], LogisticRegression):
+        raise ValueError("expected TF-IDF features and logistic regression")
+    check_is_fitted(model)
+    if bundle["labels"] != model.classes_.tolist():
         raise ValueError("invalid model or label mismatch")
     return model
 
@@ -85,7 +95,7 @@ class _Classifier:
     fallback: str
 
     def __init__(self, path: Path, min_confidence: float = 0.0) -> None:
-        if not 0 <= min_confidence <= 1:
+        if isinstance(min_confidence, bool) or not 0 <= min_confidence <= 1:
             raise ValueError("min_confidence must be between 0 and 1")
         self.min_confidence = min_confidence
         self._model = _load(path, self.task)

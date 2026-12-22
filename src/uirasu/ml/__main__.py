@@ -11,7 +11,7 @@ def _dataset(path: Path) -> Path:
     """Allow explicit private directories but keep the file inside the selected one."""
     directory = path.parent.resolve()
     resolved = path.resolve()
-    if ".." in path.parts or resolved.parent != directory or not resolved.is_file():
+    if resolved.parent != directory or not resolved.is_file():
         raise ValueError("expected a regular dataset file in the selected directory")
     return resolved
 
@@ -29,7 +29,9 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     try:
         from uirasu.ml import model
-    except ImportError:
+    except ModuleNotFoundError as exc:
+        if exc.name not in {"sklearn", "skops"}:
+            raise
         parser.error('install the optional dependencies with pip install "uirasu[ml]"')
     try:
         rows = read_data(_dataset(args.data), args.task)
