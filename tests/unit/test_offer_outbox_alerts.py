@@ -156,7 +156,9 @@ def test_a_disk_error_is_skipped_and_told_in_plain_words(
     monkeypatch.setattr(outbox_module, "_append", fail)
     with pytest.raises(DeliverySkippedError) as caught:
         outbox.publish() if operation == "publish" else outbox.edit(publication_id)
-    assert caught.value.__cause__ is error
+    cause = caught.value.__cause__  # Python 3.11 rebuilds a TimeoutError that leaves a thread
+    assert type(cause) is type(error)
+    assert cause.args == error.args
     assert not isinstance(caught.value, OSError)  # the RetryPolicy would retry it
     assert type(error).__name__ in caught.value.reason
     (alert,) = outbox.alerts.sent
