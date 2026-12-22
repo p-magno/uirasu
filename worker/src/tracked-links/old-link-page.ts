@@ -20,8 +20,9 @@ a:focus-visible{outline:3px solid #0A6B4A;outline-offset:3px}
 .button{display:block;background:#1D1B17;color:#F5F0E6;padding:.875rem 1rem;text-align:center;text-decoration:none;font-weight:600}
 section{border-top:2px solid #1D1B17;margin-top:2.5rem;padding-top:1rem}
 ul{list-style:none;margin:0;padding:0}
-li{border-bottom:1px solid #1D1B17;padding:.75rem 0}
+li{position:relative;min-height:2.75rem;border-bottom:1px solid #1D1B17;padding:.75rem 0}
 li a{display:block;padding:.25rem 0}
+li a::after{content:"";position:absolute;inset:0}
 li .price{font-size:1.25rem}
 `;
 
@@ -56,6 +57,9 @@ function storeName(slug: string): string {
   });
 }
 
+/** The address of a Tracked Link, safe inside an attribute whatever was stored. */
+const pathOf = ({ store, code }: TrackedLinkPath): string => escapeHtml(`/${store}/${code}`);
+
 function published(firstSeenAt: string, updatedAt: string): string {
   const [first, last] = [dayOf(firstSeenAt), dayOf(updatedAt)];
   const update = first === last ? "" : `, atualizado em ${last}`;
@@ -66,8 +70,8 @@ const price = (offer: Shown): string => `<p class="price">${escapeHtml(offer.pri
 
 function option(offer: Shown & TrackedLinkPath): string {
   return `<li>
-<a href="/${offer.store}/${offer.code}" ${REL}>${escapeHtml(offer.title)}</a>
-<p class="store">${storeName(offer.store)}</p>
+<a href="${pathOf(offer)}" ${REL}>${escapeHtml(offer.title)}</a>
+<p class="store">${escapeHtml(storeName(offer.store))}</p>
 ${price(offer)}
 ${published(offer.firstSeenAt, offer.updatedAt)}
 </li>`;
@@ -110,11 +114,11 @@ ${options.map(option).join("\n")}
 <body>
 <header><p>Uirasu</p></header>
 <main>
-<p class="store">${store}</p>
+<p class="store">${escapeHtml(store)}</p>
 <h1>${title}</h1>
 ${facts}
 <p class="notice">O preço pode ter mudado desde a publicação. Confira o valor na loja.</p>
-<a class="button" href="/${link.store}/${link.code}?go=1" ${REL}>Ver na loja</a>
+<a class="button" href="${pathOf(link)}?go=1" ${REL}>Ver na loja</a>
 ${section}</main>
 </body>
 </html>

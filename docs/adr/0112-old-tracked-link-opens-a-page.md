@@ -46,9 +46,12 @@ These were not put to the owner as choices, and all are cheap to change:
 - **The button** goes to the same address with `?go=1`, which records the click and redirects through the
   allowlist of ADR 0090, whatever the age. Opening the page records nothing. A link that the allowlist
   refuses still answers 404, without a page.
-- **The options** are at most six Promotions or Possible Price Bugs of the same niche, first seen inside
-  the period, whose own Tracked Link passes the allowlist. Titles that share more significant words come
-  first, then the newest. The page chooses among the 200 newest of the niche. An option may share only
+- **The options** are at most six Promotions of the same niche, pushed for the same Destination as the
+  old link and first seen inside the period, whose own Tracked Link passes the allowlist. The same
+  Destination keeps a click from carrying another one's Attribution Tag. A Possible Price Bug is left
+  out, because the list has no room for its warning. Titles that share more significant words come
+  first, then the newest. The page chooses among
+  the 200 newest that meet these conditions, enabled stores included. An option may share only
   the niche, so the heading says "Outras opções atuais" and does not claim that they are similar.
 - **The same product** is the same clean address (`preview_url`, else `link`) or the same words in the
   title.
@@ -68,5 +71,6 @@ These were not put to the owner as choices, and all are cheap to change:
 - The page has affiliate links and no advertising notice of its own: ADR 0097 puts the notice in the
   channel's description, which a visitor of the page may not have seen. Whether the page needs one is
   open for the owner, before the first store is enabled.
-- The warnings of a Possible Price Bug, such as a possible cancellation, are not on the page.
+- When the original product is a Possible Price Bug, its warnings, such as a possible cancellation, are
+  not on the page.
 - After the page, the referrer host of a click is unknown.

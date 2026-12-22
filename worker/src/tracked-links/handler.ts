@@ -26,10 +26,24 @@ function noStore(): Record<string, string> {
   return { "Cache-Control": "no-store", "X-Robots-Tag": "noindex" };
 }
 
+/** Nothing may load, run, be framed or be sent; the page adds only its own style. */
+const LOCKED_POLICY =
+  "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
+/** Headers of every answer with a body: locked down, and silent about where the visitor was. */
+function bodyHeaders(): Record<string, string> {
+  return {
+    ...noStore(),
+    "Content-Security-Policy": LOCKED_POLICY,
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+  };
+}
+
 function plainText(status: number, body: string, headers: Record<string, string> = {}): Response {
   return new Response(body, {
     status,
-    headers: { ...noStore(), "Content-Type": "text/plain; charset=utf-8", ...headers },
+    headers: { ...bodyHeaders(), "Content-Type": "text/plain; charset=utf-8", ...headers },
   });
 }
 
@@ -54,16 +68,14 @@ function periodDays(env: Env, deps: TrackedLinkDeps): number {
   return days ?? DEFAULT_PERIOD_DAYS;
 }
 
-/** Headers of a page that runs nothing, loads nothing and tells nobody where the visitor was. */
+/** Headers of the page: the only thing its policy allows is its own style, by hash. */
 async function pageHeaders(): Promise<Record<string, string>> {
   const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(STYLE));
   const source = btoa(String.fromCharCode(...new Uint8Array(hash)));
   return {
-    ...noStore(),
+    ...bodyHeaders(),
     "Content-Type": "text/html; charset=utf-8",
-    "Content-Security-Policy": `default-src 'none'; style-src 'sha256-${source}'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
-    "Referrer-Policy": "no-referrer",
-    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": `${LOCKED_POLICY}; style-src 'sha256-${source}'`,
   };
 }
 
@@ -80,7 +92,7 @@ async function answerOldLink(
 ): Promise<Response> {
   let found;
   try {
-    found = await findOfferAndCandidates(env.DB, link.offerId, since);
+    found = await findOfferAndCandidates(env.DB, link, since, Object.keys(deps.storeHosts));
   } catch (error) {
     deps.log("old_link_page_failed", {
       store: link.store,

@@ -62,29 +62,47 @@ export const MAX_CANDIDATES = 200;
 const OFFER_COLUMNS =
   "o.title, o.price_text AS priceText, o.link, o.preview_url AS previewUrl, o.first_seen_at AS firstSeenAt, o.updated_at AS updatedAt";
 
-// The conditions on kind and tracked_code are those of the index (migration 0003).
-const SELECT_CANDIDATES = `
+/**
+ * Options for a link: its Offer, the start of the period, its Destination and the enabled stores as
+ * a JSON array. The stores are filtered here, before the limit, so that Offers of a store that is
+ * not enabled never use it up. The conditions on kind and tracked_code are those of the index
+ * (migration 0003).
+ */
+export const SELECT_CANDIDATES = `
   SELECT ${OFFER_COLUMNS}, l.store, l.code, l.affiliate_url AS affiliateUrl
   FROM offers o JOIN tracked_links l ON l.store = o.tracked_store AND l.code = o.tracked_code
   WHERE o.niche = (SELECT niche FROM offers WHERE publication_id = ?1)
     AND o.first_seen_at > ?2
-    AND o.tracked_code IS NOT NULL AND o.kind IN ('promotion', 'possible_price_bug')
+    AND o.destination_id = ?3
+    AND o.tracked_store IN (SELECT value FROM json_each(?4))
+    AND o.tracked_code IS NOT NULL AND o.kind = 'promotion'
   ORDER BY o.first_seen_at DESC
   LIMIT ${String(MAX_CANDIDATES)}`;
 
 /**
- * Reads the Offer behind a link (`null` when it is not stored) and the newest products of its niche
- * first seen after `since`, in one round trip.
+ * Reads the Offer behind a link (`null` when it is not stored) and, among the enabled `stores`, the
+ * newest Promotions of its niche pushed for the same Destination and first seen after `since`. One
+ * round trip; without an enabled store the options are not even asked for.
  */
 export async function findOfferAndCandidates(
   db: D1Database,
-  offerId: string,
+  link: TrackedLink,
   since: string,
+  stores: readonly string[],
 ): Promise<{ offer: PublishedOffer | null; candidates: Candidate[] }> {
-  const [offers, candidates] = await db.batch([
-    db.prepare(`SELECT ${OFFER_COLUMNS} FROM offers o WHERE publication_id = ?1`).bind(offerId),
-    db.prepare(SELECT_CANDIDATES).bind(offerId, since),
-  ]);
+  const statements = [
+    db
+      .prepare(`SELECT ${OFFER_COLUMNS} FROM offers o WHERE publication_id = ?1`)
+      .bind(link.offerId),
+  ];
+  if (stores.length > 0) {
+    statements.push(
+      db
+        .prepare(SELECT_CANDIDATES)
+        .bind(link.offerId, since, link.destination, JSON.stringify(stores)),
+    );
+  }
+  const [offers, candidates] = await db.batch(statements);
   return {
     offer: (offers?.results[0] as PublishedOffer | undefined) ?? null,
     candidates: (candidates?.results ?? []) as Candidate[],

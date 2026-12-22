@@ -98,7 +98,7 @@ describe("oldLinkPage", () => {
   it("escapes the store and the code too, wherever they appear", () => {
     const hostile = { store: `a"><b>`, code: `'&<i>` };
     const html = oldLinkPage({ ...LINK, ...hostile }, null, [{ ...OPTION, ...hostile }]);
-    expect(html).not.toMatch(/<b>|<i>|""/i);
+    expect(html).not.toMatch(/<b>|<i>/i);
     expect(html).toContain('href="/a&quot;&gt;&lt;b&gt;/&#39;&amp;&lt;i&gt;?go=1"');
     expect(html).toContain('href="/a&quot;&gt;&lt;b&gt;/&#39;&amp;&lt;i&gt;"');
   });
