@@ -238,6 +238,11 @@ _NON_TOKEN_RE = re.compile(r"[^a-z0-9.]+")
 # Phrases end at punctuation or at a spaced dash or slash ("Adaptador HDMI para VGA - 1080p").
 _PHRASE_BREAK_RE = re.compile(r"[,;|()\[\]{}]| [-\u2013\u2014/] ")
 _STRAY_DOT_RE = re.compile(r"(?<!\d)\.|\.(?!\d)")
+# What ends a run of letters and digits of any script inside a written word. A dot stays in the run:
+# stray ones are already gone, and the others sit between digits ("1.5tb").
+_PUNCTUATION_RE = re.compile(r"(?:[^\w.]|_)+")
+# A token of a phrase: its text, the position of its written word, and whether it is a whole word.
+_Token = tuple[str, int, bool]
 _TOKEN_CHARS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789.")
 _NATIVE_VALUE_RE = re.compile(r"[a-z0-9_]+:\S+")
 # Trademark-like signs would otherwise decompose (NFKD) into letters glued to the word: "Core™"
@@ -263,12 +268,14 @@ def _fold(text: str) -> str:
     return stripped.casefold()
 
 
-def _drop_phrases(tokens: list[tuple[str, int]]) -> list[tuple[str, int]]:
-    kept: list[tuple[str, int]] = []
+def _drop_phrases(tokens: list[_Token]) -> list[_Token]:
+    """Drop the noise phrases; only whole words make a phrase, never pieces of longer words."""
+    kept: list[_Token] = []
     i = 0
     while i < len(tokens):
         for phrase in NOISE_PHRASES:
-            if tuple(token for token, _ in tokens[i : i + len(phrase)]) == phrase:
+            window = tokens[i : i + len(phrase)]
+            if tuple(token for token, _, whole in window if whole) == phrase:
                 i += len(phrase)
                 break
         else:
@@ -328,6 +335,21 @@ def _strip_money(text: str) -> str:
     return f"{blanked[: face.start()]} {_face_value(face)} {blanked[face.end() :]}"
 
 
+def _word_tokens(word: str) -> list[tuple[str, bool]]:
+    """The tokens of one written word, each with whether it is a whole word.
+
+    A letter the signature cannot read ("\u00de", "\u00d8", Cyrillic) is dropped, but it is still
+    a letter: what it leaves of a word ("TO\u00de" -> "to") is a piece of a longer word, never a
+    direction word or part of a noise phrase. Punctuation does separate words, so "to:" and
+    "HDMI-to" still hold a whole "to".
+    """
+    tokens: list[tuple[str, bool]] = []
+    for run in _PUNCTUATION_RE.split(_STRAY_DOT_RE.sub(" ", word)):
+        pieces = _NON_TOKEN_RE.sub(" ", run).split()
+        tokens.extend((piece, piece == run) for piece in pieces)
+    return tokens
+
+
 def _phrase_tokens(phrase: str) -> list[str]:
     """Identifying tokens of one phrase; the target of a direction word gets the ``to`` prefix.
 
@@ -335,15 +357,15 @@ def _phrase_tokens(phrase: str) -> list[str]:
     while a letter after a space stays free (``para corrida M``).
     """
     words = [
-        (token, position)
+        (token, position, whole)
         for position, word in enumerate(phrase.split())
-        for token in _STRAY_DOT_RE.sub(" ", _NON_TOKEN_RE.sub(" ", word)).split()
+        for token, whole in _word_tokens(word)
     ]
     tokens: list[str] = []
     target = False
     bound: int | None = None
-    for token, position in _drop_phrases(words):
-        if token in DIRECTION_WORDS:
+    for token, position, whole in _drop_phrases(words):
+        if whole and token in DIRECTION_WORDS:
             target = True
         elif token in NOISE_WORDS or token in STOP_WORDS:
             continue
