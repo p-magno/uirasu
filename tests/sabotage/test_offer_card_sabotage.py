@@ -37,6 +37,26 @@ DEFECTS = {
     "warnings on a card": ("cards.py", "or message.warnings", ""),
     "price bug on a card": ("cards.py", "is not AlertKind.PROMOTION", "is None"),
     "lower median shown": ("cards.py", "median.amount > price.amount", "median is not None"),
+    "notice back on the card": (
+        "cards.py",
+        "coupon=message.coupon,\n    )",
+        'coupon=message.coupon,\n        disclosure="Link de afiliado",\n    )',
+    ),
+    "photo cropped": ("cards.py", "ImageOps.contain(picture,", "ImageOps.fit(picture,"),
+    "photo blown up": ("cards.py", "_PHOTO_MAX_SCALE = 2 ", "_PHOTO_MAX_SCALE = 20 "),
+    "logo stretched": (
+        "cards.py",
+        "width = round(picture.width * height / picture.height)",
+        "width = round(picture.width * height / picture.height * 1.2)",
+    ),
+    "logo recolored": (
+        "cards.py",
+        'picture = source.convert("RGBA")',
+        'picture = source.convert("LA").convert("RGBA")',
+    ),
+    "no fallback font": ("cards.py", "_sans(size, weight >= 600) if sans else ", ""),
+    "title cut before shrinking": ("cards.py", "if not cut:", "if True:"),
+    "header dropped": ("cards.py", "fill=_GRAPHITE)", "fill=style.background)"),
 }
 
 

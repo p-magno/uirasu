@@ -9,10 +9,12 @@ import asyncio
 import io
 from collections.abc import Mapping
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw, ImageStat
 
+import uirasu.media
 from uirasu.adapters.memory_feature_flags import InMemoryFeatureFlags
 from uirasu.domain.money import MARKET_BR, Money
 from uirasu.domain.routing import AlertKind
@@ -304,9 +306,8 @@ def test_card_text_holds_only_facts_of_the_offer() -> None:
         title="Fone Bluetooth Exemplo X200",
         price="R$ 149,90",
         store="Shopee",
-        comparison="Mediana recente: R$ 199,90",
+        comparison="Preço comum: R$ 199,90",
         coupon="Cupom: EXEMPLO10",
-        disclosure="Link de afiliado",
     )
 
 
@@ -385,3 +386,176 @@ def test_the_brand_is_required(brand: str) -> None:
 def test_a_program_needs_well_formed_official_hosts(hosts: frozenset[str]) -> None:
     with pytest.raises(ValueError, match="host"):
         ImageProgram("x", hosts, no_edit=False)
+
+
+# --- The owner's visual identity (ADR 0100) ------------------------------------------------
+
+BRAND = Path(uirasu.media.__file__).parent / "brand"
+GRAPHITE = (13, 23, 24)  # the harpy's own ground
+INK = (29, 27, 23)
+BLUE = (30, 90, 160)
+
+
+def close(pixel: object, color: tuple[int, int, int], tolerance: int = 6) -> bool:
+    assert isinstance(pixel, tuple)
+    return all(abs(a - b) <= tolerance for a, b in zip(pixel, color, strict=True))
+
+
+def solid(size: tuple[int, int], color: tuple[int, int, int]) -> bytes:
+    out = io.BytesIO()
+    Image.new("RGB", size, color).save(out, "PNG")
+    return out.getvalue()
+
+
+def drawn(
+    content: CardText, card_format: CardFormat = CardFormat.THREADS, photo: bytes = PNG
+) -> Image.Image:
+    data = render_card(load_image(photo), content, STYLE, card_format)
+    with Image.open(io.BytesIO(data)) as card:
+        return card.convert("RGB")
+
+
+def boxes_of(content: CardText, card_format: CardFormat = CardFormat.THREADS):
+    return {box.role: box for box in layout_card(content, STYLE, card_format).texts}
+
+
+FACTS = CardText(
+    title="Fone Bluetooth Exemplo X200",
+    price="R$ 149,90",
+    store="Shopee",
+    comparison="Preço comum: R$ 199,90",
+    coupon="Cupom: EXEMPLO10",
+)
+
+
+@pytest.mark.parametrize("affiliate", [True, False])
+def test_the_card_carries_no_advertising_notice(affiliate: bool) -> None:
+    content = card_text(message(), affiliate=affiliate)  # ADR 0097: it is in the description
+    assert content is not None
+    assert content.disclosure is None
+
+
+@pytest.mark.parametrize(
+    ("card_format", "band", "margin"),
+    [(CardFormat.THREADS, 150, 60), (CardFormat.PINTEREST, 160, 60), (CardFormat.X, 128, 72)],
+)
+def test_the_header_is_the_harpy_unchanged_on_its_graphite(
+    card_format: CardFormat, band: int, margin: int
+) -> None:
+    card = drawn(FACTS, card_format)
+    assert close(card.getpixel((card.width // 2, 4)), GRAPHITE)
+    with Image.open(BRAND / "harpy.png") as source:
+        harpy = source.convert("RGBA")
+    height = round(band * 0.78)
+    width = round(harpy.width * height / harpy.height)
+    expected = Image.new("RGBA", (width, height), (*GRAPHITE, 255))
+    expected.alpha_composite(harpy.resize((width, height), Image.Resampling.LANCZOS))
+    left, top = margin - 8, (band - height) // 2
+    got = card.crop((left, top, left + width, top + height))
+    difference = ImageStat.Stat(ImageChops.difference(got, expected.convert("RGB"))).mean
+    assert max(difference) < 4  # same drawing, same proportions, no recolouring
+
+
+@pytest.mark.parametrize("card_format", list(CardFormat))
+def test_store_comes_above_title_and_price(card_format: CardFormat) -> None:
+    boxes = boxes_of(FACTS, card_format)
+    assert boxes["store"].box[3] <= boxes["title"].box[1]
+    assert boxes["title"].box[3] <= boxes["price"].box[1]
+    assert boxes["price"].box[3] <= boxes["comparison"].box[1]
+
+
+@pytest.mark.parametrize("card_format", list(CardFormat))
+@pytest.mark.parametrize("size", [(400, 320), (320, 640), (1200, 400)])
+def test_the_photo_is_whole_and_at_most_doubled(
+    card_format: CardFormat, size: tuple[int, int]
+) -> None:
+    card = drawn(FACTS, card_format, solid(size, BLUE))
+    red, green, blue = ImageChops.difference(card, Image.new("RGB", card.size, BLUE)).split()
+    worst = ImageChops.lighter(ImageChops.lighter(red, green), blue)  # the farthest channel
+    found = worst.point(lambda v: 255 if v < 12 else 0).getbbox()
+    assert found is not None
+    left, top, right, bottom = found
+    plate = layout_card(FACTS, STYLE, card_format).photo
+    assert plate[0] < left < right < plate[2]
+    assert plate[1] < top < bottom < plate[3]
+    assert (right - left) / (bottom - top) == pytest.approx(size[0] / size[1], rel=0.02)
+    assert right - left <= 2 * size[0] + 1
+    assert bottom - top <= 2 * size[1] + 1
+
+
+def test_the_plate_has_square_corners_and_an_ink_border() -> None:
+    card = drawn(FACTS)
+    left, top, right, bottom = layout_card(FACTS, STYLE, CardFormat.THREADS).photo
+    for corner in [(left, top), (right - 1, top), (left, bottom - 1), (right - 1, bottom - 1)]:
+        assert close(card.getpixel(corner), INK, 40)
+
+
+@pytest.mark.parametrize(
+    ("color", "mat"),
+    [
+        ((255, 255, 255), (255, 255, 255)),
+        ((251, 252, 251), (251, 252, 251)),
+        (BLUE, (255, 253, 248)),
+    ],
+)
+def test_the_plate_takes_the_white_of_a_white_photo(
+    color: tuple[int, int, int], mat: tuple[int, int, int]
+) -> None:
+    card = drawn(FACTS, photo=solid((600, 500), color))
+    left, top, _, _ = layout_card(FACTS, STYLE, CardFormat.THREADS).photo
+    assert close(card.getpixel((left + 8, top + 8)), mat, 2)
+
+
+def test_the_currency_symbol_is_small_and_raised() -> None:
+    card = drawn(FACTS)
+    crop = card.crop(boxes_of(FACTS)["price"].box).convert("L")
+    ink = crop.point(lambda v: 255 if v < 128 else 0)
+    columns = [ink.crop((x, 0, x + 1, ink.height)).getbbox() for x in range(ink.width)]
+    start = next(x for x, found in enumerate(columns) if found)
+    end = next(x for x in range(start, ink.width) if columns[x] is None)
+    first_glyph = ink.crop((start, 0, end, ink.height)).getbbox()
+    whole = ink.getbbox()
+    assert first_glyph is not None
+    assert whole is not None
+    tallest = whole[3] - whole[1]
+    assert first_glyph[3] - first_glyph[1] < 0.55 * tallest
+    assert first_glyph[1] - whole[1] < 0.2 * tallest
+
+
+def test_the_coupon_sits_beside_the_common_price_on_portrait() -> None:
+    boxes = boxes_of(FACTS)
+    coupon, comparison = boxes["coupon"].box, boxes["comparison"].box
+    assert coupon[2] == 1080 - 60
+    assert coupon[1] < comparison[3]
+    assert comparison[1] < coupon[3]
+    alone = boxes_of(CardText(title="Fone", price="R$ 10,00", coupon="Cupom: X10"))
+    assert alone["coupon"].box[0] == 60
+
+
+def test_the_landscape_card_puts_a_700px_plate_beside_the_text() -> None:
+    layout = layout_card(FACTS, STYLE, CardFormat.X)
+    assert (layout.photo[0], layout.photo[2]) == (72, 772)
+    assert all(box.box[0] >= 828 for box in layout.texts if box.role != "brand")
+
+
+def test_a_title_shrinks_before_it_is_cut() -> None:
+    title = "Notebook Exemplo de 15 polegadas com 16 GB de memória, SSD de 512 GB e tela "
+    title += "antirreflexo para estudo e trabalho em casa"
+    content = CardText(title=title, price="R$ 10,00")
+    lines = [
+        box for box in layout_card(content, STYLE, CardFormat.THREADS).texts if box.role == "title"
+    ]
+    assert " ".join(line.text for line in lines) == title
+    assert 40 <= lines[0].size < 54
+
+
+def test_characters_the_serif_lacks_are_still_drawn() -> None:
+    crops = []
+    for title in ("ΩΩΩ", "✓✓✓"):
+        content = CardText(title=title, price="R$ 10,00")
+        line = boxes_of(content)["title"]
+        assert line.text == title
+        crops.append(drawn(content).crop(line.box))
+    size = (min(c.width for c in crops), min(c.height for c in crops))
+    difference = ImageChops.difference(*(c.crop((0, 0, *size)) for c in crops))
+    assert difference.convert("L").point(lambda v: 255 if v > 80 else 0).getbbox() is not None

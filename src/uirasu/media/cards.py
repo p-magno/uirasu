@@ -1,11 +1,11 @@
 """The Offer Card: the official product image, the price, and the owner's brand (ADR 0049, 0056).
 
-A card shows only facts already in the ``AlertMessage``: title, price, store, coupon, the recent
-median when the price is below it, and the affiliate disclosure. The title may be cut with an
-ellipsis; a price, coupon, store, or brand that does not fit is never cut, the card is refused.
+A card shows only facts already in the ``AlertMessage``: title, price, store, coupon, and the
+recent median (the "common price") when the price is below it. The title shrinks and then may be
+cut with an ellipsis; a price, coupon, store, or brand that does not fit is never cut, the card
+is refused. The advertising notice lives in the channel description, not on the card (ADR 0097).
 
-The colors and the font are neutral placeholders until the owner defines the visual identity
-(``docs/DESIGN-SYSTEM.md``).
+The look is the owner's visual identity (ADR 0100, ``docs/DESIGN-SYSTEM.md``).
 """
 
 from __future__ import annotations
@@ -37,11 +37,27 @@ __all__ = [
 ]
 
 _FONTS = Path(__file__).parent / "fonts"
+_BRAND = Path(__file__).parent / "brand"
 _ELLIPSIS = "…"
-_MARGIN = 64
-_PHOTO_PADDING = 24
-_TITLE_LINES = 3
-_WIDE_TITLE_LINES = 4  # the landscape column is narrow and has height to spare
+_GRAPHITE = "#0D1718"  # the harpy's own ground: the logo is only ever placed on it
+_FEATHER = "#CBD4DF"
+_RULE = 2
+_PHOTO_PADDING = 18
+_PHOTO_MAX_SCALE = 2  # a small picture blown up further turns into a blur
+_WIDE_PHOTO = 700
+_WIDE_GAP = 56
+_BOTTOM = 40
+_COUPON_PADDING = (20, 8)
+# role -> (Newsreader weight, italic)
+_STYLES = {
+    "brand": (600, False),
+    "store": (400, True),
+    "title": (500, False),
+    "price": (700, False),
+    "comparison": (400, False),
+    "coupon": (600, False),
+    "disclosure": (400, True),
+}
 _DROPPED = frozenset({"Cc", "Cf", "Cs", "Co", "Cn", "Mn"})
 
 Box = tuple[int, int, int, int]
@@ -68,10 +84,10 @@ class CardStyle:
     """The brand text and the colors of a card; the brand has no default."""
 
     brand: str
-    background: str = "#F2F2F2"
-    panel: str = "#FFFFFF"
-    ink: str = "#141414"
-    muted: str = "#4D4D4D"
+    background: str = "#F5F0E6"
+    panel: str = "#FFFDF8"
+    ink: str = "#1D1B17"
+    muted: str = "#575044"
 
     def __post_init__(self) -> None:
         if not self.brand.strip():
@@ -97,6 +113,7 @@ class TextBox:
     box: Box
     size: int
     bold: bool
+    sans: bool = False  # drawn with the fallback font: the serif lacks a character
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,8 +130,10 @@ def card_text(
     Only a Promotion without warnings gets one: Coupons, Perks, and Possible Price Bugs wait for
     the owner's visual identity (ADR 0066), and resale and watch alerts are personal. A card has
     no room for a warning, so a warned alert keeps the plain image. ``affiliate`` says whether
-    the link published with the card is an Affiliate Link.
+    the link published with the card is an Affiliate Link; the card carries no notice either way,
+    because it lives in the channel description (ADR 0097).
     """
+    del affiliate  # part of the contract; nothing on the card depends on it
     if message.kind is not AlertKind.PROMOTION or message.warnings:
         return None
     catalog = catalog_for(market.locale)
@@ -136,21 +155,40 @@ def card_text(
         store=store,
         comparison=comparison,
         coupon=message.coupon,
-        disclosure=phrase(catalog, "card_disclosure") if affiliate else None,
     )
 
 
-@lru_cache(maxsize=64)
-def _font(size: int, bold: bool) -> Any:
+_MARGINS = {CardFormat.THREADS: 60, CardFormat.PINTEREST: 60, CardFormat.X: 72}
+_BANDS = {CardFormat.THREADS: 150, CardFormat.PINTEREST: 160, CardFormat.X: 128}
+
+
+@lru_cache(maxsize=256)
+def _serif(size: int, weight: int, italic: bool) -> Any:
     from PIL import ImageFont  # the optional ``cards`` extra
 
+    name = "Newsreader-Italic.ttf" if italic else "Newsreader.ttf"
+    # The basic layout engine gives the same pixels with or without libraqm installed.
+    font = ImageFont.truetype(str(_FONTS / name), size, layout_engine=ImageFont.Layout.BASIC)
+    font.set_variation_by_axes([weight, min(72, max(6, size))])  # weight, optical size
+    return font
+
+
+@lru_cache(maxsize=64)
+def _sans(size: int, bold: bool) -> Any:
+    from PIL import ImageFont
+
     name = "DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf"
-    return ImageFont.truetype(str(_FONTS / name), size)
+    return ImageFont.truetype(str(_FONTS / name), size, layout_engine=ImageFont.Layout.BASIC)
+
+
+def _font(role: str, size: int, sans: bool) -> Any:
+    weight, italic = _STYLES[role]
+    return _sans(size, weight >= 600) if sans else _serif(size, weight, italic)
 
 
 @lru_cache(maxsize=4096)
-def _has_glyph(char: str) -> bool:
-    font = _font(32, False)
+def _has_glyph(char: str, serif: bool = False) -> bool:
+    font = _serif(32, 400, False) if serif else _sans(32, False)
 
     def shape(text: str) -> tuple[tuple[int, int], bytes]:
         mask = font.getmask(text)
@@ -159,8 +197,12 @@ def _has_glyph(char: str) -> bool:
     return shape(char) != shape("\U0010fffd")  # the "missing glyph" box
 
 
+def _needs_sans(text: str) -> bool:
+    return not all(char.isspace() or _has_glyph(char, serif=True) for char in text)
+
+
 def _printable(text: str) -> str:
-    """``text`` without what the font cannot draw (emoji, controls, other scripts)."""
+    """``text`` without what the fonts cannot draw (emoji, controls, other scripts)."""
     words = unicodedata.normalize("NFC", text).split()
     cleaned = (
         "".join(c for c in word if unicodedata.category(c) not in _DROPPED and _has_glyph(c))
@@ -177,8 +219,11 @@ def _whole(text: str) -> str:
     return cleaned
 
 
-def _wrap(text: str, fits: Callable[[str], bool], limit: int) -> list[str]:
-    """Greedy word wrap into at most ``limit`` lines, breaking words that are too long."""
+def _wrap(text: str, fits: Callable[[str], bool], limit: int) -> tuple[list[str], bool]:
+    """Greedy word wrap into at most ``limit`` lines, breaking words that are too long.
+
+    The flag says the text did not fit and the last line was cut with an ellipsis.
+    """
     lines: list[str] = []
     line = ""
     for word in text.split():
@@ -196,96 +241,217 @@ def _wrap(text: str, fits: Callable[[str], bool], limit: int) -> list[str]:
             word = word[cut:]
         line = word
     lines.append(line)
-    if len(lines) > limit:
-        last = lines[limit - 1]
-        while last and not fits(last.rstrip() + _ELLIPSIS):
-            last = last[:-1]
-        lines = [*lines[: limit - 1], last.rstrip() + _ELLIPSIS]
-    return lines
+    if len(lines) <= limit:
+        return lines, False
+    last = lines[limit - 1]
+    while last and not fits(last.rstrip() + _ELLIPSIS):
+        last = last[:-1]
+    return [*lines[: limit - 1], last.rstrip() + _ELLIPSIS], True
 
 
-def _width(text: str, size: int, bold: bool) -> int:
-    left, _, right, _ = _font(size, bold).getbbox(text)
+def _width(role: str, text: str, size: int, sans: bool) -> int:
+    left, _, right, _ = _font(role, size, sans).getbbox(text)
     return int(right - min(left, 0))
 
 
-def _height(size: int, bold: bool) -> int:
-    return sum(_font(size, bold).getmetrics())
+def _height(role: str, size: int, sans: bool) -> int:
+    return sum(_font(role, size, sans).getmetrics())
 
 
-def _fitted(role: str, text: str, sizes: tuple[int, int], bold: bool, width: int) -> TextBox:
+def _price_parts(text: str) -> tuple[str, str]:
+    """The currency symbol and the number of "R$ 149,90"; no symbol in other shapes."""
+    symbol, _, number = text.partition(" ")
+    if number and not any(char.isdigit() for char in symbol):
+        return symbol, number
+    return "", text
+
+
+def _price_shape(text: str, size: int, sans: bool) -> tuple[int, int, list[tuple[str, Any, Any]]]:
+    """Width, height, and the (text, font, baseline origin) pieces of a price.
+
+    The currency symbol is small and raised to the top of the digits.
+    """
+    symbol, number = _price_parts(text)
+    big = _font("price", size, sans)
+    _, top, right, bottom = big.getbbox(number, anchor="ls")
+    baseline = -top
+    pieces = []
+    start = 0
+    if symbol:
+        small = _font("price", round(size * 0.4), sans)
+        raised = small.getbbox("0", anchor="ls")[1] - big.getbbox("0", anchor="ls")[1]
+        pieces.append((symbol, small, (0, baseline - raised)))
+        start = int(small.getbbox(symbol, anchor="ls")[2]) + round(size * 0.07)
+    pieces.append((number, big, (start, baseline)))
+    return start + int(right), int(bottom - top), pieces
+
+
+def _fitted(role: str, text: str, sizes: tuple[int, int], width: int) -> TextBox:
     """One whole line, shrunk from ``sizes[0]`` down to ``sizes[1]`` until it fits."""
     text = _whole(text)
+    sans = _needs_sans(text)
     for size in range(sizes[0], sizes[1] - 1, -2):
-        measured = _width(text, size, bold)
+        if role == "price":
+            measured, height, _ = _price_shape(text, size, sans)
+        else:
+            measured, height = _width(role, text, size, sans), _height(role, size, sans)
+        if role == "coupon":
+            measured, height = measured + 2 * _COUPON_PADDING[0], height + 2 * _COUPON_PADDING[1]
         if measured <= width:
-            return TextBox(role, text, (0, 0, measured, _height(size, bold)), size, bold)
+            bold = _STYLES[role][0] >= 600
+            return TextBox(role, text, (0, 0, measured, height), size, bold, sans)
     raise CardError(f"the {role} does not fit on the card")
 
 
-def _stack(content: CardText, width: int, title_lines: int) -> list[tuple[int, TextBox]]:
-    """The text lines under (or beside) the photo, each with the gap above it."""
-    title = _printable(content.title)
+def _title(text: str, width: int, wide: bool) -> list[TextBox]:
+    """The title at the largest size that holds it whole, or cut at the smallest size."""
+    title = _printable(text)
     if not title:
         raise CardError("the title has nothing the font can draw")
-    rows: list[tuple[int, TextBox]] = []
-    for index, line in enumerate(
-        _wrap(title, lambda t: _width(t, 48, False) <= width, title_lines)
+    sans = _needs_sans(title)
+    largest, smallest, limit = (58, 38, 4) if wide else (54, 40, 3)
+    for size in range(largest, smallest - 1, -2):
+        lines, cut = _wrap(title, lambda t, s=size: _width("title", t, s, sans) <= width, limit)
+        if not cut:
+            break
+    return [
+        TextBox(
+            "title",
+            line,
+            (0, 0, _width("title", line, size, sans), _height("title", size, sans)),
+            size,
+            False,
+            sans,
+        )
+        for line in lines
+    ]
+
+
+Row = tuple[int, list[tuple[int, TextBox]]]  # the gap above, then (x offset, line) pairs
+
+
+def _stack(content: CardText, width: int, wide: bool) -> list[Row]:
+    """The text rows under (or beside) the photo."""
+    rows: list[Row] = []
+    if content.store is not None:
+        rows.append((0, [(0, _fitted("store", content.store, (36 if wide else 32, 26), width))]))
+    rows += [
+        (4 if not index else 0, [(0, line)])
+        for index, line in enumerate(_title(content.title, width, wide))
+    ]
+    price = _fitted("price", content.price, (168 if wide else 176, 64), width)
+    rows.append((14, [(0, price)]))
+    comparison = coupon = None
+    if content.comparison is not None:
+        comparison = _fitted("comparison", content.comparison, (34, 28), width)
+    if content.coupon is not None:
+        coupon = _fitted("coupon", content.coupon, (30, 24), width)
+    if (
+        not wide
+        and comparison is not None
+        and coupon is not None
+        and comparison.box[2] + 20 + coupon.box[2] <= width
     ):
-        box = (0, 0, _width(line, 48, False), _height(48, False))
-        rows.append((0 if index else 32, TextBox("title", line, box, 48, False)))
-    rows.append((16, _fitted("price", content.price, (128, 64), True, width)))
-    for gap, role, text, sizes, bold in (
-        (4, "comparison", content.comparison, (36, 30), False),
-        (16, "coupon", content.coupon, (44, 30), True),
-        (12, "store", content.store, (36, 30), False),
-        (32, "disclosure", content.disclosure, (30, 26), False),
-    ):
-        if text is not None:
-            rows.append((gap, _fitted(role, text, sizes, bold, width)))
+        rows.append((18, [(0, comparison), (width - coupon.box[2], coupon)]))
+    else:
+        rows += [(18, [(0, line)]) for line in (comparison, coupon) if line is not None]
+    if content.disclosure is not None:
+        rows.append((24, [(0, _fitted("disclosure", content.disclosure, (28, 26), width))]))
     return rows
 
 
-def _placed(rows: list[tuple[int, TextBox]], left: int, top: int) -> list[TextBox]:
+def _stack_height(rows: list[Row]) -> int:
+    return sum(gap + max(line.box[3] for _, line in lines) for gap, lines in rows)
+
+
+def _placed(rows: list[Row], left: int, top: int) -> list[TextBox]:
     boxes = []
-    for gap, row in rows:
+    for gap, lines in rows:
         top += gap
-        _, _, width, height = row.box
-        box = (left, top, left + width, top + height)
-        boxes.append(TextBox(row.role, row.text, box, row.size, row.bold))
-        top += height
+        row_height = max(line.box[3] for _, line in lines)
+        for offset, line in lines:
+            _, _, width, height = line.box
+            x, y = left + offset, top + (row_height - height) // 2
+            box = (x, y, x + width, y + height)
+            boxes.append(TextBox(line.role, line.text, box, line.size, line.bold, line.sans))
+        top += row_height
     return boxes
 
 
-def layout_card(content: CardText, style: CardStyle, card_format: CardFormat) -> Layout:
-    """Where the photo and each line go.
+@lru_cache(maxsize=16)
+def _logo(name: str, height: int) -> Any:
+    """A logo file at ``height`` pixels, in its own proportions and colors."""
+    from PIL import Image
 
-    Portrait formats stack brand, photo, and text; the landscape format puts the photo beside
-    the text.
+    with Image.open(_BRAND / name) as source:
+        picture = source.convert("RGBA")
+    width = round(picture.width * height / picture.height)
+    return picture.resize((width, height), Image.Resampling.LANCZOS)
+
+
+def _lockup(band: int) -> tuple[Any, Any]:
+    return _logo("harpy.png", round(band * 0.78)), _logo("wordmark.png", round(band * 0.5))
+
+
+def layout_card(content: CardText, style: CardStyle, card_format: CardFormat) -> Layout:
+    """Where the photo plate and each line go.
+
+    The header holds the logo and the brand text. Portrait formats stack the photo and the
+    text; the landscape format puts the photo beside the text.
 
     Raises:
         CardError: when a fact cannot be drawn whole.
     """
     width, height = card_format.size
-    brand = _fitted("brand", style.brand, (48, 32), True, width - 2 * _MARGIN)
-    header = _placed([(0, brand)], _MARGIN, _MARGIN // 2 + 8)
-    body_top = header[0].box[3] + 32
-    landscape = width > height
-    photo_right = width // 2 if landscape else width - _MARGIN
-    text_left = photo_right + _MARGIN if landscape else _MARGIN
-    title_lines = _WIDE_TITLE_LINES if landscape else _TITLE_LINES
-    rows = _stack(content, width - _MARGIN - text_left, title_lines)
-    stack_height = sum(gap + row.box[3] for gap, row in rows)
-    bottom = height - _MARGIN
-    if landscape:
-        photo = (_MARGIN, body_top, photo_right, bottom)
-        top = max(body_top, body_top + (bottom - body_top - stack_height) // 2)
+    margin, band = _MARGINS[card_format], _BANDS[card_format]
+    harpy, wordmark = _lockup(band)
+    room = width - 2 * margin - harpy.width - wordmark.width - 40
+    brand = _fitted("brand", style.brand, (32, 24), room)
+    right = width - margin + 8
+    top = (band - brand.box[3]) // 2
+    header = _placed([(0, [(right - brand.box[2] - margin, brand)])], margin, top)
+    body_top = band + 37
+    wide = width > height
+    text_left = margin + _WIDE_PHOTO + _WIDE_GAP if wide else margin
+    rows = _stack(content, width - margin - text_left, wide)
+    stack_height = _stack_height(rows)
+    bottom = height - _BOTTOM
+    if wide:
+        photo = (margin, body_top, margin + _WIDE_PHOTO, bottom)
+        top = body_top + max(0, (bottom - body_top - stack_height) // 2)
     else:
         top = bottom - stack_height
-        photo = (_MARGIN, body_top, photo_right, top)
+        photo = (margin, body_top, width - margin, top - 44)
     if top + stack_height > bottom or photo[3] - photo[1] < height // 3:
         raise CardError("the text leaves no room for the photo")
     return Layout(photo, (*header, *_placed(rows, text_left, top)))
+
+
+def _plate_color(picture: Any, panel: str) -> str | tuple[int, ...]:
+    """The photo's own white when its edges are white, so no box shows around it."""
+    width, height = picture.size
+    xs, ys = (0, width // 2, width - 1), (0, height // 2, height - 1)
+    edges = [picture.getpixel((x, y)) for x in xs for y in ys if x != xs[1] or y != ys[1]]
+    if any(pixel[3] < 255 or min(pixel[:3]) < 250 for pixel in edges):
+        return panel
+    return tuple(sorted(pixel[band] for pixel in edges)[len(edges) // 2] for band in range(3))
+
+
+def _draw_line(draw: Any, line: TextBox, style: CardStyle) -> None:
+    left, top, right, bottom = line.box
+    muted = line.role in {"store", "comparison", "disclosure"}
+    color = _FEATHER if line.role == "brand" else style.muted if muted else style.ink
+    if line.role == "price":
+        for text, font, (x, y) in _price_shape(line.text, line.size, line.sans)[2]:
+            draw.text((left + x, top + y), text, font=font, fill=color, anchor="ls")
+        return
+    font = _font(line.role, line.size, line.sans)
+    if line.role == "coupon":
+        draw.rectangle((left, top, right - 1, bottom - 1), outline=style.ink, width=_RULE)
+        centre = ((left + right) / 2, (top + bottom) / 2)
+        draw.text(centre, line.text, font=font, fill=color, anchor="mm")
+        return
+    draw.text((left, top), line.text, font=font, fill=color, anchor="la")
 
 
 def render_card(
@@ -299,20 +465,37 @@ def render_card(
     from PIL import Image, ImageDraw, ImageOps  # the optional ``cards`` extra
 
     layout = layout_card(content, style, card_format)
+    width, height = card_format.size
+    margin, band = _MARGINS[card_format], _BANDS[card_format]
     card = Image.new("RGB", card_format.size, style.background)
     draw = ImageDraw.Draw(card)
-    draw.rounded_rectangle(layout.photo, radius=32, fill=style.panel)
-    left, top, right, bottom = layout.photo
+
+    draw.rectangle((0, 0, width - 1, band - 1), fill=_GRAPHITE)
+    harpy, wordmark = _lockup(band)
+    card.paste(harpy, (margin - 8, (band - harpy.height) // 2), harpy)
+    card.paste(wordmark, (margin - 8 + harpy.width + 14, (band - wordmark.height) // 2), wordmark)
+
+    def rule(y: int) -> None:
+        draw.rectangle((margin, y, width - margin - 1, y + _RULE - 1), fill=style.ink)
+
+    rule(band + 9)
     with Image.open(io.BytesIO(photo.data)) as source:
         picture = ImageOps.exif_transpose(source).convert("RGBA")
-    room = (right - left - 2 * _PHOTO_PADDING, bottom - top - 2 * _PHOTO_PADDING)
+    left, top, right, bottom = layout.photo
+    plate = _plate_color(picture, style.panel)
+    draw.rectangle((left, top, right - 1, bottom - 1), fill=plate, outline=style.ink, width=_RULE)
+    if height > width:
+        rule(bottom + 22)
+    room = (
+        min(right - left - 2 * _PHOTO_PADDING, _PHOTO_MAX_SCALE * picture.width),
+        min(bottom - top - 2 * _PHOTO_PADDING, _PHOTO_MAX_SCALE * picture.height),
+    )
     picture = ImageOps.contain(picture, room, Image.Resampling.LANCZOS)  # never cropped
     offset = ((left + right - picture.width) // 2, (top + bottom - picture.height) // 2)
     card.paste(picture, offset, picture)
+
     for line in layout.texts:
-        color = style.ink if line.role in {"brand", "title", "price", "coupon"} else style.muted
-        origin = (line.box[0], line.box[1])
-        draw.text(origin, line.text, font=_font(line.size, line.bold), fill=color, anchor="la")
+        _draw_line(draw, line, style)
     out = io.BytesIO()
     card.save(out, "JPEG", quality=92, subsampling=0)
     return out.getvalue()

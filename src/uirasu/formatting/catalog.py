@@ -51,7 +51,6 @@ TEXT_KEYS = frozenset(
         "ended",
         "stale_offer",
         "card_median",
-        "card_disclosure",
     }
 )
 
