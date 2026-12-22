@@ -194,6 +194,12 @@ class TestOfferInvariants:
         with pytest.raises(OfferError, match=message):
             self.offer(**changes)
 
+    def test_the_personal_only_mark_is_off_by_default_and_must_be_a_bool(self) -> None:
+        assert BR.normalize(raw()).personal_only is False
+        assert BR.normalize(raw(personal_only=True)).personal_only is True
+        with pytest.raises(OfferError, match="personal_only"):
+            BR.normalize(raw(personal_only="false"))
+
     def test_dedup_key_is_product_and_price(self) -> None:
         offer = self.offer()
         assert offer.dedup_key == (offer.product_key, offer.price)
