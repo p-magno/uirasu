@@ -9,12 +9,13 @@ from typing import TYPE_CHECKING
 
 from uirasu.config.enrichment import EnrichmentConfig
 from uirasu.domain.offer import Offer
-from uirasu.ports.enricher import AsyncEnricher, ProviderLimitError
+from uirasu.ports.enricher import AsyncEnricher, Enrichment, ProviderLimitError
 
 if TYPE_CHECKING:
     from uirasu.app.engine import Engine
 
 _log = logging.getLogger("uirasu.enrichment")
+MAX_ENDED = 4096  # only posts still in their first round of publications need it
 
 
 @dataclass(slots=True)
@@ -36,6 +37,9 @@ class Dispatcher:
         self._queue: asyncio.Queue[_Job] = asyncio.Queue(config.queue_size)
         self._pending: dict[tuple[str, str], _Job] = {}
         self._tasks: list[asyncio.Task[None]] = []
+        self._calls: set[asyncio.Task[Enrichment]] = set()
+        self._ended: dict[tuple[str, str], None] = {}  # insertion order, oldest first
+        self._drain_seconds = config.timeout_seconds + 1
         self._until = 0.0
         self._accepting = False
 
@@ -48,11 +52,19 @@ class Dispatcher:
         self._accepting = False
         try:
             if exc_type is None:
-                async with asyncio.timeout(self._config.timeout_seconds + 1):
+                async with asyncio.timeout(self._drain_seconds):
                     await self._queue.join()
         except TimeoutError:
             _log.warning("enrichment shutdown deadline reached")
         finally:
+            queued = self._queue.qsize()
+            running = len(self._pending) - queued
+            if self._pending:
+                _log.warning(
+                    "enrichment stopped: %d queued offers dropped, %d in progress cancelled",
+                    queued,
+                    running,
+                )
             for task in self._tasks:
                 task.cancel()
             await asyncio.gather(*self._tasks, return_exceptions=True)
@@ -62,9 +74,12 @@ class Dispatcher:
                 self._queue.task_done()
 
     def submit(self, engine: Engine, source: str, post_id: str, offer: Offer) -> None:
-        """Coalesce concurrent publications: one edit covers every stored receipt."""
+        """Coalesce concurrent publications: one edit covers every stored receipt.
+
+        An ended post is refused: its enrichment would show it as active again.
+        """
         key = (source, post_id)
-        if not self._accepting or key in self._pending:
+        if not self._accepting or key in self._pending or key in self._ended:
             return
         job = _Job(engine, source, post_id, offer)
         try:
@@ -76,7 +91,12 @@ class Dispatcher:
 
     async def invalidate(self, source: str, post_id: str) -> None:
         """End wins: discard a late completion or let an edit already underway finish first."""
-        job = self._pending.get((source, post_id))
+        key = (source, post_id)
+        self._ended.pop(key, None)  # ended again: the newest
+        self._ended[key] = None
+        if len(self._ended) > MAX_ENDED:
+            del self._ended[next(iter(self._ended))]
+        job = self._pending.get(key)
         if job:
             job.ended = True
             async with job.editing:
@@ -99,16 +119,34 @@ class Dispatcher:
         loop = asyncio.get_running_loop()
         if job.ended or loop.time() < self._until:
             return
+        # A task of its own, so that another worker's rate limit can cancel the call alone.
+        call = asyncio.ensure_future(self._enricher.enrich(job.offer))
+        self._calls.add(call)
         try:
             async with asyncio.timeout(self._config.timeout_seconds):
-                result = await self._enricher.enrich(job.offer)
+                result = await call
         except ProviderLimitError as error:
-            delay = error.retry_after_seconds
-            if delay is None:
-                delay = self._config.pause_seconds
-            self._until = max(self._until, loop.time() + delay)
-            _log.warning("provider rate limit, enrichment paused for %s seconds", delay)
+            self._calls.discard(call)
+            self._pause(error.retry_after_seconds)
             return
+        except asyncio.CancelledError:
+            worker = asyncio.current_task()
+            if worker is not None and worker.cancelling():
+                raise  # shutdown, not a rate limit
+            return
+        finally:
+            self._calls.discard(call)
         async with job.editing:
             if result.summary and not job.ended:
                 await job.engine.add_details(job.source, job.post_id, (result.summary,))
+
+    def _pause(self, retry_after: float | None) -> None:
+        """Stop every call to the provider, even one still waiting its turn in the gateway."""
+        delay = retry_after or self._config.pause_seconds  # zero or a past date is no pause
+        self._until = max(self._until, asyncio.get_running_loop().time() + delay)
+        dropped = sum(call.cancel() for call in self._calls)
+        _log.warning(
+            "provider rate limit, enrichment paused for %s seconds, %d calls in progress dropped",
+            delay,
+            dropped,
+        )

@@ -114,8 +114,9 @@ class OpenAICompatible:
         except Exception:
             _log.warning("enrichment request failed")
             raise EnrichmentError("Enrichment request failed.") from None
-        if response.status == 429:
-            raise ProviderLimitError(retry_after(429, response.headers, datetime.now(UTC)))
+        wait = retry_after(response.status, response.headers, datetime.now(UTC))
+        if response.status == 429 or wait is not None:  # a 503 only with a Retry-After
+            raise ProviderLimitError(wait)
         if not response.ok:
             _log.warning("provider returned HTTP %d", response.status)
             raise EnrichmentError("Provider refused enrichment.")
@@ -144,7 +145,7 @@ class OpenAICompatible:
             )
         )
         summary = safe_summary(
-            output.summary, offer.title, str(offer.price.amount), coupon=offer.coupon
+            output.summary, offer.title, offer.price, offer.market, coupon=offer.coupon
         )
         return Enrichment(
             output.niche if output.niche in self.niches else None, output.confidence, summary, usage

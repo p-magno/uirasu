@@ -71,7 +71,12 @@ from uirasu.formatting.watch_evidence import format_watch_evidence
 from uirasu.ports.affiliator import Affiliator, publishable_link
 from uirasu.ports.coupon_repository import CouponRepository, StoredCoupon
 from uirasu.ports.feature_flags import FLAG_COUPONS, FeatureFlagPort
-from uirasu.ports.offer_repository import OfferRepository, Publication, PublishedAlert
+from uirasu.ports.offer_repository import (
+    OfferRepository,
+    Publication,
+    PublishedAlert,
+    StoredOffer,
+)
 from uirasu.ports.price_history import PriceHistoryRepository, PriceObservation
 from uirasu.ports.publisher import AlertMessage, MessageRejectedError, Publisher
 from uirasu.ports.source import NewComments, PostText, SourceEvent, SourcePost
@@ -703,11 +708,8 @@ class Engine:
                 await self._route_post(source, post_id, offer, decision, great_deal)
             finally:
                 after = self.offers.get(source, post_id)
-                previous = before.destination_ids if before else ()
-                if after and any(
-                    d not in previous and not is_subscriber_receipt(d)
-                    for d in after.destination_ids
-                ):
+                # Only the first round of public publications: the post may have ended since.
+                if _has_public_receipt(after) and not _has_public_receipt(before):
                     self.dispatcher.submit(self, source, post_id, offer)
 
     async def _route_post(
@@ -882,6 +884,10 @@ class Engine:
             )
             return fallback
         return alert.kind, None
+
+
+def _has_public_receipt(stored: StoredOffer | None) -> bool:
+    return stored is not None and any(not is_subscriber_receipt(d) for d in stored.destination_ids)
 
 
 def _clean_preview(message: AlertMessage, link: str, url: CanonicalUrl) -> AlertMessage:
