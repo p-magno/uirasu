@@ -453,6 +453,9 @@ class TestContent:
         with pytest.raises(MessageRejectedError, match="262144"):
             run(publisher.publish(PAGE, offer(details=[*details[:-1], details[-1] + "x"])))
         assert len(worker.requests) == 2
+        with pytest.raises(MessageRejectedError, match="262144"):  # bytes, not characters
+            run(publisher.publish(PAGE, offer(details=["🦅" * 1000] * 80)))
+        assert len(worker.requests) == 2
 
 
 # ---------------------------------------------------------------------------- wrong settings

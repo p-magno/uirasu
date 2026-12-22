@@ -16,12 +16,12 @@ pytestmark = [
     pytest.mark.skipif("MUTANT_UNDER_TEST" in os.environ, reason="mutmut plants its own defects"),
 ]
 SOURCE = "src/uirasu/adapters/storefront_publisher.py"
+# Only fixed examples guard the defects: a random one could miss a defect in some runs.
 GUARDS = ("tests/integration/test_storefront_publisher.py",)
-PROPERTIES = ("tests/property/test_storefront_push_properties.py",)
 
 
-def defect(name: str, before: str, after: str, guards: tuple[str, ...] = GUARDS) -> harness.Defect:
-    return harness.Defect(name, SOURCE, before, after, guards)
+def defect(name: str, before: str, after: str) -> harness.Defect:
+    return harness.Defect(name, SOURCE, before, after, GUARDS)
 
 
 DEFECTS = [
@@ -121,20 +121,18 @@ DEFECTS = [
         "a link off the contract is sent",
         "if message.link is not None and not _HTTPS_URL.search(message.link):",
         "if False:",
-        PROPERTIES,
     ),
     defect(
         "a body over the limit is sent",
         "if len(body) > MAX_BODY_BYTES:",
         "if len(body.decode()) > MAX_BODY_BYTES:",
-        PROPERTIES,
     ),
 ]
 
 
 def test_control(tmp_path: Path) -> None:
     harness._copy_tree(tmp_path)
-    result = harness._run_guards(tmp_path, GUARDS + PROPERTIES)
+    result = harness._run_guards(tmp_path, GUARDS)
     assert result.returncode == 0, harness._tail(result)
 
 
