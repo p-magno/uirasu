@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Decided
 
+- ADR 0099: a link preview uses the clean Canonical URL, never an Affiliate Link.
 - ADR 0097: the advertising notice stays in each channel's description, not in each post; Shopee requires content that earns commission to be identified, so this may not be enough.
 - ADR 0096: coupons copied from other channels keep being published for every store; the owner accepts the risk of losing commission on them.
 - ADR 0095 (#46, #136): Shopee Affiliate Links are built from the affiliate id now and through the official API later, with one Attribution Tag (`sub_id`) per channel.
@@ -56,6 +57,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `AlertMessage.preview_url` (ADR 0099): set only when the link carries an affiliate id, for Publishers that build a link preview. Nothing changes without an id, and the Offer Outbox line is unchanged.
 - **Shopee Affiliator (#46, ADR 0095):** `--affiliator shopee` with `SHOPEE_AFFILIATE_ID` set tags product links of `shopee.com.br` for third-party Destinations, with the Destination's `attribution_tag` from `routing.toml` as `sub_id`. Off without the id. **Breaking for Affiliator plugins:** `affiliate(url, destination)` receives the Destination and may return `None` to leave a link as it is.
 - A combo of two main products of different niches ("Tablet e notebook") reaches both niche channels; bonuses, compatibilities and two-in-ones do not count, and single-channel stores still get one channel. `niches.toml` names the main products in the new optional `combo_keywords` key (ADR 0094).
 - Compare primary-product rules and example routes offline on synthetic titles (#213, ADR 0089).
