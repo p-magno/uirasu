@@ -57,3 +57,17 @@ def test_pipeline(
         assert comments.classify("") == "other"
     assert predicted == model.predict([r.text for r in test]).tolist()
     assert report["matrix"] == metrics(truth, predicted)["matrix"]
+
+
+def test_reject_dataset_escape(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    folder = tmp_path / "dataset"
+    folder.mkdir()
+    target = tmp_path / "outside.jsonl"
+    target.write_text("{}")
+    link = folder / "link.jsonl"
+    link.symlink_to(target)
+    for bad in (folder, link, folder / ".." / target.name):
+        with pytest.raises(SystemExit) as err:
+            cli.main(["train", "--task", "niche", "--data", str(bad), "--out", "unused.skops"])
+        assert err.value.code == 2
+        assert "regular dataset file" in capsys.readouterr().err
