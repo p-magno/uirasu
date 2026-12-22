@@ -6,7 +6,7 @@ import unicodedata
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from decimal import localcontext
+from decimal import ROUND_HALF_EVEN, localcontext
 from statistics import median
 from typing import Literal
 
@@ -28,6 +28,7 @@ def _now() -> datetime:
 
 def _title(text: str) -> str:
     """Keep external text in a bounded display field, outside the answer template."""
+    text = unicodedata.normalize("NFC", text)
     return "".join(
         c for c in text if unicodedata.category(c)[0] not in "CM" and c not in "\u2028\u2029"
     )[:200]
@@ -148,6 +149,8 @@ class DealQueries:
         self, product_key: ProductKey, market: Market, days: int, limit: int = 100
     ) -> History:
         """Summarize the whole window, returning the newest points in chronological order."""
+        if limit < 1:
+            return History(None, ())
         product = self.repository.get_product(product_key)
         if not product or product.market != market:
             return History(None, ())
@@ -176,4 +179,7 @@ class DealQueries:
         if len(found) != 1:
             return Margin("ambiguous" if found else "missing", names)
         result = net_margin(found[0], purchase_price)
-        return Margin("matched", names, price_text(result.amount), f"{result.percent:f}")
+        with localcontext() as ctx:
+            ctx.rounding = ROUND_HALF_EVEN
+            percent = f"{result.percent:.2f}"
+        return Margin("matched", names, price_text(result.amount), percent)
