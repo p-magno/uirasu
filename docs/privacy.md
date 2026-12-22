@@ -17,6 +17,10 @@ keeps, why and for how long.
 Cloudflare's special country codes are kept as unknown: `XX` (country not known) and `T1` (Tor),
 like any code that is not two letters.
 
+An old Tracked Link opens a page of the Worker before the store (ADR 0112). Opening that page records
+nothing; only its button is a click. The page sends no referrer, so the referrer host of that click is
+unknown.
+
 ## What it never keeps
 
 - The IP address, in any form (not even a hash). Cloudflare handles the visitor's IP at its edge to
