@@ -1,0 +1,167 @@
+"""Source-free, read-only deal queries (ADRs 0005, 0013, 0022, 0028)."""
+
+from __future__ import annotations
+
+import unicodedata
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from decimal import localcontext
+from statistics import median
+from typing import Literal
+
+from uirasu.domain.money import Market, Money
+from uirasu.domain.product_key import ProductKey
+from uirasu.domain.resale import CuratedItem, net_margin
+from uirasu.ports.price_history import (
+    DiscoveredProduct,
+    PriceHistoryRepository,
+    PriceObservation,
+    title_words,
+)
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _title(text: str) -> str:
+    """Keep external text in a bounded display field, outside the answer template."""
+    return "".join(
+        c for c in text if unicodedata.category(c)[0] not in "CM" and c not in "\u2028\u2029"
+    )[:200]
+
+
+def price_text(price: Money) -> str:
+    return f"{price.currency} {price.amount:f}"
+
+
+@dataclass(frozen=True)
+class Summary:
+    title: str
+    product_key: str
+    currency: str
+    minimum: str
+    median: str
+    last_price: str
+    last_at: datetime
+    count: int
+    first_seen: datetime
+    last_seen: datetime
+    url: str | None
+    source_count: int
+    difference: str
+    direction: Literal["above", "below", "equal"]
+
+
+@dataclass(frozen=True)
+class Matches:
+    matches: tuple[Summary, ...]
+
+
+@dataclass(frozen=True)
+class Point:
+    observed_at: datetime
+    price: str
+
+
+@dataclass(frozen=True)
+class History:
+    summary: Summary | None
+    observations: tuple[Point, ...]
+
+
+@dataclass(frozen=True)
+class Margin:
+    status: Literal["missing", "ambiguous", "matched"]
+    candidates: tuple[str, ...]
+    amount: str | None = None
+    percent: str | None = None
+
+
+@dataclass(frozen=True)
+class DealQueries:
+    repository: PriceHistoryRepository
+    items: tuple[CuratedItem, ...] = ()
+    clock: Callable[[], datetime] = _now
+
+    def _summary(self, product: DiscoveredProduct, rows: tuple[PriceObservation, ...]) -> Summary:
+        last = rows[-1]
+        currency = product.market.currency
+        amounts = [o.price.amount for o in rows]
+        with localcontext() as ctx:
+            ctx.prec = 100
+            middle = Money(median(amounts), currency)
+            delta = last.price - middle
+            difference = price_text(abs(delta))
+        url = self.repository.latest_url(product.product_key)
+        return Summary(
+            title=_title(product.title),
+            product_key=str(product.product_key),
+            currency=currency,
+            minimum=price_text(Money(min(amounts), currency)),
+            median=price_text(middle),
+            last_price=price_text(last.price),
+            last_at=last.observed_at,
+            count=len(rows),
+            first_seen=product.first_seen,
+            last_seen=product.last_seen,
+            url=url.value if url else None,
+            source_count=len({o.source for o in rows}),
+            difference=difference,
+            direction="below" if delta.is_negative else "above" if delta.is_positive else "equal",
+        )
+
+    def search_offers(self, query: str, market: Market, limit: int = 10) -> Matches:
+        """Summarize clean prices for recently seen matching Products."""
+        matches = []
+        for product in self._candidates(query, market, limit):
+            rows = self.repository.clean_observations(product.product_key, market.currency)
+            if rows:
+                matches.append(self._summary(product, rows))
+                if len(matches) == limit:
+                    break
+        return Matches(tuple(matches))
+
+    def _candidates(self, query: str, market: Market, limit: int) -> Iterator[DiscoveredProduct]:
+        """Extend the prefix only if bug-only products crowded out clean matches."""
+        seen: set[ProductKey] = set()
+        while limit > 0:
+            page = self.repository.search_products(query, market, limit=limit)
+            for product in page:
+                if product.product_key not in seen:
+                    seen.add(product.product_key)
+                    yield product
+            if len(page) < limit:
+                break
+            limit *= 2
+
+    def get_price_history(
+        self, product_key: ProductKey, market: Market, days: int, limit: int = 100
+    ) -> History:
+        """Summarize the whole window, returning the newest points in chronological order."""
+        product = self.repository.get_product(product_key)
+        if not product or product.market != market:
+            return History(None, ())
+        end = self.clock()
+        clean = self.repository.clean_observations(
+            product_key, market.currency, since=end - timedelta(days=days)
+        )
+        rows = tuple(o for o in clean if o.observed_at <= end)
+        return History(
+            self._summary(product, rows) if rows else None,
+            tuple(Point(o.observed_at, price_text(o.price)) for o in rows[-limit:]),
+        )
+
+    def check_resale_margin(self, query: str, purchase_price: Money, market: Market) -> Margin:
+        words = title_words(query)
+        found = [
+            item
+            for item in self.items
+            if item.market == market and words and words <= title_words(item.name)
+        ]
+        names = tuple(_title(item.name) for item in found)
+        if len(found) != 1:
+            return Margin("ambiguous" if found else "missing", names)
+        result = net_margin(found[0], purchase_price)
+        return Margin("matched", names, price_text(result.amount), f"{result.percent:f}")
