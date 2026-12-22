@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import re
 import shutil
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Any, Literal, TypeVar
@@ -123,7 +124,8 @@ class Manifest(_Strict):
 
 class Server(_Strict):
     type: Literal["stdio"]
-    command: Literal["python"]
+    # The Python with uirasu[mcp]: the user's UIRASU_PYTHON, or the one on PATH.
+    command: Literal["${UIRASU_PYTHON:-python}"]
     args: Annotated[tuple[str, ...], AfterValidator(_only_known_args)]
     env: Annotated[dict[str, str], AfterValidator(_empty_env)] = Field(default_factory=dict)
 
@@ -260,18 +262,40 @@ def load_bundle(root: Path = BUNDLE_ROOT) -> PluginBundle:
     return PluginBundle(manifest, servers[SERVER_NAME], _read_skill(root), skill_path)
 
 
+def _copy_new(source: Path, out: Path, name: str, created: list[Path]) -> None:
+    """Copy one file and record each folder and file made. Never replace an existing file."""
+    target = out / name
+    for folder in (*reversed(target.parent.parents), target.parent):
+        if not folder.exists():
+            folder.mkdir()
+            created.append(folder)
+    with source.open("rb") as reader, target.open("xb") as writer:
+        created.append(target)
+        shutil.copyfileobj(reader, writer)
+
+
+def _remove(created: list[Path]) -> None:
+    """Undo a failed export, newest first. A folder that holds anything else stays."""
+    for path in reversed(created):
+        with suppress(OSError):
+            if path.is_dir():
+                path.rmdir()
+            else:
+                path.unlink()
+
+
 def export_bundle(out: Path) -> PluginBundle:
-    """Validate the packaged bundle and copy it to a new or empty folder."""
+    """Validate the packaged bundle and copy it to a new or empty folder, all or nothing."""
     load_bundle()
+    created: list[Path] = []
     try:
         if out.exists() and not out.is_dir():
             raise PluginError(f"{out} is not a folder")
         if out.is_dir() and any(out.iterdir()):
             raise PluginError(f"{out} is not empty; choose a new folder")
         for name in BUNDLE_FILES:
-            target = out / name
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(BUNDLE_ROOT / name, target)
+            _copy_new(BUNDLE_ROOT / name, out, name, created)
     except OSError as error:
+        _remove(created)
         raise PluginError(f"Cannot write to {out}: {error.strerror}") from None
     return load_bundle(out)

@@ -254,6 +254,19 @@ def test_failed_export_removes_only_what_it_created(
     assert main(["export", "--out", str(out)]) == 0
 
 
+def test_failed_export_removes_a_half_written_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def interrupted(_reader: Any, writer: Any) -> None:
+        writer.write(b"half")
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr("shutil.copyfileobj", interrupted)
+    with pytest.raises(PluginError, match="No space left"):
+        export_bundle(tmp_path / "plugin")
+    assert list(tmp_path.iterdir()) == []
+
+
 def test_failed_export_keeps_a_file_that_appeared_meanwhile(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

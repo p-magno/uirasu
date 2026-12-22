@@ -2,7 +2,7 @@
   "mcpServers": {
     "uirasu": {
       "type": "stdio",
-      "command": "python",
+      "command": "${UIRASU_PYTHON:-python}",
       "args": [
         "-m",
         "uirasu.mcp",

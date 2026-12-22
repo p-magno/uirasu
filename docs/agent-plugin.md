@@ -11,7 +11,7 @@ The plugin ships inside the Python package, in the
 | File | Content |
 | --- | --- |
 | `.claude-plugin/plugin.json` | Name, version, paths, and the three read-only tools |
-| `.mcp.json` | One local server, started over `stdio` with `python -m uirasu.mcp` |
+| `.mcp.json` | One local server, started over `stdio` with `-m uirasu.mcp` on your Python |
 | `skills/uirasu-deals/SKILL.md` | The skill |
 
 ## Get the files
@@ -24,20 +24,26 @@ python -m uirasu.plugin validate
 python -m uirasu.plugin export --out ./uirasu-plugin
 ```
 
-`export` refuses a folder that already has content. The exit code is 1 on any problem.
+`export` refuses a folder that already has content. If it cannot write every file, it removes what it
+created. The exit code is 1 on any problem.
 
-The server needs an existing Uirasu database and a configuration directory. The plugin reads both
-paths from your environment and holds no path or secret of its own:
+The server needs an existing Uirasu database and a configuration directory. The plugin reads its
+paths from your environment and holds no path or secret of its own. `UIRASU_PYTHON` is the full path of
+the Python in the virtual environment where you installed `uirasu[mcp]`:
 
 ```bash
+export UIRASU_PYTHON=/example/venv/bin/python
 export UIRASU_DATABASE=/example/history.db
 export UIRASU_CONFIG=/example/config
 ```
 
+`UIRASU_PYTHON` is optional. When it is not set, the plugin runs the `python` on your `PATH`, which works
+only if the virtual environment is active. macOS has no `python` of its own. Do not set the variable to
+an empty text: unset it to use the default.
+
 ## Claude Code
 
-Activate the virtual environment, so that `python` is the one with `uirasu[mcp]`, set the two
-variables, and start Claude Code from the same terminal:
+Set the variables and start Claude Code from the same terminal:
 
 ```bash
 claude plugin validate ./uirasu-plugin
@@ -48,8 +54,9 @@ claude --plugin-dir ./uirasu-plugin
 loads the plugin for that session only. To keep it installed, list the exported folder in a
 [marketplace of your own](https://code.claude.com/docs/en/plugins/create-marketplace.md). Uirasu does
 not publish one. Claude Code
-[expands `${VAR}`](https://code.claude.com/docs/en/mcp.md#environment-variable-expansion-in-mcp-json)
-in the server arguments. If a variable is not set, it passes the text unchanged and the server stops
+[expands `${VAR}` and `${VAR:-default}`](https://code.claude.com/docs/en/mcp.md#environment-variable-expansion-in-mcp-json)
+in the server command and arguments. If a
+variable without a default is not set, it passes the text unchanged and the server stops
 because the path does not exist.
 
 **Tested:** `claude plugin validate --strict` passes on the exported folder (Claude Code 2.1.355), and
