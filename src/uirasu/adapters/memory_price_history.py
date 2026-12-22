@@ -7,12 +7,14 @@ from datetime import datetime
 
 from uirasu.domain.money import Market
 from uirasu.domain.product_key import ProductKey
+from uirasu.domain.url import CanonicalUrl
 from uirasu.ports.price_history import (
     DiscoveredProduct,
     PriceObservation,
     UnknownProductError,
     aware_utc,
     check_currency,
+    title_words,
 )
 
 __all__ = ["InMemoryPriceHistoryRepository"]
@@ -22,6 +24,7 @@ __all__ = ["InMemoryPriceHistoryRepository"]
 class InMemoryPriceHistoryRepository:
     """Keeps Discovered Products and observations in memory (no persistence)."""
 
+    urls: dict[ProductKey, CanonicalUrl] = field(default_factory=dict, kw_only=True)
     _products: dict[ProductKey, DiscoveredProduct] = field(default_factory=dict)
     _observations: dict[ProductKey, list[PriceObservation]] = field(default_factory=dict)
 
@@ -46,6 +49,24 @@ class InMemoryPriceHistoryRepository:
 
     def get_product(self, product_key: ProductKey) -> DiscoveredProduct | None:
         return self._products.get(product_key)
+
+    def search_products(
+        self, query: str, market: Market, *, limit: int
+    ) -> tuple[DiscoveredProduct, ...]:
+        words = title_words(query)
+        if not words or limit <= 0:
+            return ()
+        matches = [
+            p
+            for p in self._products.values()
+            if p.market == market and words <= title_words(p.title)
+        ]
+        matches.sort(key=lambda p: str(p.product_key))
+        matches.sort(key=lambda p: p.last_seen, reverse=True)
+        return tuple(matches[:limit])
+
+    def latest_url(self, product_key: ProductKey) -> CanonicalUrl | None:
+        return self.urls.get(product_key)
 
     def record(self, observation: PriceObservation) -> bool:
         if not isinstance(observation, PriceObservation):

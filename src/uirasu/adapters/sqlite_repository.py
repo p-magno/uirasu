@@ -55,6 +55,7 @@ from uirasu.ports.price_history import (
     UnknownProductError,
     aware_utc,
     check_currency,
+    title_words,
 )
 from uirasu.ports.source import check_ids
 
@@ -267,6 +268,40 @@ class SqlitePriceHistoryRepository:
         return DiscoveredProduct(
             product_key, title, _market(country, currency, locale), _moment(first), _moment(last)
         )
+
+    def search_products(
+        self, query: str, market: Market, *, limit: int
+    ) -> tuple[DiscoveredProduct, ...]:
+        words = title_words(query)
+        if not words or limit <= 0:
+            return ()
+        rows = self.connection.execute(
+            "SELECT product_key, title, first_seen, last_seen FROM discovered_products "
+            "WHERE market_country=? AND market_currency=? AND market_locale=? "
+            "ORDER BY last_seen DESC, product_key",
+            (market.country, market.currency, market.locale),
+        )
+        found = []
+        for key, title, first, last in rows:
+            if words <= title_words(title):
+                found.append(
+                    DiscoveredProduct(
+                        _product_key(key), title, market, _moment(first), _moment(last)
+                    )
+                )
+                if len(found) == limit:
+                    break
+        return tuple(found)
+
+    def latest_url(self, product_key: ProductKey) -> CanonicalUrl | None:
+        row = self.connection.execute(
+            "SELECT json_extract(offer, '$.url') FROM offer_posts "
+            "WHERE json_extract(offer, '$.product_key') = ? "
+            "AND json_extract(offer, '$.url') IS NOT NULL "
+            "ORDER BY posted_at DESC, rowid DESC LIMIT 1",
+            (_key(product_key),),
+        ).fetchone()
+        return None if row is None else CanonicalUrl.parse(row[0])
 
     def record(self, observation: PriceObservation) -> bool:
         if not isinstance(observation, PriceObservation):

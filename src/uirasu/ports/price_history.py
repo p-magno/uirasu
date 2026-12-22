@@ -20,12 +20,15 @@ are local and short.
 
 from __future__ import annotations
 
+import re
+import unicodedata
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Protocol, runtime_checkable
 
 from uirasu.domain.money import ISO_4217_MINOR_UNITS, Market, Money
 from uirasu.domain.product_key import ProductKey
+from uirasu.domain.url import CanonicalUrl
 
 __all__ = [
     "DiscoveredProduct",
@@ -104,6 +107,13 @@ class DiscoveredProduct:
         object.__setattr__(self, "last_seen", last)
 
 
+def title_words(text: str) -> frozenset[str]:
+    """Fold accents and case, retaining punctuation as literal tokens (ADR 0022)."""
+    folded = unicodedata.normalize("NFD", text.casefold())
+    plain = "".join(c for c in folded if not unicodedata.combining(c))
+    return frozenset(re.findall(r"[^\W_]+|[^\w\s]|_", plain))
+
+
 @runtime_checkable
 class PriceHistoryRepository(Protocol):
     """Discovered Products and their price observations."""
@@ -120,6 +130,16 @@ class PriceHistoryRepository(Protocol):
 
     def get_product(self, product_key: ProductKey) -> DiscoveredProduct | None:
         """The Discovered Product, or ``None`` if it was never seen."""
+        ...
+
+    def search_products(
+        self, query: str, market: Market, *, limit: int
+    ) -> tuple[DiscoveredProduct, ...]:
+        """Match all words in the latest title, newest first, breaking ties by key."""
+        ...
+
+    def latest_url(self, product_key: ProductKey) -> CanonicalUrl | None:
+        """Latest Canonical URL seen for this Product, ignoring linkless posts."""
         ...
 
     def record(self, observation: PriceObservation) -> bool:
