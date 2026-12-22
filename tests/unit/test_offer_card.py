@@ -5,9 +5,11 @@ Every image here is drawn by the test itself, so no third-party picture is neede
 
 from __future__ import annotations
 
+import ast
 import asyncio
 import io
 from collections.abc import Mapping
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
 
@@ -16,8 +18,11 @@ from PIL import Image, ImageChops, ImageDraw, ImageStat
 
 import uirasu.media
 from uirasu.adapters.memory_feature_flags import InMemoryFeatureFlags
+from uirasu.domain.coupon import SAO_PAULO, Coupon
 from uirasu.domain.money import MARKET_BR, Money
 from uirasu.domain.routing import AlertKind
+from uirasu.formatting.catalog import CARD_SECTIONS, NICHE_TAGS
+from uirasu.formatting.formatter import Formatter
 from uirasu.media import (
     MAX_IMAGE_BYTES,
     CardError,
@@ -27,6 +32,7 @@ from uirasu.media import (
     ImageError,
     ImageProgram,
     OfferImages,
+    ProductImage,
     card_text,
     layout_card,
     load_image,
@@ -61,6 +67,8 @@ def picture(fmt: str = "PNG", size: tuple[int, int] = (600, 500)) -> bytes:
 
 
 PNG = picture()
+NOW = datetime(2026, 12, 22, 1, 30, tzinfo=UTC)  # still 21 December in São Paulo
+TODAY = date(2026, 12, 21)
 
 
 class FakeHttp:
@@ -114,7 +122,7 @@ def offer_image(
     card_format: CardFormat = CardFormat.THREADS,
 ):
     flags = InMemoryFeatureFlags({FLAG_OFFER_CARDS: enabled})
-    service = OfferImages(http, flags, STYLE)
+    service = OfferImages(http, flags, STYLE, clock=lambda: NOW)
     return asyncio.run(
         service.for_alert(
             msg or message(),
@@ -184,12 +192,26 @@ def test_off_by_default_and_nothing_is_requested() -> None:
     assert http.requests == []
 
 
+def without_photo(msg: AlertMessage | None = None, card_format: CardFormat = CardFormat.THREADS):
+    content = card_text(msg or message(), affiliate=True, on=TODAY)
+    assert content is not None
+    return render_card(None, content, STYLE, card_format)
+
+
 @pytest.mark.parametrize(("program", "url"), [(None, URL), (SHOP, None), (SHOP, "")])
-def test_without_a_program_or_an_image_url_there_is_no_image(
+def test_without_a_program_or_an_image_url_the_card_has_no_photo(
     program: ImageProgram | None, url: str | None
 ) -> None:
     http = FakeHttp()
-    assert offer_image(http, program=program, url=url) is None
+    result = offer_image(http, program=program, url=url)
+    assert result is not None
+    assert (result.is_card, result.mime, result.width, result.height) == (
+        True,
+        "image/jpeg",
+        1080,
+        1350,
+    )
+    assert result.data == without_photo()
     assert http.requests == []
 
 
@@ -220,7 +242,9 @@ def test_request_has_a_time_limit_and_a_size_limit() -> None:
 )
 def test_urls_outside_the_official_hosts_are_never_requested(url: str) -> None:
     http = FakeHttp()
-    assert offer_image(http, url=url) is None
+    result = offer_image(http, url=url)
+    assert result is not None
+    assert result.data == without_photo()
     assert http.requests == []
 
 
@@ -242,8 +266,15 @@ def test_urls_outside_the_official_hosts_are_never_requested(url: str) -> None:
         FakeHttp(error=ResponseTooLargeError("too large", url=URL)),
     ],
 )
-def test_a_bad_answer_gives_no_image(http: FakeHttp) -> None:
-    assert offer_image(http) is None
+def test_a_bad_answer_gives_the_card_without_a_photo(http: FakeHttp) -> None:
+    result = offer_image(http)
+    assert result is not None
+    assert result.data == without_photo()
+
+
+def test_a_bad_answer_for_an_alert_that_gets_no_card_gives_no_image() -> None:
+    watch = message(kind=AlertKind.WATCH_MATCH)
+    assert offer_image(FakeHttp(status=404), msg=watch) is None
 
 
 def test_too_many_pixels_are_refused_before_decoding() -> None:
@@ -271,14 +302,14 @@ def test_a_tiny_picture_is_sent_plain() -> None:
         AlertKind.POSSIBLE_PRICE_BUG,
         AlertKind.RESALE_OPPORTUNITY,
         AlertKind.WATCH_MATCH,
-        AlertKind.COUPON,
         AlertKind.PERK,
     ],
 )
-def test_only_promotions_get_a_card(kind: AlertKind) -> None:
+def test_other_kinds_get_no_card(kind: AlertKind) -> None:
     result = offer_image(FakeHttp(), msg=message(kind=kind))
     assert result is not None
     assert not result.is_card
+    assert offer_image(FakeHttp(), program=None, msg=message(kind=kind)) is None
 
 
 def test_an_alert_with_a_warning_gets_the_plain_image() -> None:
@@ -308,6 +339,8 @@ def test_card_text_holds_only_facts_of_the_offer() -> None:
         store="Shopee",
         comparison="Preço comum: R$ 199,90",
         coupon="Cupom: EXEMPLO10",
+        discount="25,0%",
+        discount_label="abaixo do\npreço comum",
     )
 
 
@@ -535,7 +568,8 @@ def test_the_coupon_sits_beside_the_common_price_on_portrait() -> None:
 def test_the_landscape_card_puts_a_700px_plate_beside_the_text() -> None:
     layout = layout_card(FACTS, STYLE, CardFormat.X)
     assert (layout.photo[0], layout.photo[2]) == (72, 772)
-    assert all(box.box[0] >= 828 for box in layout.texts if box.role != "brand")
+    header_and_footer = {"brand", "section"}
+    assert all(box.box[0] >= 828 for box in layout.texts if box.role not in header_and_footer)
 
 
 def test_a_title_shrinks_before_it_is_cut() -> None:
@@ -559,3 +593,303 @@ def test_characters_the_serif_lacks_are_still_drawn() -> None:
     size = (min(c.width for c in crops), min(c.height for c in crops))
     difference = ImageChops.difference(*(c.crop((0, 0, *size)) for c in crops))
     assert difference.convert("L").point(lambda v: 255 if v > 80 else 0).getbbox() is not None
+
+
+# --- Coupons, cards without a photo, the discount, the section and date (ADR 0100) ----------
+
+FEATHER = (203, 212, 223)
+HIGHLIGHT = (10, 107, 74)
+MARGINS = {CardFormat.THREADS: 60, CardFormat.PINTEREST: 60, CardFormat.X: 72}
+BANDS = {CardFormat.THREADS: 150, CardFormat.PINTEREST: 160, CardFormat.X: 128}
+
+
+def coupon_message(**changes: object) -> AlertMessage:
+    fields: dict[str, object] = {
+        "store": "kabum",
+        "code": "SOM20",
+        "discount": Decimal("10"),
+        "minimum": brl("199"),
+        "cap": brl("60"),
+        "valid_until": datetime(2026, 12, 24, 23, 59, tzinfo=SAO_PAULO),
+    }
+    ended = bool(changes.pop("ended", False))
+    fields.update(changes)
+    coupon = Coupon(**fields)  # type: ignore[arg-type]
+    return Formatter().coupon(coupon, link="https://example.com/c", ended=ended)
+
+
+def coupon_text(**changes: object) -> CardText:
+    content = card_text(coupon_message(**changes), affiliate=True, on=TODAY)
+    assert content is not None
+    return content
+
+
+def texts_of(content: CardText, role: str, card_format: CardFormat = CardFormat.THREADS):
+    return [box for box in layout_card(content, STYLE, card_format).texts if box.role == role]
+
+
+def has_color(image: Image.Image, color: tuple[int, int, int], tolerance: int = 10) -> bool:
+    difference = ImageChops.difference(image, Image.new("RGB", image.size, color)).split()
+    worst = ImageChops.lighter(ImageChops.lighter(difference[0], difference[1]), difference[2])
+    return worst.point(lambda v: 255 if v <= tolerance else 0).getbbox() is not None
+
+
+def test_a_coupon_becomes_card_text_with_the_facts_of_the_message() -> None:
+    assert coupon_text() == CardText(
+        title="Cupom KaBuM!",
+        price="10% OFF",
+        coupon="SOM20",
+        details=(
+            "Em compras acima de R$ 199,00",
+            "Desconto máximo de R$ 60,00",
+            "Válido até 24/12 às 23h59",
+        ),
+        section="Cupons",
+        date="21 de dezembro",
+        is_coupon=True,
+    )
+
+
+def test_an_ended_coupon_or_one_without_a_code_gets_no_card() -> None:
+    assert card_text(coupon_message(ended=True), affiliate=True) is None
+    assert card_text(message(kind=AlertKind.COUPON, coupon=None), affiliate=True) is None
+    assert offer_image(FakeHttp(), program=None, msg=coupon_message(ended=True)) is None
+
+
+@pytest.mark.parametrize("card_format", list(CardFormat))
+def test_the_coupon_card_draws_every_condition_and_the_code(card_format: CardFormat) -> None:
+    content = coupon_text()
+    layout = layout_card(content, STYLE, card_format)
+    assert layout.photo is None
+    assert layout.frame is not None
+    by_role = {box.role: box.text for box in layout.texts}
+    assert by_role["heading"] == "Cupom KaBuM!"
+    assert by_role["off"] == "10% OFF"
+    assert by_role["code"] == "SOM20"
+    assert [b.text for b in layout.texts if b.role == "detail"] == list(content.details)
+    left, top, right, bottom = layout.frame
+    for box in layout.texts:
+        if box.role not in {"brand", "section"}:
+            assert left < box.box[0] < box.box[2] < right
+            assert top < box.box[1] < box.box[3] < bottom
+    card = drawn_without_photo(content, card_format)
+    assert card.size == card_format.size
+    off = next(box for box in layout.texts if box.role == "off")
+    assert has_color(card.crop(off.box), HIGHLIGHT)
+
+
+def drawn_without_photo(
+    content: CardText, card_format: CardFormat = CardFormat.THREADS
+) -> Image.Image:
+    with Image.open(io.BytesIO(render_card(None, content, STYLE, card_format))) as card:
+        return card.convert("RGB")
+
+
+@pytest.mark.parametrize("card_format", list(CardFormat))
+def test_the_code_sits_between_two_ink_rules(card_format: CardFormat) -> None:
+    content = coupon_text()
+    (code,) = texts_of(content, "code", card_format)
+    card = drawn_without_photo(content, card_format)
+    left, top, right, bottom = code.box
+    for y in (top + 2, bottom - 3):
+        assert close(card.getpixel((left + 2, y)), INK, 30)
+        assert close(card.getpixel((right - 3, y)), INK, 30)
+
+
+def test_the_longest_code_is_drawn_whole_and_an_impossible_one_refuses_the_card() -> None:
+    longest = "W" * 30
+    for card_format in CardFormat:
+        (code,) = texts_of(coupon_text(code=longest), "code", card_format)
+        assert code.text == longest
+        assert code.box[2] <= card_format.size[0]
+    impossible = CardText(title="Cupom X", price="10% OFF", coupon="W" * 200, is_coupon=True)
+    with pytest.raises(CardError):
+        layout_card(impossible, STYLE, CardFormat.THREADS)
+
+
+def test_a_coupon_card_goes_out_and_no_picture_is_ever_requested_for_it() -> None:
+    http = FakeHttp()
+    result = offer_image(http, msg=coupon_message())
+    assert result is not None
+    assert result.is_card
+    assert result.data == render_card(None, coupon_text(), STYLE, CardFormat.THREADS)
+    assert http.requests == []
+
+
+def test_a_coupon_card_is_off_with_the_flag() -> None:
+    assert offer_image(FakeHttp(), program=None, enabled=False, msg=coupon_message()) is None
+
+
+def test_a_card_without_a_photo_that_cannot_be_drawn_gives_no_image() -> None:
+    too_wide = message(price="R$ " + "9" * 80)
+    assert offer_image(FakeHttp(), program=None, msg=too_wide) is None
+
+
+@pytest.mark.parametrize("card_format", list(CardFormat))
+def test_without_a_photo_the_plate_shows_the_section(card_format: CardFormat) -> None:
+    content = card_text(message(niche="#hardware"), affiliate=True, on=TODAY)
+    assert content is not None
+    layout = layout_card(content, STYLE, card_format, photo=False)
+    assert layout.photo is None
+    assert layout.frame == layout_card(content, STYLE, card_format).photo
+    (opening,) = [box for box in layout.texts if box.role == "opening"]
+    assert opening.text == "Hardware"
+    assert layout.frame[0] < opening.box[0] < opening.box[2] < layout.frame[2]
+    assert layout.frame[1] < opening.box[1] < opening.box[3] < layout.frame[3]
+    card = drawn_without_photo(content, card_format)
+    assert has_color(card.crop(opening.box), HIGHLIGHT)
+
+
+@pytest.mark.parametrize(
+    ("content", "word"),
+    [
+        (CardText(title="Fone", price="R$ 1,00", store="Shopee", section="Áudio"), "Áudio"),
+        (CardText(title="Fone", price="R$ 1,00", store="Shopee"), "Shopee"),
+        (CardText(title="Fone", price="R$ 1,00"), "Uirasu"),
+    ],
+)
+def test_the_word_on_the_plate_falls_back_to_the_store_then_the_brand(
+    content: CardText, word: str
+) -> None:
+    layout = layout_card(content, STYLE, CardFormat.X, photo=False)
+    assert [b.text for b in layout.texts if b.role == "opening"] == [word]
+
+
+def test_every_niche_tag_has_a_section_name() -> None:
+    for locale, tags in NICHE_TAGS.items():
+        assert set(CARD_SECTIONS[locale]) == set(tags.values())
+
+
+@pytest.mark.parametrize(
+    ("niche", "section"), [("#audio", "Áudio"), ("#impressao3d", "Impressão 3D"), (None, None)]
+)
+def test_the_section_comes_from_the_niche_and_the_date_from_the_caller(
+    niche: str | None, section: str | None
+) -> None:
+    content = card_text(message(niche=niche), affiliate=True, on=date(2026, 3, 5))
+    assert content is not None
+    assert content.section == section
+    assert content.date == "5 de março"
+    undated = card_text(message(niche=niche), affiliate=True)
+    assert undated is not None
+    assert undated.date is None
+
+
+def test_the_service_dates_the_card_with_the_day_in_sao_paulo() -> None:
+    result = offer_image(FakeHttp(), program=None, msg=message(niche="#audio"))
+    content = card_text(message(niche="#audio"), affiliate=True, on=TODAY)
+    assert content is not None
+    assert result is not None
+    assert content.date == "21 de dezembro"
+    assert result.data == render_card(None, content, STYLE, CardFormat.THREADS)
+
+
+@pytest.mark.parametrize("card_format", list(CardFormat))
+@pytest.mark.parametrize(
+    ("section", "day"),
+    [("Áudio", "21 de dezembro"), ("Eletrodomésticos", "30 de setembro"), (None, "1 de maio")],
+)
+def test_the_section_and_date_sit_on_the_right_of_the_header_clear_of_the_logo(
+    card_format: CardFormat, section: str | None, day: str
+) -> None:
+    content = CardText(title="Fone", price="R$ 10,00", section=section, date=day)
+    lines = texts_of(content, "section", card_format)
+    drawn_text = " · ".join(line.text for line in lines)
+    assert drawn_text == (f"{section} · {day}" if section else day)
+    margin, band = MARGINS[card_format], BANDS[card_format]
+    with Image.open(BRAND / "harpy.png") as harpy, Image.open(BRAND / "wordmark.png") as name:
+        harpy_width = round(harpy.width * round(band * 0.78) / harpy.height)
+        name_width = round(name.width * round(band * 0.5) / name.height)
+    logo_right = margin - 8 + harpy_width + 14 + name_width
+    card = drawn(content, card_format)
+    for line in lines:
+        assert logo_right < line.box[0] < line.box[2] <= card_format.size[0] - margin + 8
+        assert line.box[3] <= band
+        assert has_color(card.crop(line.box), FEATHER, 40)
+
+
+@pytest.mark.parametrize("card_format", list(CardFormat))
+def test_the_brand_signs_the_foot_of_the_card(card_format: CardFormat) -> None:
+    content = FACTS
+    (brand,) = texts_of(content, "brand", card_format)
+    layout = layout_card(content, STYLE, card_format)
+    assert layout.photo is not None
+    width, height = card_format.size
+    assert brand.box[2] == width - MARGINS[card_format]
+    assert brand.box[1] > max(layout.photo[3], texts_of(content, "price", card_format)[0].box[3])
+    assert brand.box[3] <= height
+    card = drawn(content, card_format)
+    assert close(card.getpixel((width // 2, height - 72)), INK, 30)  # the rule above it
+
+
+@pytest.mark.parametrize(
+    ("price", "median", "shown"),
+    [
+        ("149.90", "199.90", "25,0%"),
+        ("489.90", "649.00", "24,5%"),
+        ("199.90", "199.90", None),
+        ("250", "199.90", None),
+        ("99999", "100000", None),
+    ],
+)
+def test_the_discount_is_the_engines_percentage_below_the_common_price(
+    price: str, median: str, shown: str | None
+) -> None:
+    facts = AlertFacts(price=brl(price), median_price=brl(median))
+    content = card_text(message(facts=facts), affiliate=True)
+    assert content is not None
+    assert content.discount == shown
+    assert (content.discount_label is None) == (shown is None)
+
+
+@pytest.mark.parametrize("card_format", list(CardFormat))
+def test_the_discount_sits_beside_the_price_in_the_highlight_color(
+    card_format: CardFormat,
+) -> None:
+    content = card_text(
+        message(facts=AlertFacts(price=brl("12499"), median_price=brl("14999"))),
+        affiliate=True,
+    )
+    assert content is not None
+    content = CardText(
+        title=content.title,
+        price="R$ 12.499,00",
+        discount="16,7%",
+        discount_label=content.discount_label,
+    )
+    (price,) = texts_of(content, "price", card_format)
+    (number,) = texts_of(content, "discount", card_format)
+    label = texts_of(content, "discount_label", card_format)
+    assert [line.text for line in label] == ["abaixo do", "preço comum"]
+    assert number.box[0] > price.box[2]
+    assert number.box[3] <= label[0].box[1]
+    assert label[0].box[3] <= label[1].box[1]
+    assert max(number.box[2], label[1].box[2]) <= card_format.size[0] - MARGINS[card_format]
+    card = drawn(content, card_format)
+    assert has_color(card.crop(number.box), HIGHLIGHT)
+    rule_x = number.box[0] - 26
+    assert close(card.getpixel((rule_x, (number.box[1] + label[1].box[3]) // 2)), INK, 60)
+
+
+def test_the_renderer_decodes_only_jpeg_png_and_webp() -> None:
+    out = io.BytesIO()
+    Image.new("I", (400, 400), 5).save(out, "TIFF")  # the mode the Pillow advisory needs
+    crafted = ProductImage(out.getvalue(), "image/png", 400, 400)
+    with pytest.raises(OSError, match="cannot identify image"):
+        render_card(crafted, FACTS, STYLE, CardFormat.THREADS)
+
+
+def test_nothing_in_the_engine_uses_pillow_imagemath() -> None:
+    """The pip-audit exception for GHSA-rr9w-vmjp-9cg9 rests on this."""
+    source = Path(uirasu.media.__file__).parents[1]
+    for module in source.rglob("*.py"):
+        names = set()
+        for node in ast.walk(ast.parse(module.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.ImportFrom):
+                names.add(node.module or "")
+                names.update(alias.name for alias in node.names)
+            elif isinstance(node, ast.Import):
+                names.update(alias.name for alias in node.names)
+            elif isinstance(node, ast.Attribute):
+                names.add(node.attr)
+        assert not any("ImageMath" in name for name in names), module

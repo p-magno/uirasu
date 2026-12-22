@@ -26,7 +26,11 @@ pytestmark = [
 ]
 
 DEFECTS = {
-    "no_edit ignored": ("service.py", "if program.no_edit:", "if False:"),
+    "no_edit ignored": (
+        "service.py",
+        "program is not None and not program.no_edit",
+        "program is not None",
+    ),
     "flag ignored": ("service.py", "default=False):", "default=True) and False:"),
     "http accepted": ("images.py", 'parts.scheme != "https"', 'parts.scheme == "ftp"'),
     "any host accepted": ("images.py", "not in program.image_hosts", "in ()"),
@@ -34,13 +38,13 @@ DEFECTS = {
     "content type unchecked": ("images.py", "if declared != image.mime:", "if False:"),
     "no size limit": ("images.py", "max_body_bytes=MAX_IMAGE_BYTES", "max_body_bytes=10**9"),
     "no pixel limit": ("images.py", "> MAX_IMAGE_PIXELS", "> 10**12"),
-    "warnings on a card": ("cards.py", "or message.warnings", ""),
+    "warnings on a card": ("cards.py", "if message.warnings:", "if False:"),
     "price bug on a card": ("cards.py", "is not AlertKind.PROMOTION", "is None"),
     "lower median shown": ("cards.py", "median.amount > price.amount", "median is not None"),
     "notice back on the card": (
         "cards.py",
-        "coupon=message.coupon,\n    )",
-        'coupon=message.coupon,\n        disclosure="Link de afiliado",\n    )',
+        "get(tag),",
+        'get(tag),\n        disclosure="Link de afiliado",',
     ),
     "photo cropped": ("cards.py", "ImageOps.contain(picture,", "ImageOps.fit(picture,"),
     "photo blown up": ("cards.py", "_PHOTO_MAX_SCALE = 2 ", "_PHOTO_MAX_SCALE = 20 "),
@@ -54,9 +58,42 @@ DEFECTS = {
         'picture = source.convert("RGBA")',
         'picture = source.convert("LA").convert("RGBA")',
     ),
-    "no fallback font": ("cards.py", "_sans(size, weight >= 600) if sans else ", ""),
+    "no fallback font": ("cards.py", "    if sans:\n", "    if False:\n"),
     "title cut before shrinking": ("cards.py", "if not cut:", "if True:"),
     "header dropped": ("cards.py", "fill=_GRAPHITE)", "fill=style.background)"),
+    "no card without a photo": (
+        "service.py",
+        "return None if content is None else await self._card(None, content, card_format)",
+        "return None",
+    ),
+    "coupon asks for a photo": (
+        "service.py",
+        "(content is None or not content.is_coupon) and ",
+        "",
+    ),
+    "date of another time zone": ("service.py", ".astimezone(SAO_PAULO)", ""),
+    "discount overstated": ("cards.py", "price.amount)\n", "price.amount) + 1\n"),
+    "empty discount shown": ("cards.py", "if drop >= _SMALLEST_DROP:", "if True:"),
+    "discount not highlighted": ("cards.py", "color = style.highlight", "color = style.ink"),
+    "section and date left out": ("cards.py", "*_header(content, card_format), ", ""),
+    "no word on the plate": (
+        "cards.py",
+        "word = content.section or content.store or style.brand",
+        "word = style.brand",
+    ),
+    "condition dropped": (
+        "cards.py",
+        "enumerate(content.details)",
+        "enumerate(content.details[:2])",
+    ),
+    "code keeps its label": (
+        "cards.py",
+        '.removeprefix(phrase(catalog, "coupon", coupon=""))',
+        "",
+    ),
+    "code without its rules": ("cards.py", "for y in (top, bottom - _CODE_RULE):", "for y in ():"),
+    "no rule above the brand": ("cards.py", "rule(height - _FOOT)", "rule(band + 9)"),
+    "any image format decoded": ("cards.py", ", formats=DECODERS)", ")"),
 }
 
 

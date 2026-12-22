@@ -34,7 +34,7 @@ MAX_IMAGE_PIXELS = 25_000_000
 TIMEOUT_SECONDS = 10.0
 # Pillow reports a multi-picture JPEG, which some cameras write, as MPO.
 _MIME = {"JPEG": "image/jpeg", "MPO": "image/jpeg", "PNG": "image/png", "WEBP": "image/webp"}
-_DECODERS = ("JPEG", "PNG", "WEBP")
+DECODERS = ("JPEG", "PNG", "WEBP")
 
 
 class ImageError(Exception):
@@ -104,7 +104,7 @@ def load_image(data: bytes) -> ProductImage:
     from PIL import Image  # the optional ``cards`` extra
 
     try:
-        with Image.open(io.BytesIO(data), formats=_DECODERS) as image:
+        with Image.open(io.BytesIO(data), formats=DECODERS) as image:
             width, height = image.size
             if width * height > MAX_IMAGE_PIXELS:  # known from the header, before decoding
                 raise ImageError(f"image has too many pixels ({width}x{height})")
