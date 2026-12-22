@@ -190,6 +190,7 @@ O Uirasu é organizado em cinco marcos incrementais ([ADR 0010](./docs/adr/0010-
 | --- | --- |
 | [`GLOSSARY.md`](./GLOSSARY.md) | Linguagem ubíqua canônica, compartilhada entre documentos, specs e código |
 | [`docs/mcp-server.md`](./docs/mcp-server.md) | Histórico de preços e margem de revenda em modo de leitura e assistente local com `uirasu[mcp]` |
+| [`docs/agent-plugin.md`](./docs/agent-plugin.md) | Plugin instalável, só de leitura: o servidor MCP e a skill `uirasu-deals` para Claude Code, Antigravity e Orca |
 | [`docs/adr/`](./docs/adr/) | Architecture Decision Records aceitos, com as opções e a justificativa do dono ([índice](./docs/adr/index.md)) |
 | [`specs/`](./specs/) | Especificações de funcionalidades, planos de implementação e tarefas de TDD em fatias verticais para `v0.1.0–v0.5.0` |
 | [`SECURITY.md`](./SECURITY.md) | Política de relato privado de vulnerabilidades e limites de segurança |
