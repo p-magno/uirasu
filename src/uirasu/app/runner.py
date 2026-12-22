@@ -27,6 +27,7 @@ from pathlib import Path
 
 from uirasu.adapters.memory_offer_repository import InMemoryOfferRepository
 from uirasu.adapters.memory_price_history import InMemoryPriceHistoryRepository
+from uirasu.adapters.otel_telemetry import configured
 from uirasu.adapters.sqlite_migrations import connect, migrate
 from uirasu.adapters.sqlite_repository import (
     SqliteCouponRepository,
@@ -345,5 +346,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     engine.dispatcher = dispatcher
                     await consume()
 
-    asyncio.run(run_all())
+    with configured() as telemetry:
+        engine.telemetry = telemetry
+        asyncio.run(run_all())
     return 0

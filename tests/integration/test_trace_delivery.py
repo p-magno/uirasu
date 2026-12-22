@@ -12,10 +12,10 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from test_two_phase_enrichment import make_engine, post
-from uirasu.adapters.otel_telemetry import configured
-from uirasu.app.telemetry import InMemoryTracer, NoopTelemetry, trace
 
-from uirasu.config.enrichment import EnrichmentConfig
+from uirasu.adapters.otel_telemetry import configured
+from uirasu.app.telemetry import InMemoryTracer, NoopTelemetry, TelemetryPort, trace
+from uirasu.config.enrichment import EnrichmentConfig, Price
 from uirasu.enrichment.dispatcher import Dispatcher
 from uirasu.enrichment.openai_compatible import OpenAICompatible
 from uirasu.ports.http_client import HttpResponse
@@ -48,7 +48,7 @@ os.environ["OTEL_EXPORTER_OTLP_ENDPOINT"]="http://127.0.0.1:1"
 with configured():
     pass
 """
-    result = subprocess.run(
+    result = subprocess.run(  # noqa: S603 - fixed interpreter and script
         [sys.executable, "-c", code], capture_output=True, text=True, check=True
     )
     assert "uirasu[observability]" in result.stderr
@@ -94,6 +94,27 @@ def test_pause() -> None:
     asyncio.run(run())
 
 
+async def _wire_offer(tracer: TelemetryPort) -> None:
+    client = AsyncMock()
+    client.fetch.return_value = HttpResponse(
+        200,
+        {},
+        (
+            b'{"choices":[],"usage":{"prompt_tokens":500,'
+            b'"completion_tokens":500},"model":"sensitive"}'
+        ),
+        "https://example.org",
+    )
+    config = EnrichmentConfig(
+        model="Bearer sensitive", prices={"Bearer sensitive": Price(input="1", output="3")}
+    )
+    async with Dispatcher(OpenAICompatible(client, config, ()), config) as dispatcher:
+        engine, publisher = make_engine(dispatcher)
+        engine.telemetry = tracer
+        await engine.handle(post(1))
+        publisher.publish.assert_awaited_once()
+
+
 def test_wire(monkeypatch: pytest.MonkeyPatch) -> None:
     pytest.importorskip("opentelemetry.exporter.otlp.proto.http.trace_exporter")
     from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
@@ -115,17 +136,8 @@ def test_wire(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("OTEL_RESOURCE_ATTRIBUTES", "host.name=sensitive")
         try:
             with configured() as tracer:
-                engine, publisher = make_engine(None)
-                engine.telemetry = tracer
-                asyncio.run(engine.handle(post(1)))
-                publisher.publish.assert_awaited_once()
-                with (
-                    pytest.raises(ValueError, match="sensitive"),
-                    trace(
-                        "llm", telemetry=tracer, model="Bearer sensitive", title="Nebula"
-                    ) as span,
-                ):
-                    span.set(cost_usd=0.001)
+                asyncio.run(_wire_offer(tracer))
+                with pytest.raises(ValueError, match="sensitive"), trace("tfidf", telemetry=tracer):
                     raise ValueError("sensitive")
         finally:
             server.shutdown()
@@ -142,8 +154,12 @@ def test_wire(monkeypatch: pytest.MonkeyPatch) -> None:
                 "service.version",
             }
             spans.update({s.name: s for scope in resource.scope_spans for s in scope.spans})
-    assert set(spans) == {"offer", "normalize", "classify", "publish", "llm"}
+    assert set(spans) == {"offer", "normalize", "classify", "publish", "llm", "enrich", "tfidf"}
     assert spans["publish"].parent_span_id == spans["offer"].span_id
+    assert {a.key: a.value.double_value for a in spans["llm"].attributes}["cost_usd"] == 0.002
+    assert spans["enrich"].parent_span_id == spans["offer"].span_id
+    assert spans["llm"].parent_span_id == spans["enrich"].span_id
+    assert not spans["tfidf"].events
     assert not spans["llm"].events
     assert {a.key: a.value.string_value for a in spans["llm"].attributes}["model"] == "[redacted]"
 
@@ -175,3 +191,24 @@ def test_interleaved(monkeypatch: pytest.MonkeyPatch) -> None:
                     print(type(engine.telemetry).__name__, median(samples), "ms")
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("error", [ImportError, ValueError])
+def test_init_failure(monkeypatch: pytest.MonkeyPatch, error: type[Exception]) -> None:
+    monkeypatch.setenv(BASE, "http://127.0.0.1:1")
+    monkeypatch.setattr("uirasu.adapters.otel_telemetry._provider", MagicMock(side_effect=error))
+    with configured() as tracer:
+        assert isinstance(tracer, NoopTelemetry)
+
+
+def test_shutdown_failure(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setenv(BASE, "http://127.0.0.1:1")
+    provider = MagicMock()
+    provider.shutdown.side_effect = ValueError("sensitive")
+    monkeypatch.setattr("uirasu.adapters.otel_telemetry._provider", lambda endpoint: provider)
+    with pytest.raises(RuntimeError, match="original"), configured():
+        raise RuntimeError("original")
+    assert "shutdown failed" in caplog.text
+    assert "sensitive" not in caplog.text
