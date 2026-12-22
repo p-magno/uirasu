@@ -70,6 +70,7 @@ nav:
   - Agent plugin: agent-plugin.md
   - Egress HTTP Gateway: egress-gateway.md
   - Phase 2 enrichment: enrichment.md
+  - Offer traces: telemetry.md
   - Offline ML Classifiers: ml-classifier.md
   - Design System: DESIGN-SYSTEM.md
   - Glossary: glossary.md
