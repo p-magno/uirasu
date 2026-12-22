@@ -13,6 +13,8 @@ PT_BR = MappingProxyType(
         "decimal_separator": ",",
         "thousands_separator": ".",
         "coupon": "Cupom: {coupon}",
+        "card_median": "Mediana recente: {median}",
+        "card_disclosure": "Link de afiliado",
         "seller_verified": "Vendedor verificado",
         "seller_caution": "Atenção: vendedor com reputação abaixo do mínimo",
         "seller_unreported": "Confira o vendedor antes de comprar.",
