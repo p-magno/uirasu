@@ -13,7 +13,7 @@ pytestmark = [
 PHASE = "tests/integration/test_two_phase_enrichment.py"
 HTTP = "tests/integration/test_enrichment_http.py"
 GUARD = "tests/unit/test_enrichment.py"
-ROBOTS = "tests/sabotage/test_enrichment_robots_sabotage.py"
+ROBOTS = "tests/integration/test_enrichment_robots.py"
 DEFECTS = [
     harness.Defect(
         "submit waits for the model",
@@ -67,15 +67,15 @@ DEFECTS = [
     harness.Defect(
         "redirects inherit the robots.txt exemption",
         "src/uirasu/gateway/client.py",
-        "robots and (chain or not",
-        "robots and (not",
+        "robots and (chain or self._api is None or not",
+        "robots and (self._api is None or not",
         (ROBOTS,),
     ),
     harness.Defect(
         "robots.txt exemption by text prefix",
         "src/uirasu/gateway/ssrf.py",
-        "(?:/|$)",
-        "",
+        'startswith(self.path + "/")',
+        "startswith(self.path)",
         (ROBOTS,),
     ),
 ]

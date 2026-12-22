@@ -9,7 +9,10 @@ around a block: a `403`, an anti-bot page or a CAPTCHA comes back to the caller 
 
 An official API called with the owner's own credentials is not "reading a website". `robots.txt`
 does not govern it, and the Telegram Publisher calls the Telegram Bot API directly, with its own
-pacing ([ADR 0062](adr/0062-robots-txt-governs-reading-websites-not-official-apis.md)).
+pacing ([ADR 0062](adr/0062-robots-txt-governs-reading-websites-not-official-apis.md)). The
+optional LLM API does go through a gateway instance of its own, which skips only the `robots.txt`
+check for that address
+([ADR 0103](adr/0103-robots-txt-does-not-govern-the-configured-llm-api.md)).
 
 This page covers the gateway's architecture, the guarantees it enforces, the metrics it records,
 and how to watch its traffic with a local `mitmproxy` while developing.
@@ -90,6 +93,12 @@ from an internal host.
 - A disallowed path raises `RobotsDisallowedError`. `/robots.txt` itself is always allowed.
 - The `robots.txt` request goes through the same SSRF checks, rate limit and redirect policy as
   any other request.
+- One exception, off by default: a gateway built with `api_base_url` does not read `robots.txt` for
+  a request that starts under that base URL. The scheme, host and port must match exactly and the
+  path is compared by whole segments. Dot segments, escapes and empty segments are not covered.
+  The base must be HTTPS or the allowed loopback origin. Redirect hops are always checked, and
+  every other guard still applies. Only the runner sets it, for the LLM of `enrichment.toml`
+  ([ADR 0103](adr/0103-robots-txt-does-not-govern-the-configured-llm-api.md)).
 
 ### Rate limits and Retry-After
 

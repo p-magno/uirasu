@@ -304,6 +304,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             product_token=product,
             max_retries=0,
             loopback_base_url=settings.base_url,
+            api_base_url=settings.base_url,  # the only gateway with this exemption (ADR 0103)
             redirect_policy=RedirectPolicy(max_hops=0),
         ) as gateway:
             niches = tuple(n.id for n in engine.config.niches)

@@ -4,7 +4,10 @@ Every outbound request, and every redirect hop, goes through the same steps in o
 
 1. **SSRF check** of the URL (``check_url``): only public, canonical hosts. It comes before
    robots.txt on purpose, so a robots.txt is never fetched from an internal host;
-2. **robots.txt** for the hop's origin (``RobotsGuard``), refusing disallowed paths;
+2. **robots.txt** for the hop's origin (``RobotsGuard``), refusing disallowed paths. The one
+   exception, off by default, is ``api_base_url``: a request that starts under that base URL skips
+   this step, because robots.txt governs reading websites, not an API called with the owner's
+   credentials (ADR 0103). A redirect hop never skips it, and every other step still applies;
 3. **per-domain rate limit** (``RateLimiter``): the gateway waits for its slot, or refuses if the
    wait is too long;
 4. **ETag cache** (``HttpCache``): ``If-None-Match`` on GETs, a ``304`` answered from the cache;
@@ -53,6 +56,7 @@ from uirasu.gateway.metrics import GatewayMetrics, RequestRecord
 from uirasu.gateway.rate_limit import RateLimiter, retry_after
 from uirasu.gateway.robots import ROBOTS_MAX_BYTES, RobotsGuard
 from uirasu.gateway.ssrf import (
+    ApiScope,
     RedirectPolicy,
     check_resolved,
     check_url,
@@ -145,6 +149,7 @@ class EgressHttpGateway:
         redirect_policy: RedirectPolicy | None = None,
         resolver: AbstractResolver | None = None,
         loopback_base_url: str | None = None,
+        api_base_url: str | None = None,
         max_retries: int = 2,
         max_timeout_seconds: float | None = None,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
@@ -164,6 +169,11 @@ class EgressHttpGateway:
         self.metrics = metrics if metrics is not None else GatewayMetrics()
         self._policy = redirect_policy if redirect_policy is not None else RedirectPolicy()
         self._local_origin = loopback_origin(loopback_base_url) if loopback_base_url else None
+        self._api = (
+            None
+            if api_base_url is None
+            else ApiScope.parse(api_base_url, local_origin=self._local_origin)
+        )
         local_port = None
         if self._local_origin:
             local = urlsplit(self._local_origin)
@@ -271,7 +281,8 @@ class EgressHttpGateway:
         retries = 0
         while True:
             progress.url = url
-            if robots:
+            # Only the initial URL can be the configured API: a redirect hop is always checked.
+            if robots and (chain or self._api is None or not self._api.covers(url)):
                 await self._robots.check(url)
             domain = urlsplit(url).hostname or ""
             await self._sleep(self._limiter.delay(domain, url=url))

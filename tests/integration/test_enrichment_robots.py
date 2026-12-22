@@ -19,7 +19,7 @@ PRODUCT = "Test"
 API = "https://api.example.com/v1"
 CHAT = f"{API}/chat/completions"
 OUTSIDE = "https://outside.example.org/start"
-pytestmark = pytest.mark.sabotage
+pytestmark = pytest.mark.integration
 
 
 class Net:

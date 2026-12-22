@@ -1,12 +1,11 @@
 """Optional enrichment.toml (ADRs 0020, 0025)."""
 
 from pathlib import Path
-from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from uirasu.config.loader import _read_optional, _validate
-from uirasu.gateway.ssrf import check_url, loopback_origin
+from uirasu.gateway.ssrf import ApiScope, loopback_origin
 from uirasu.ports.http_client import SsrfViolationError
 
 ENRICHMENT_FILE = "enrichment.toml"
@@ -29,15 +28,11 @@ class EnrichmentConfig(BaseModel):
     @classmethod
     def endpoint(cls, url: str) -> str:
         try:
-            origin = loopback_origin(url)
-            check_url(url, local_origin=origin)
-            if not origin and urlsplit(url).scheme != "https":
-                raise ValueError
-            if "?" in url or "#" in url:
-                raise ValueError
+            ApiScope.parse(url, local_origin=loopback_origin(url))
         except (ValueError, SsrfViolationError):
             raise ValueError(
-                "Expected an HTTPS or loopback endpoint without credentials, query or fragment."
+                "Expected an HTTPS or loopback endpoint with a plain path, "
+                "without credentials, query or fragment."
             ) from None
         return url.rstrip("/")
 

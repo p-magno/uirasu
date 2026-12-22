@@ -48,6 +48,8 @@ _ALLOWED_SCHEMES = frozenset({"http", "https"})
 _DEFAULT_PORTS = {"http": 80, "https": 443}
 _DOTTED_QUAD = re.compile(r"\d+(?:\.\d+){3}")
 _LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+# Segments no client or server rewrites: no dot segments, escapes, parameters, or empty segments.
+_PLAIN_PATH = re.compile(r"(?:/[A-Za-z0-9_-][A-Za-z0-9._~:-]*)*")
 _MAX_NAME = 253
 _MAX_PORT = 65535
 
@@ -217,6 +219,43 @@ def check_url(url: str, *, local_origin: str | None = None) -> str:
     if port is not None and port != _DEFAULT_PORTS[scheme]:
         netloc = f"{netloc}:{port}"
     return urlunsplit((scheme, netloc, parts.path or "/", parts.query, parts.fragment))
+
+
+@dataclass(frozen=True, slots=True)
+class ApiScope:
+    """The one API address called with the owner's credentials, exempt from robots.txt (ADR 0103).
+
+    Build it with ``parse``. An address it does not cover is not refused, it only gets the
+    ordinary robots.txt check.
+    """
+
+    origin: str
+    path: str
+
+    @classmethod
+    def parse(cls, base_url: str, *, local_origin: str | None = None) -> ApiScope:
+        """The scope of ``base_url``: HTTPS, or the loopback origin already allowed.
+
+        Raises:
+            SsrfViolationError: if ``check_url`` refuses the address.
+            ValueError: for plain HTTP, a query, a fragment, or a path with dot segments or escapes.
+        """
+        parts = urlsplit(check_url(base_url, local_origin=local_origin))
+        path = parts.path.rstrip("/")
+        if parts.scheme != "https" and loopback_origin(base_url) is None:
+            raise ValueError("The API base URL must be HTTPS or the allowed loopback origin.")
+        if "?" in base_url or "#" in base_url or not _PLAIN_PATH.fullmatch(path):
+            raise ValueError("The API base URL must have a plain path, no query and no fragment.")
+        return cls(f"{parts.scheme}://{parts.netloc}", path)
+
+    def covers(self, checked_url: str) -> bool:
+        """Same scheme, host and port, and a path under the base, compared by whole segments."""
+        parts = urlsplit(checked_url)
+        if f"{parts.scheme}://{parts.netloc}" != self.origin:
+            return False
+        if not _PLAIN_PATH.fullmatch(parts.path):
+            return False
+        return parts.path == self.path or parts.path.startswith(self.path + "/")
 
 
 def check_resolved(url: str, addresses: Iterable[str | IPAddress]) -> tuple[IPAddress, ...]:
