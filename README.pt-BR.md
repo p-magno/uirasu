@@ -188,6 +188,7 @@ O Uirasu é organizado em cinco marcos incrementais ([ADR 0010](./docs/adr/0010-
 
 | Recurso | Para que serve |
 | --- | --- |
+| [`enrichment.md`](./docs/enrichment.md) | Resumos opcionais na fase 2 com Ollama local ou um fornecedor compatível |
 | [`GLOSSARY.md`](./GLOSSARY.md) | Linguagem ubíqua canônica, compartilhada entre documentos, specs e código |
 | [`docs/adr/`](./docs/adr/) | Architecture Decision Records aceitos, com as opções e a justificativa do dono ([índice](./docs/adr/index.md)) |
 | [`specs/`](./specs/) | Especificações de funcionalidades, planos de implementação e tarefas de TDD em fatias verticais para `v0.1.0–v0.5.0` |
