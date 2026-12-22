@@ -65,6 +65,17 @@ def check_price_history_contract(make: Callable[[], PriceHistoryRepository]) -> 
     assert repo.get_product(KEY) is None
     assert repo.clean_observations(KEY, "BRL") == ()
 
+    assert repo.latest_url(KEY) is None
+    earlier = repo.upsert_product(KEY, "Lápis azul", MARKET_BR, T0)
+    newer = repo.upsert_product(OTHER, "AZUL lápis %_'", MARKET_BR, T0 + timedelta(hours=1))
+    assert repo.search_products("azul lapis", MARKET_BR, limit=2) == (newer, earlier)
+    assert repo.search_products("lapis", MARKET_BR, limit=1) == (newer,)
+    for literal in ("%", "_", "'"):
+        assert repo.search_products(literal, MARKET_BR, limit=2) == (newer,)
+    assert not repo.search_products("azul", MARKET_US, limit=1)
+    assert not repo.search_products("azul verde", MARKET_BR, limit=1)
+    repo = make()
+
     # Upsert: the seen window widens; the most recent sighting sets the title and the market.
     repo.upsert_product(KEY, "SSD Kingston NV2 1TB", MARKET_BR, T0 + timedelta(days=2))
     later = repo.upsert_product(KEY, "SSD NV2 1TB Kingston", MARKET_BR, T0 + timedelta(days=5))

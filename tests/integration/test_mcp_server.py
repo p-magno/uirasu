@@ -1,0 +1,81 @@
+"""The read-only database and stdio boundary (ADRs 0014, 0022)."""
+
+import asyncio
+import json
+import sqlite3
+import subprocess
+import sys
+from contextlib import closing
+from pathlib import Path
+
+import pytest
+
+from uirasu.adapters.sqlite_migrations import MigrationError, connect, connect_readonly, migrate
+from uirasu.adapters.sqlite_repository import SqlitePriceHistoryRepository
+from uirasu.domain.product_key import ProductKey, ProductKeyKind
+
+
+def test_readonly(tmp_path: Path) -> None:
+    path = tmp_path / "a?mode=rwc"
+    with pytest.raises(sqlite3.OperationalError):
+        connect_readonly(path)
+    assert not path.exists()
+    with closing(connect(path)) as db:
+        with pytest.raises(MigrationError, match="schema version"):
+            connect_readonly(path)
+        migrate(db)
+        key = ProductKey(ProductKeyKind.NATIVE, "demo:a")
+        for i in (2, 1, 3):
+            post = json.dumps(
+                {"product_key": str(key), "url": f"https://demo.example/{i}" if i != 3 else None}
+            )
+            db.execute(
+                "INSERT INTO offer_posts(source,post_id,posted_at,offer) VALUES ('demo',?,?,?)",
+                (str(i), str(i), post),
+            )
+    original = path.read_bytes()
+    with closing(connect_readonly(path)) as db:
+        assert db.execute("PRAGMA query_only").fetchone() == (1,)
+        assert SqlitePriceHistoryRepository(db).latest_url(key).value == "https://demo.example/2"
+        db.execute("PRAGMA query_only=OFF")
+        with pytest.raises(sqlite3.OperationalError, match="readonly"):
+            db.execute("DELETE FROM offer_posts")
+    assert path.read_bytes() == original
+
+
+def test_stdio(tmp_path: Path) -> None:
+    sdk = pytest.importorskip("mcp")
+    path = tmp_path / "demo.db"
+    with closing(connect(path)) as db:
+        migrate(db)
+
+    async def check() -> None:
+        args = ["-m", "uirasu.mcp", "--database", str(path), "--config", "config/examples"]
+        async with sdk.Client(
+            sdk.StdioServerParameters(command=sys.executable, args=args)
+        ) as client:
+            tools = (await client.list_tools()).tools
+            assert {t.name for t in tools} == {
+                "search_offers",
+                "get_price_history",
+                "check_resale_margin",
+            }
+            assert all(
+                t.annotations.read_only_hint and t.input_schema and t.output_schema for t in tools
+            )
+            assert not (await client.list_resources()).resources
+
+    asyncio.run(check())
+
+
+def test_base_without_sdk() -> None:
+    code = """
+import sys
+sys.modules['mcp']=None
+import uirasu, uirasu.app.engine, uirasu.app.deal_assistant, uirasu.adapters.sqlite_repository
+import uirasu.mcp.server
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, check=False
+    )  # noqa: S603 - fixed interpreter and inline imports
+    assert result.returncode and "uirasu[mcp]" in result.stderr
