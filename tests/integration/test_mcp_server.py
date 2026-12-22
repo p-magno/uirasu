@@ -6,13 +6,18 @@ import sqlite3
 import subprocess
 import sys
 from contextlib import closing
+from datetime import UTC, datetime
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
 from uirasu.adapters.sqlite_migrations import MigrationError, connect, connect_readonly, migrate
 from uirasu.adapters.sqlite_repository import SqlitePriceHistoryRepository
+from uirasu.app.deal_queries import DealQueries
+from uirasu.domain.money import MARKET_BR, Money
 from uirasu.domain.product_key import ProductKey, ProductKeyKind
+from uirasu.ports.price_history import PriceObservation
 
 
 def test_readonly(tmp_path: Path) -> None:
@@ -27,7 +32,11 @@ def test_readonly(tmp_path: Path) -> None:
         key = ProductKey(ProductKeyKind.NATIVE, "demo:a")
         for i in (2, 1, 3):
             post = json.dumps(
-                {"product_key": str(key), "url": f"https://demo.example/{i}" if i != 3 else None}
+                {
+                    "market": ["BR", "BRL", "pt-BR"],
+                    "product_key": str(key),
+                    "url": f"https://demo.example/{i}" if i != 3 else None,
+                }
             )
             db.execute(
                 "INSERT INTO offer_posts(source,post_id,posted_at,offer) VALUES ('demo',?,?,?)",
@@ -36,7 +45,10 @@ def test_readonly(tmp_path: Path) -> None:
     original = path.read_bytes()
     with closing(connect_readonly(path)) as db:
         assert db.execute("PRAGMA query_only").fetchone() == (1,)
-        assert SqlitePriceHistoryRepository(db).latest_url(key).value == "https://demo.example/2"
+        assert (
+            SqlitePriceHistoryRepository(db).latest_urls((key,), MARKET_BR)[key].value
+            == "https://demo.example/2"
+        )
         db.execute("PRAGMA query_only=OFF")
         with pytest.raises(sqlite3.OperationalError, match="readonly"):
             db.execute("DELETE FROM offer_posts")
@@ -102,3 +114,34 @@ def test_entrypoint_uses_readonly_repository(
         db = factory.call_args.args[0].repository.connection
         with pytest.raises(sqlite3.ProgrammingError, match="closed"):
             db.execute("SELECT 1")
+
+
+def test_one_post_scan_per_page_and_link_in_window(tmp_path: Path) -> None:
+    path = tmp_path / "links.db"
+    now = datetime(2025, 1, 1, tzinfo=UTC)
+    with closing(connect(path)) as db:
+        migrate(db)
+        repo = SqlitePriceHistoryRepository(db)
+        for i in range(3):
+            key = ProductKey(ProductKeyKind.NATIVE, f"demo:{i}")
+            repo.upsert_product(key, "Cube", MARKET_BR, now)
+            repo.record(PriceObservation(key, Money(Decimal("5"), "BRL"), now, "demo"))
+            post = json.dumps(
+                {
+                    "market": ["BR", "BRL", "pt-BR"],
+                    "product_key": str(key),
+                    "url": f"https://demo.example/{i}",
+                }
+            )
+            db.execute(
+                "INSERT INTO offer_posts(source,post_id,posted_at,offer) VALUES ('demo',?,?,?)",
+                (str(i), now.isoformat(), post),
+            )
+    with closing(connect_readonly(path)) as db:
+        statements: list[str] = []
+        db.set_trace_callback(statements.append)
+        queries = DealQueries(SqlitePriceHistoryRepository(db), clock=lambda: now)
+        matches = queries.search_offers("cube", MARKET_BR).matches
+        assert [m.url for m in matches] == [f"https://demo.example/{i}" for i in range(3)]
+        assert len([sql for sql in statements if "offer_posts" in sql]) == 1
+        assert queries.get_price_history(key, MARKET_BR, 1).summary.url == "https://demo.example/2"
