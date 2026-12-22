@@ -50,6 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A combo of two main products of different niches ("Tablet e notebook") reaches both niche channels; bonuses, compatibilities and two-in-ones do not count, and single-channel stores still get one channel. `niches.toml` names the main products in the new optional `combo_keywords` key (ADR 0094).
 - `README.pt-BR.md`, a Brazilian Portuguese version of the README, with a language selector under the title of both; `README.md` in English stays the canonical version (ADR 0009).
 - Storefront Worker (`worker/`, TypeScript on Cloudflare Workers with D1): Tracked Links at `/<store>/<code>` record the click (link, Offer, Destination, time, country code, referrer host, device class; never the IP) and redirect with HTTP 302 to the stored Affiliate Link; unknown codes and links outside the store's allowed hosts answer 404 (no open redirect). No store is enabled until its linking rules are read. A daily cleanup deletes clicks older than 395 days (`docs/privacy.md`). Worker CI job (Prettier, ESLint, tsc, Vitest on Miniflare with LCOV coverage sent to SonarQube Cloud, `npm audit`), weekly StrykerJS job and Dependabot for npm (ADR 0090, #140).
 - Perks (#139) use TOML title rules and a dedicated message. Free games, subscriptions and app promotions reach the general and related Niche channels without entering product price history.

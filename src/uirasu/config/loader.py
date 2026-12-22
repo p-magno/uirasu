@@ -166,6 +166,7 @@ class NicheConfig(_Model):
     keywords: tuple[Text, ...] = ()
     brands: tuple[Text, ...] = ()
     exclusions: tuple[Text, ...] = ()
+    combo_keywords: tuple[Text, ...] = ()
 
     @model_validator(mode="after")
     def _is_a_valid_domain_niche(self) -> NicheConfig:
@@ -183,6 +184,7 @@ class NicheConfig(_Model):
             brands=self.brands,
             exclusions=self.exclusions,
             priority=self.priority,
+            combo_keywords=self.combo_keywords,
         )
 
 

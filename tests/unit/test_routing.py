@@ -457,3 +457,66 @@ class TestSingleChannelStores:
                 source="x",
                 store=1,  # type: ignore[arg-type]
             )
+
+
+COMBO_ROUTER = Router(
+    destinations=(
+        PERSONAL,
+        PUBLIC_HW,
+        PUBLIC_BR,
+        PUBLIC_ALL,
+        Destination("public-hw-twin", DestinationKind.THIRD_PARTY, "terminal", "hw-channel"),
+    ),
+    rules=(
+        RoutingRule(MARKET_BR, "tablets", PROMO, ("public-hw",)),
+        RoutingRule(MARKET_BR, "notebooks", PROMO, ("public-br",)),
+        RoutingRule(MARKET_BR, "phones", PROMO, ("public-hw-twin",)),
+        RoutingRule(MARKET_BR, ANY_NICHE, PROMO, ("public-all",), great_deals_only=True),
+    ),
+    third_party_sources=frozenset({"official-api"}),
+    single_channel_stores=frozenset({"shopee"}),
+)
+
+
+def combo_ids(also: str | None = "tablets", **kwargs: object) -> list[str]:
+    routed = COMBO_ROUTER.route(
+        market=MARKET_BR,
+        niche="notebooks",
+        also=also,
+        kind=PROMO,
+        source="official-api",
+        **kwargs,  # type: ignore[arg-type]
+    )
+    return [d.id for d in routed]
+
+
+@pytest.mark.unit
+class TestComboRouting:
+    """A combo of two niches reaches both channels, under the same guards (ADR 0094)."""
+
+    def test_both_niche_channels_in_rule_order(self) -> None:
+        assert combo_ids() == ["public-hw", "public-br"]
+        assert combo_ids(also=None) == ["public-br"]
+
+    def test_the_general_channel_still_takes_only_great_deals_and_once(self) -> None:
+        assert combo_ids(great_deal=True) == ["public-hw", "public-br", "public-all"]
+
+    def test_a_single_channel_store_gets_one_channel(self) -> None:
+        assert combo_ids(store="shopee") == ["public-hw"]
+        assert combo_ids(store="shopee", great_deal=True) == ["public-all"]
+
+    def test_one_channel_under_two_ids_is_used_once(self) -> None:
+        routed = COMBO_ROUTER.route(
+            market=MARKET_BR, niche="tablets", also="phones", kind=PROMO, source="official-api"
+        )
+        assert [d.id for d in routed] == ["public-hw"]
+
+    def test_a_source_that_did_not_opt_in_reaches_no_channel(self) -> None:
+        routed = COMBO_ROUTER.route(
+            market=MARKET_BR, niche="notebooks", also="tablets", kind=PROMO, source="other"
+        )
+        assert routed == ()
+
+    def test_the_second_niche_is_validated(self) -> None:
+        with pytest.raises(ValueError, match="also"):
+            combo_ids(also="Tablets")

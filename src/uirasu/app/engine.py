@@ -102,6 +102,7 @@ class OfferDeduplicator(Protocol):
 class _Decision:
     classification: OfferClassification
     niche: str
+    also: str | None  # the second niche of a combo (ADR 0094)
     seller: SellerReliability
     alerts: tuple[tuple[AlertKind, Found], ...]
     watch_matches: tuple[WatchMatch, ...] = ()
@@ -236,11 +237,13 @@ class Engine:
             elif anomaly is not None:
                 suppressed = anomaly
         alerts.append((AlertKind(classification.kind.value), None))
-        niche = self._niches.classify(offer.title).niche
+        assigned = self._niches.classify(offer.title)
+        niche = assigned.niche
         watch_matches = find_watch_matches(offer, self._watches, niche=niche)
         return _Decision(
             classification=classification,
             niche=niche,
+            also=assigned.also,
             seller=seller,
             alerts=tuple(alerts),
             watch_matches=watch_matches,
@@ -700,6 +703,7 @@ class Engine:
             for destination in self._router.route(
                 market=offer.market,
                 niche=decision.niche,
+                also=decision.also,
                 kind=kind,
                 source=source,
                 great_deal=great_deal,

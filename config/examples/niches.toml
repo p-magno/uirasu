@@ -3,6 +3,8 @@
 # (11/12/2026): 84.7% get a niche. An offer matches a niche when its title has one of the keywords or brands (whole
 # words, accents and case ignored; simple plurals match too) and none of the exclusions. When
 # several niches match, the highest `priority` wins, so specific niches sit above broad ones.
+# `combo_keywords` (some of the keywords) name what a shopper goes out to buy: a title "A e B" or
+# "A + B" with one of them on each side, from two niches, reaches both channels (ADR 0094).
 # Short or ambiguous words ("hd", "fonte", "controle", "vitamina", "serra") only appear inside
 # longer phrases, and accessories are excluded from the device niches.
 
@@ -19,6 +21,7 @@ id = "notebooks"
 name = "Notebooks"
 priority = 60
 keywords = ["notebook", "laptop", "chromebook", "ultrabook"]
+combo_keywords = ["notebook", "laptop", "chromebook", "ultrabook"]
 brands = ["macbook"]
 exclusions = ["mochila", "capa", "case", "bolsa", "suporte", "cooler", "base", "carregador", "fonte", "pelicula", "teclado para notebook", "mouse para notebook"]
 
@@ -27,6 +30,7 @@ id = "tablets"
 name = "Tablets and e-readers"
 priority = 58
 keywords = ["tablet", "galaxy tab", "redmi pad", "xiaomi pad"]
+combo_keywords = ["tablet", "galaxy tab", "redmi pad", "xiaomi pad"]
 brands = ["ipad", "kindle"]
 exclusions = ["capa", "capinha", "case", "pelicula", "suporte", "carregador", "teclado", "caneta"]
 
@@ -35,6 +39,7 @@ id = "phones"
 name = "Phones and wearables"
 priority = 55
 keywords = ["smartphone", "celular", "smartwatch", "smartband"]
+combo_keywords = ["smartphone", "celular"]
 brands = ["iphone", "galaxy", "redmi", "poco"]
 exclusions = ["capa", "capinha", "case", "pelicula", "suporte", "carregador", "cabo", "pulseira", "fone", "buds", "tablet", "tab", "pad", "power bank", "microfone"]
 

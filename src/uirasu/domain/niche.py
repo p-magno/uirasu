@@ -11,6 +11,11 @@ one of its keywords or brands appears and none of its exclusions does; an exclus
 its own niche. When several niches match, the highest ``priority`` wins, and ties go to the niche
 declared first. An Offer that matches nothing gets the explicit ``uncategorized`` niche.
 
+A **combo** of two main products of different niches also carries the second niche (ADR 0094). It
+is recognized only in the plain form "A e B", "A + B" or "A & B", where each side starts with one of
+its niche's ``combo_keywords``. A title that marks a bonus or a compatibility ("com", "para",
+"brinde", "grátis", "incluso") or a two-in-one is never a combo.
+
 Pure and zero-I/O; standard library only (ADR 0013).
 """
 
@@ -35,6 +40,25 @@ _WORD_RE = re.compile(r"[a-z0-9]+")
 # "Intel™" would become "inteltm" and miss the rule "intel".
 _MARKS = str.maketrans(dict.fromkeys("™®©℠℗", " "))
 _PLURAL_ENDINGS = ("", "s", "es")
+_JOINER = re.compile(r"\s+(?:\+|&|e)\s+", re.IGNORECASE)
+_SHORT_MARKER = re.compile(r"\b[cp]/|\b\d\s*em\s*\d", re.IGNORECASE)  # "c/", "p/", "2 em 1"
+_MARKER_WORDS = frozenset(
+    [
+        "com",
+        "para",
+        "pra",
+        "compativel",
+        "brinde",
+        "gratis",
+        "inclui",
+        "incluso",
+        "inclusa",
+        "incluido",
+        "incluida",
+        "acompanha",
+        "ganhe",
+    ]
+)
 
 
 def _words(text: str) -> tuple[str, ...]:
@@ -88,6 +112,8 @@ class Niche:
     brands: tuple[str, ...] = ()
     exclusions: tuple[str, ...] = ()
     priority: int = 0
+    combo_keywords: tuple[str, ...] = ()
+    _combos: tuple[tuple[str, ...], ...] = field(init=False, repr=False, compare=False)
     _matchers: tuple[tuple[str, tuple[str, ...]], ...] = field(
         init=False, repr=False, compare=False
     )
@@ -102,11 +128,15 @@ class Niche:
             raise ValueError("name must be a non-empty string.")
         if not isinstance(self.priority, int) or isinstance(self.priority, bool):
             raise ValueError("priority must be an int.")
-        for name in ("keywords", "brands", "exclusions"):
+        for name in ("keywords", "brands", "exclusions", "combo_keywords"):
             # Materialize once: a generator would be empty the second time it is read.
             object.__setattr__(self, name, _phrases(getattr(self, name), f"{self.id}.{name}"))
         if not self.keywords and not self.brands:
             raise ValueError(f"niche {self.id!r} needs at least one keyword or brand.")
+        if not set(self.combo_keywords) <= set(self.keywords):
+            raise ValueError(f"{self.id}.combo_keywords must be keywords of the niche.")
+        combos = tuple(_phrase(v, f"{self.id}.combo_keywords") for v in self.combo_keywords)
+        object.__setattr__(self, "_combos", combos)
         matchers = tuple(
             (value, _phrase(value, f"{self.id}.rules")) for value in (*self.keywords, *self.brands)
         )
@@ -125,13 +155,40 @@ class Niche:
             return None
         return matched
 
+    def leading_combo_keyword(self, words: tuple[str, ...]) -> tuple[str, ...] | None:
+        """The ``combo_keywords`` phrase the words start with, or ``None``."""
+        for phrase in self._combos:
+            head = words[: len(phrase)]
+            if len(head) == len(phrase) and all(map(_word_matches, head, phrase)):
+                return phrase
+        return None
+
+    def excludes(self, words: tuple[str, ...]) -> bool:
+        present = frozenset(words)
+        return any(_contains(words, present, p) for p in self._excluders)
+
+    def without_combo_keywords(self, words: tuple[str, ...]) -> tuple[str, ...]:
+        """``words`` without the places that name this niche's main products."""
+        for phrase in self._combos:
+            size, start = len(phrase), 0
+            while start <= len(words) - size:
+                if all(map(_word_matches, words[start : start + size], phrase)):
+                    words = words[:start] + words[start + size :]
+                else:
+                    start += 1
+        return words
+
 
 @dataclass(frozen=True, slots=True)
 class NicheAssignment:
-    """The Niche assigned to an Offer and the rule that decided it."""
+    """The Niche assigned to an Offer and the rule that decided it.
+
+    ``also`` is the Niche of the second main product of a combo (ADR 0094).
+    """
 
     niche: str
     reason: str
+    also: str | None = None
 
     @property
     def is_uncategorized(self) -> bool:
@@ -162,8 +219,34 @@ class RuleNicheClassifier:
             raise TypeError(f"expected a title string, got {type(title).__name__}.")
         words = _words(title)
         word_set = frozenset(words)
+        combo = self._combo(title, words)
+        if combo is not None:
+            return combo
         for niche in self._by_priority:
             matched = niche.match(words, word_set)
             if matched is not None:
                 return NicheAssignment(niche.id, f"matched {matched!r}")
         return NicheAssignment(UNCATEGORIZED, "no niche rule matched")
+
+    def _combo(self, title: str, words: tuple[str, ...]) -> NicheAssignment | None:
+        sides = _JOINER.split(title)
+        if len(sides) != 2 or _SHORT_MARKER.search(title) or not _MARKER_WORDS.isdisjoint(words):
+            return None
+        found = []
+        for side in sides:
+            head = _words(side)
+            if head[:1] in (("kit",), ("combo",)):
+                head = head[1:]
+            found.append(
+                next((n for n in self._by_priority if n.leading_combo_keyword(head)), None)
+            )
+        first, second = found
+        if first is None or second is None or first.id == second.id:
+            return None
+        # A phone excludes "tablet", but not when the tablet is the other product of the combo.
+        if first.excludes(second.without_combo_keywords(words)) or second.excludes(
+            first.without_combo_keywords(words)
+        ):
+            return None
+        main, other = sorted((first, second), key=self._by_priority.index)
+        return NicheAssignment(main.id, f"combo of {main.id!r} and {other.id!r}", also=other.id)
