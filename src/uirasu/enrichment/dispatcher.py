@@ -139,7 +139,8 @@ class Dispatcher:
             self._pause(result.retry_after_seconds)
             return
         if isinstance(result, asyncio.CancelledError):
-            return  # dropped by another worker's rate limit
+            annotate(paused=True)  # dropped by another worker's rate limit
+            return
         if isinstance(result, BaseException):
             raise result
         async with job.editing:

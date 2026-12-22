@@ -10,6 +10,7 @@ endpoint without the extra produces a warning and leaves tracing off.
 
 The `offer` span covers Phase 1. Its children describe the steps reached
 before a rejection, duplicate, failure or successful publication.
+A Perk appears as an `offer` span without children.
 
 | Span | Measurement |
 | --- | --- |

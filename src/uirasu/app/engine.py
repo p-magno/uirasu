@@ -462,7 +462,8 @@ class Engine:
             history=self._drop_history(stored.offer),
         )
         if verdict.is_great_deal:
-            await self._publish(event.source, event.post_id, stored.offer, decision, True)
+            with trace("offer", telemetry=self.telemetry), trace("publish"):
+                await self._publish(event.source, event.post_id, stored.offer, decision, True)
 
     async def _on_text(self, event: PostText) -> None:
         """Coupons of a post's text (ADR 0070, ADR 0071); a text seen again is an edited post."""

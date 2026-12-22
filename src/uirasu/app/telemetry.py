@@ -112,7 +112,7 @@ class _Active:
         try:
             clean = _clean(attributes)
             self.target.set(**clean)
-        except BaseException:
+        except Exception:
             self.session.warn()
 
 
@@ -145,7 +145,7 @@ def _open(
         if name == "offer":
             session.ref = ref
         return _Active(session, target, ref)
-    except BaseException:
+    except Exception:
         session.warn()
         return _Active(session, _NULL, parent)
 
@@ -189,5 +189,5 @@ def trace(
             active.set(latency_ms=(perf_counter() - started) * 1000)
         try:
             stack.close()
-        except BaseException:
+        except Exception:
             session.warn()
