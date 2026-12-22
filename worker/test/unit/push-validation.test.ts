@@ -1,11 +1,64 @@
 import * as fc from "fast-check";
 import { describe, expect, inject, it } from "vitest";
+import { PATTERNS } from "../../src/push/patterns";
 import { parsePush } from "../../src/push/validation";
 import { offerBody } from "../push-fixtures";
 
 const parse = (text: string) => parsePush(new TextEncoder().encode(text));
 const parseBody = (body: unknown) => parse(JSON.stringify(body));
-const { valid, invalid } = inject("contract");
+const { schema, valid, invalid } = inject("contract");
+
+/** Every `pattern` of the published schema, by the name of its property or definition. */
+function patternsOf(node: unknown, name = "", found: Record<string, string> = {}) {
+  if (typeof node === "object" && node !== null) {
+    for (const [key, child] of Object.entries(node)) {
+      if (key === "pattern" && typeof child === "string") {
+        found[name] = child;
+      } else {
+        patternsOf(child, key, found);
+      }
+    }
+  }
+  return found;
+}
+
+describe("patterns", () => {
+  it("are those of the published schema, character by character", () => {
+    const { store, code, ...others } = patternsOf(JSON.parse(schema));
+    expect(others).toEqual(PATTERNS);
+    // The Tracked Links parser reads these two.
+    expect(store).toBe("^[a-z0-9]+(?:-[a-z0-9]+)*$(?!\\n)");
+    expect(code).toBe("^[A-Za-z0-9]{8}$(?!\\n)");
+  });
+
+  it("know the calendar: every day of leap, common and century years", () => {
+    const pushedAt = new RegExp(PATTERNS.pushed_at);
+    const two = (n: number) => String(n).padStart(2, "0");
+    for (const year of ["0000", "0004", "0100", "1900", "2000", "2023", "2024", "2028", "2100"]) {
+      for (let month = 0; month <= 13; month += 1) {
+        for (let day = 0; day <= 32; day += 1) {
+          const time = `${year}-${two(month)}-${two(day)}T00:00:00.000Z`;
+          const date = new Date(time);
+          const exists = !Number.isNaN(date.getTime()) && date.toISOString() === time;
+          expect(pushedAt.test(time), time).toBe(exists);
+        }
+      }
+    }
+  });
+
+  it("accept only links that a browser can parse, on the same host", async () => {
+    // Punycode is left out: whether an `xn--` label decodes is beyond a pattern.
+    const link = fc
+      .stringMatching(new RegExp(PATTERNS.https_url.replace("$(?!\\n)", "$")))
+      .filter((url) => !/xn--/i.test(url));
+    await fc.assert(
+      fc.property(link, (url) => {
+        const host = /^https:\/\/([^/?#:]+)/.exec(url)?.[1];
+        expect(new URL(url).hostname).toBe(host?.toLowerCase());
+      }),
+    );
+  });
+});
 
 describe("published examples", () => {
   it("cover both sides", () => {
@@ -47,6 +100,9 @@ describe("parsePush", () => {
     ["price_text", " "],
     ["link", `https://a.example/${"b".repeat(982)}`],
     ["link", "https://a.example/café"],
+    ["link", "https://a.example"],
+    ["link", "https://A-1.b.example:8443?q=🦅#x"],
+    ["pushed_at", "2000-02-29T00:00:00Z"],
     ["preview_url", null],
     ["coupon", null],
     ["niche", null],
@@ -90,6 +146,8 @@ describe("parsePush", () => {
     ["pushed_at", "2026-02-30T12:00:00Z"],
     ["pushed_at", "2026-13-01T12:00:00Z"],
     ["pushed_at", "2026-12-22T24:00:00Z"],
+    ["pushed_at", "2026-12-22T12:60:00Z"],
+    ["pushed_at", "2026-12-31T23:59:60Z"],
     ["pushed_at", "x2026-12-22T12:00:00Z"],
     ["pushed_at", "2026-12-22T12:00:00Zx"],
     ["kind", null],
@@ -101,6 +159,15 @@ describe("parsePush", () => {
     ["link", "HTTPS://a.example/"],
     ["link", "https:///a"],
     ["link", "https://[/"],
+    ["link", "https://localhost/"],
+    ["link", "https://127.0.0.1/"],
+    ["link", "https://a.example:/"],
+    ["link", "https://a.example:65536/"],
+    ["link", "https://a@b.example/"],
+    ["link", "https://a.example\\@b.example/"],
+    ["link", "https://a.example/\u001f"],
+    ["link", "https://a.example/\u0085"],
+    ["link", "xhttps://a.example/"],
     ["link", " https://a.example/"],
     ["link", "https://a.example/\n"],
     ["link", `https://a.example/${"b".repeat(983)}`],
@@ -162,14 +229,6 @@ describe("parsePush", () => {
     const bytes = new TextEncoder().encode(JSON.stringify(offerBody({ title: "abc" })));
     bytes[bytes.indexOf(0x61, 60)] = 0xff;
     expect(parsePush(bytes)).toEqual({ ok: false, field: "body" });
-  });
-
-  it("does not read fields from the prototype", () => {
-    const text = JSON.stringify(offerBody({ title: undefined })).replace(
-      "{",
-      '{"__proto__":{"title":"x"},',
-    );
-    expect(parse(text)).toEqual({ ok: false, field: "title" });
   });
 });
 

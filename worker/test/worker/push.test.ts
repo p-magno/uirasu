@@ -462,7 +462,29 @@ describe("refusals", () => {
     await expectNothingWritten();
   });
 
-  it("accepts a body of exactly 32 KiB", async () => {
+  it("accepts the longest message of the port with 20 warnings and 20 details", async () => {
+    const longest = "🦅".repeat(1000);
+    const link = `https://a.example/${"🦅".repeat(982)}`;
+    const twenty = Array<string>(20).fill(longest);
+    const text = JSON.stringify(
+      offerBody({
+        title: longest,
+        price_text: longest,
+        link,
+        preview_url: link,
+        coupon: longest,
+        niche: longest,
+        seller: longest,
+        warnings: twenty,
+        details: twenty,
+        facts: { ...(offerBody().facts as object), store: longest },
+      }),
+    );
+    expect(new TextEncoder().encode(text).length).toBeGreaterThan(190_000);
+    expect((await send(text)).status).toBe(200);
+  });
+
+  it("accepts a body of exactly 256 KiB and refuses one byte more", async () => {
     const text = JSON.stringify(offerBody());
     const padding = MAX_BODY_BYTES - new TextEncoder().encode(text).length;
     expect((await send(text + " ".repeat(padding))).status).toBe(200);

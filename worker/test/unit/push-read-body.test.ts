@@ -26,8 +26,8 @@ function streamed(chunks: number[], headers: Record<string, string> = {}) {
 }
 
 describe("readLimitedBody", () => {
-  it("allows 32 KiB", () => {
-    expect(MAX_BODY_BYTES).toBe(32_768);
+  it("allows 256 KiB", () => {
+    expect(MAX_BODY_BYTES).toBe(262_144);
   });
 
   it("joins the chunks in order", async () => {

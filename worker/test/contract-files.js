@@ -23,10 +23,12 @@ function texts(folder) {
   );
 }
 
-/** The examples as text, so that tests see exactly the published bytes. */
+/** The schema and the examples as text, so that tests see exactly the published bytes. */
 export function readContract() {
-  const examples = join(contractFolder(), "examples");
+  const folder = contractFolder();
+  const examples = join(folder, "examples");
   return {
+    schema: readFileSync(join(folder, "v1.schema.json"), "utf8"),
     valid: texts(join(examples, "valid")),
     invalid: texts(join(examples, "invalid")),
     signatureVectors: readFileSync(join(examples, "signature-vectors.json"), "utf8"),
