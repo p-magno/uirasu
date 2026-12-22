@@ -1,6 +1,11 @@
 import type { ClickContext } from "./click-context";
 import type { TrackedLinkPath } from "./path";
 
+/**
+ * Days a click is kept before the daily cleanup deletes it (ADR 0090, docs/privacy.md).
+ */
+export const CLICK_RETENTION_DAYS = 395;
+
 /** A Tracked Link as the engine pushed it. */
 export interface TrackedLink {
   readonly store: string;
