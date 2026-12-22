@@ -69,6 +69,7 @@ nav:
   - Read-only MCP server: mcp-server.md
   - Agent plugin: agent-plugin.md
   - Egress HTTP Gateway: egress-gateway.md
+  - Offline ML Classifiers: ml-classifier.md
   - Design System: DESIGN-SYSTEM.md
   - Glossary: glossary.md
   - Architecture Decisions:
