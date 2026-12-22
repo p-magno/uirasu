@@ -78,6 +78,31 @@ describe("oldLinkPage", () => {
     expect(page(null)).toContain("<title>Produto da loja Example Shop · Uirasu</title>");
   });
 
+  it("has one main heading, its landmarks, and a list named by its own heading", () => {
+    const html = page(OFFER, [OPTION]);
+    for (const tag of ["header", "main", "h1", "section", "ul"]) {
+      expect(html.match(new RegExp(`<${tag}[ >]`, "g")), tag).toHaveLength(1);
+      expect(html.match(new RegExp(`</${tag}>`, "g")), tag).toHaveLength(1);
+    }
+    const name = /<section aria-labelledby="([^"]+)">\s*<h2 id="([^"]+)">/.exec(html);
+    expect(name?.[1]).toBe("options");
+    expect(name?.[2]).toBe("options");
+    expect(html).toMatch(/<\/header>\s*<main>[^]*<h1>[^]*<section[^]*<\/section>\s*<\/main>/);
+  });
+
+  it("makes the whole option one touch target of at least 44 px", () => {
+    expect(STYLE).toContain("li{position:relative;min-height:2.75rem;");
+    expect(STYLE).toContain('li a::after{content:"";position:absolute;inset:0}');
+  });
+
+  it("escapes the store and the code too, wherever they appear", () => {
+    const hostile = { store: `a"><b>`, code: `'&<i>` };
+    const html = oldLinkPage({ ...LINK, ...hostile }, null, [{ ...OPTION, ...hostile }]);
+    expect(html).not.toMatch(/<b>|<i>|""/i);
+    expect(html).toContain('href="/a&quot;&gt;&lt;b&gt;/&#39;&amp;&lt;i&gt;?go=1"');
+    expect(html).toContain('href="/a&quot;&gt;&lt;b&gt;/&#39;&amp;&lt;i&gt;"');
+  });
+
   it("loads nothing and runs nothing", () => {
     const html = page(OFFER, [OPTION]);
     expect(html).not.toMatch(/<script|<img|<link|<iframe|<form|\son\w+=|https?:|url\(|@import/i);

@@ -4,6 +4,12 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { Env } from "../../src/env";
 import { handlePush } from "../../src/push/handler";
 import { handleTrackedLink, type TrackedLinkDeps } from "../../src/tracked-links/handler";
+import {
+  findOfferAndCandidates,
+  findTrackedLink,
+  MAX_CANDIDATES,
+  SELECT_CANDIDATES,
+} from "../../src/tracked-links/repository";
 import { text } from "../page-fixtures";
 import { FAKE_SECRET, offerBody, randomNonce, signedHeaders } from "../push-fixtures";
 
@@ -120,7 +126,7 @@ describe("after the period", () => {
     const encoded = btoa(String.fromCharCode(...new Uint8Array(hash)));
     expect(Object.fromEntries(response.headers)).toEqual({
       "cache-control": "no-store",
-      "content-security-policy": `default-src 'none'; style-src 'sha256-${encoded}'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+      "content-security-policy": `default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; style-src 'sha256-${encoded}'`,
       "content-type": "text/html; charset=utf-8",
       "referrer-policy": "no-referrer",
       "x-content-type-options": "nosniff",
@@ -174,6 +180,31 @@ describe("after the period", () => {
       }
     },
   );
+
+  it("a Possible Price Bug still gets the page of its own link", async () => {
+    await push({ kind: "possible_price_bug" });
+    expect(text(await (await visit()).text())).toContain("Teclado mecânico Exemplo 75% R$ 199,90");
+  });
+
+  it("the plain answers carry the same protections as the page", async () => {
+    await push();
+    const answers = [
+      await visit("/example-shop/zzzzzzzz"),
+      await visit(PATH, { method: "POST" }),
+      await visit(PATH, { storeHosts: {} }),
+    ];
+    await env.DB.exec("DROP TABLE offers");
+    answers.push(await visit());
+    expect(answers.map(({ status }) => status)).toEqual([404, 405, 404, 503]);
+    for (const { headers } of answers) {
+      expect(headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
+      expect(headers.get("X-Content-Type-Options")).toBe("nosniff");
+      expect(headers.get("Referrer-Policy")).toBe("no-referrer");
+      expect(headers.get("Content-Security-Policy")).toBe(
+        "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+      );
+    }
+  });
 
   it("answers 404 for an unknown code", async () => {
     await push();
@@ -259,6 +290,11 @@ describe("similar options", () => {
 
   it.each<[string, Record<string, unknown>, Date?]>([
     ["another niche", { niche: "games" }],
+    ["another Destination", { destination_id: "telegram-general" }],
+    [
+      "a Possible Price Bug, whose warning the list has no room for",
+      { kind: "possible_price_bug" },
+    ],
     ["a Coupon", { kind: "coupon" }],
     ["a Perk", { kind: "perk" }],
     ["no Tracked Link", { tracked_link: null }],
@@ -269,7 +305,7 @@ describe("similar options", () => {
   ])("leave out an Offer with %s", async (_name, changes, now) => {
     await push();
     await pushOther("aaaaaaaa", changes, now);
-    await pushOther("bbbbbbbb", { kind: "possible_price_bug" });
+    await pushOther("bbbbbbbb");
     expect(await options()).toEqual(["bbbbbbbb"]);
   });
 
@@ -282,13 +318,51 @@ describe("similar options", () => {
     expect(response.headers.get("Location")).toBe("https://s.shop.example/aaaaaaaa");
   });
 
+  it("are not emptied by many newer Offers of a store outside the allowlist", async () => {
+    await push();
+    await pushOther("aaaaaaaa");
+    await env.DB.exec(
+      `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${String(MAX_CANDIDATES)}) INSERT INTO offers (publication_id, revision, schema_version, destination_id, pushed_at, kind, title, price_text, link, niche, warnings, details, tracked_store, tracked_code, first_seen_at, updated_at) SELECT 'sf-' || i, 1, '1.0.0', 'storefront', 'x', 'promotion', 'Teclado ' || i, 'x', 'https://s.shop.example/' || i, 'hardware', '[]', '[]', 'unlisted', printf('%08d', i), '2026-12-08T11:59:59.000Z', '2026-12-08T11:59:59.000Z' FROM n`,
+    );
+    await env.DB.exec(
+      "INSERT INTO tracked_links (store, code, affiliate_url, offer_id, destination, created_at) SELECT tracked_store, tracked_code, link, publication_id, destination_id, first_seen_at FROM offers WHERE tracked_store = 'unlisted'",
+    );
+    expect(await options()).toEqual(["aaaaaaaa"]);
+  });
+
   it("read a bounded part of the table through the index", async () => {
-    const plan = await env.DB.prepare(
-      "EXPLAIN QUERY PLAN SELECT * FROM offers WHERE niche = 'x' AND first_seen_at > 'y' AND tracked_code IS NOT NULL AND kind IN ('promotion', 'possible_price_bug') ORDER BY first_seen_at DESC LIMIT 200",
-    ).all<{ detail: string }>();
+    const plan = await env.DB.prepare(`EXPLAIN QUERY PLAN ${SELECT_CANDIDATES}`)
+      .bind("sf-x", "2026-12-01", "storefront", '["example-shop"]')
+      .all<{ detail: string }>();
     const details = plan.results.map((row) => row.detail).join("\n");
-    expect(details).toContain("offers_for_options (niche=? AND first_seen_at>?)");
-    expect(details).not.toContain("TEMP B-TREE");
+    expect(details).toContain(
+      "USING INDEX offers_for_options (destination_id=? AND niche=? AND first_seen_at>?)",
+    );
+    expect(details).not.toMatch(/SCAN (o|l)\b|TEMP B-TREE/);
+  });
+
+  it.each([
+    [[], 1],
+    [["example-shop"], 2],
+  ])("with the enabled stores %j, runs %i statements", async (stores, statements) => {
+    await push();
+    await pushOther("aaaaaaaa");
+    const prepared: string[] = [];
+    const db = {
+      prepare: (sql: string) => {
+        prepared.push(sql);
+        return env.DB.prepare(sql);
+      },
+      batch: (batch: D1PreparedStatement[]) => env.DB.batch(batch),
+    } as unknown as D1Database;
+    const link = await findTrackedLink(env.DB, { store: "example-shop", code: "k3T9xQ2a" });
+    if (link === null) {
+      throw new Error("the link was not stored");
+    }
+    const found = await findOfferAndCandidates(db, link, at(0).toISOString(), stores);
+    expect(prepared).toHaveLength(statements);
+    expect(found.offer?.title).toBe("Teclado mecânico Exemplo 75%");
+    expect(found.candidates).toHaveLength(statements - 1);
   });
 });
 
