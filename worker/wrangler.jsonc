@@ -6,7 +6,8 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
   "workers_dev": true,
-  // Daily click cleanup at 06:00 UTC (retention in src/index.ts, ADR 0090).
+  // PUSH_SECRET (ADR 0110) is not here: the owner sets it with `wrangler secret put PUSH_SECRET`.
+  // Daily cleanup at 06:00 UTC: clicks (ADR 0090) and push nonces (ADR 0110).
   "triggers": { "crons": ["0 6 * * *"] },
   "d1_databases": [
     {

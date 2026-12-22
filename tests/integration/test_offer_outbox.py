@@ -50,7 +50,12 @@ from uirasu.domain.seller import ReliabilityLevel, SellerReliability
 from uirasu.formatting.formatter import Formatter
 from uirasu.plugins import PUBLISHERS, available, load_publisher
 from uirasu.ports.offer_repository import Publication
-from uirasu.ports.publisher import AlertMessage, PublicationNotFoundError, Publisher
+from uirasu.ports.publisher import (
+    AlertMessage,
+    DeliverySkippedError,
+    PublicationNotFoundError,
+    Publisher,
+)
 from uirasu.ports.source import SourcePost
 
 pytestmark = pytest.mark.integration
@@ -342,10 +347,15 @@ class TestFailures:
             with path.open("ab") as outbox:  # a write that failed half-way
                 outbox.write(b'{"schema_version":"1.0.0","publica')
             before = path.read_bytes()
-            with pytest.raises(OfferOutboxDamagedError, match="incomplete line"):
+            with pytest.raises(DeliverySkippedError) as published:  # ADR 0108
                 await publisher.publish(OUTBOX, offer_message())
-            with pytest.raises(OfferOutboxDamagedError):
+            with pytest.raises(DeliverySkippedError) as edited:
                 await publisher.edit(publication_id, offer_message())
+            for skipped in (published, edited):
+                cause = skipped.value.__cause__
+                assert isinstance(cause, OfferOutboxDamagedError)
+                assert cause.path == path
+                assert "incomplete line" in str(cause)
             assert path.read_bytes() == before
             VALIDATOR.validate(json.loads(before.splitlines()[0]))
 

@@ -3,3 +3,5 @@ coverage/
 reports/
 .stryker-tmp/
 .wrangler/
+# Local secrets of `wrangler dev`
+.dev.vars*
