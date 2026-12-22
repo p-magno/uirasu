@@ -25,13 +25,13 @@ The harpy and the name are the current drawing, used as they are.
 | sheet (`panel`) | `#FFFDF8` | | the photo plate |
 | ink (`ink`) | `#1D1B17` | 15.1:1 on paper | text, price, rules |
 | muted (`muted`) | `#575044` | 7.0:1 on paper | store, common price |
-| highlight | `#0A6B4A` | 5.8:1 on paper | the discount |
+| highlight | `#0A6B4A` | 5.8:1 on paper | the percentage, "OFF", the word on the plate |
 | graphite | `#0D1718` | | header and avatar ground |
-| feather | `#CBD4DF` | 12.2:1 on graphite | brand text in the header |
+| feather | `#CBD4DF` | 12.2:1 on graphite | section and date in the header |
 | emerald | `#17B680` | 7.0:1 on graphite, 2.3:1 on paper | the logo; never text on paper |
 
-`CardStyle` holds paper, sheet, ink, muted, and the brand text, which has no default and is given
-by the caller.
+`CardStyle` holds paper, sheet, ink, muted, highlight, and the brand text, which has no default
+and is given by the caller.
 
 ## Typography
 
@@ -39,15 +39,24 @@ by the caller.
 [SIL Open Font License](https://github.com/p-magno/uirasu/blob/main/src/uirasu/media/fonts/OFL-Newsreader.txt).
 It has no `Ω`, `→`, `✓`, or `★`: a text with such a character is drawn whole in
 [DejaVu Sans](https://github.com/p-magno/uirasu/blob/main/src/uirasu/media/fonts/LICENSE).
+The coupon code of the coupon card is [Archivo](https://github.com/Omnibus-Type/Archivo)
+([OFL](https://github.com/p-magno/uirasu/blob/main/src/uirasu/media/fonts/OFL-Archivo.txt)).
 
 | Text | Style | Threads, Pinterest | X |
 |---|---|---|---|
-| brand | semibold | 32, down to 24 | same |
+| section and date | semibold, capitals, spaced | 22 | 24 |
+| brand | italic | 28, down to 22 | 30, down to 22 |
 | store | italic | 32 | 36 |
 | title | medium | 54, down to 40, 3 lines | 58, down to 38, 4 lines |
-| price | bold, small raised currency symbol | 176, down to 64 | 168, down to 64 |
+| price | bold, small raised currency symbol | 176, down to 64 (48 beside the percentage) | 168, same |
+| percentage below the common price | bold, over a two-line italic label | 74 and 28 | 80 and 30 |
 | common price | regular | 34 | 34 |
-| coupon | semibold, inside a box | 30 | 30 |
+| coupon on an offer | semibold, inside a box | 30 | 30 |
+| word on the plate | italic | 210 | 150 |
+| coupon card: "Cupom {store}" | italic | 64 | 60 |
+| coupon card: amount off | bold | 210 | 180 |
+| coupon card: conditions | regular | 42 | 40 |
+| coupon card: code | Archivo 800, spaced, between two rules | 104 | 96 |
 
 ## Layout
 
@@ -56,38 +65,53 @@ It has no `Ω`, `→`, `✓`, or `★`: a text with such a character is drawn wh
 | Pixels | 1080 × 1350 | 1000 × 1500 | 1600 × 900 |
 | Side margin | 60 | 60 | 72 |
 | Header height | 150 | 160 | 128 |
-| Arrangement | photo above text | photo above text | photo (700 wide) beside text |
+| Arrangement | plate above text | plate above text | plate (700 wide) beside text |
 
-- Header: graphite band; harpy at 78% and name at 50% of its height, on the left; brand text on
-  the right.
+- Header: graphite band; harpy at 78% and name at 50% of its height, on the left; section and date
+  on the right, on two lines when one does not fit.
+- Foot: an ink rule and the brand text under it, on the right.
 - A 2 px ink rule under the header and, on the portrait formats, one above the text.
-- Photo plate: 2 px ink border, 18 px inside. It takes the photo's own white when the photo has
-  white edges.
+- Plate: 2 px ink border. With a photo, 18 px inside, taking the photo's own white when the photo
+  has white edges.
 - No rounded corners, shadows, gradients, or emoji.
+
+## Cards
+
+| Card | For | What it shows |
+|---|---|---|
+| offer with photo | a Promotion whose program gives its picture | photo, store, title, price, percentage, common price, coupon |
+| offer without photo | a Promotion with no usable picture (the default) | the section in large italic on the plate (else the store, else the brand), then the same text |
+| coupon | a Coupon | one plate: "Cupom {store}", amount off, minimum, cap, validity, code; on X, in two columns |
 
 ## Photo
 
 - Whole, in its own proportions, never cropped, at most doubled.
 - Nothing over it: no price, badge, logo, or filter on a card.
-- A card is made only for a program whose rules allow editing its images (ADR 0049). Otherwise
-  the image goes out as it came.
+- A store's photo is off by default: it takes the program of the image, and a card is drawn on it
+  only when the program's rules allow editing its images (ADR 0049). Otherwise the image goes out
+  as it came.
 - Photos posted by the publisher, outside the engine, carry the harpy seal.
 
 ## States of the card
 
 | State | What changes |
 |---|---|
-| no common price | the line goes away and the coupon moves to the left |
+| no common price | the percentage and the line go away, and the coupon moves to the left |
 | no coupon | no coupon box |
+| no niche | the header shows the date alone |
 | long title | the type shrinks, then the last line ends with an ellipsis |
 | large price | the number shrinks; no digit is ever cut |
+| long coupon code | the code shrinks; it is never cut |
 | tall, wide, or small photo | fitted inside the plate |
-| a fact that does not fit, a warning, a picture under 300 px | the plain image, no card |
+| a picture under 300 px | the plain image, no card |
+| a picture that cannot be had | the card without a photo |
+| a warning, an ended coupon, a fact that does not fit | no card: the plain image when there is one |
 
 ## Content rules
 
-- Only facts of the Offer: title, price, store, coupon, and the common price (the recent median)
-  when the price is below it. No slogans, urgency, or invented "was" price.
+- Only facts of the alert: title, price, store, coupon and its conditions, niche, the common price
+  (the recent median) when the price is below it, and how far below, in percent. No slogans,
+  urgency, or invented "was" price.
 - No advertising label: the notice lives in the channel description (ADR 0097).
 - Stores appear as text, never as their logos.
 
@@ -108,5 +132,4 @@ harpy alone.
 
 ## Not drawn yet
 
-The discount percentage in the highlight color, the section and date in the header, the coupon
-card, and the card for a post without a photo. Each needs a change to the card contract.
+The card of a Perk, of a Possible Price Bug, of an ended coupon, and of a seller warning.

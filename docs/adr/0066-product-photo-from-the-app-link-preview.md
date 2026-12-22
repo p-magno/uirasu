@@ -3,6 +3,7 @@
 - **Date:** 2026-12-14
 - **Status:** Accepted
 - **Amends:** ADR 0049 (item 1, stores without an official image source)
+- **Amended by:** ADR 0100 (item 4)
 
 ## Context
 
