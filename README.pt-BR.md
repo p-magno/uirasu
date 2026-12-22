@@ -191,6 +191,7 @@ O Uirasu é organizado em cinco marcos incrementais ([ADR 0010](./docs/adr/0010-
 | Recurso | Para que serve |
 | --- | --- |
 | [`enrichment.md`](./docs/enrichment.md) | Roteamento opcional na fase 2, cache de respostas e teto diário em USD |
+| [`telemetry.md`](./docs/telemetry.md) | Rastreamento opcional com OpenTelemetry para latência por oferta, tokens e custo estimado |
 | [`GLOSSARY.md`](./GLOSSARY.md) | Linguagem ubíqua canônica, compartilhada entre documentos, specs e código |
 | [`docs/mcp-server.md`](./docs/mcp-server.md) | Histórico de preços e margem de revenda em modo de leitura e assistente local com `uirasu[mcp]` |
 | [`docs/agent-plugin.md`](./docs/agent-plugin.md) | Plugin instalável, só de leitura: o servidor MCP e a skill `uirasu-deals` para Claude Code, Antigravity e Orca |

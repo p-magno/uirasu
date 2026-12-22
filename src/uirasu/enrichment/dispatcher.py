@@ -7,6 +7,7 @@ import logging
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from uirasu.app.telemetry import OfferTrace, annotate, offer_ref, trace
 from uirasu.config.enrichment import EnrichmentConfig
 from uirasu.domain.offer import Offer
 from uirasu.ports.enricher import AsyncEnricher, Enrichment, ProviderLimitError
@@ -24,6 +25,7 @@ class _Job:
     source: str
     post_id: str
     offer: Offer
+    parent: OfferTrace | None
     editing: asyncio.Lock = field(default_factory=asyncio.Lock)
     ended: bool = False
 
@@ -81,7 +83,7 @@ class Dispatcher:
         key = (source, post_id)
         if not self._accepting or key in self._pending or key in self._ended:
             return
-        job = _Job(engine, source, post_id, offer)
+        job = _Job(engine, source, post_id, offer, offer_ref())
         try:
             self._queue.put_nowait(job)
         except asyncio.QueueFull:
@@ -106,7 +108,8 @@ class Dispatcher:
         while True:
             job = await self._queue.get()
             try:
-                await self._process(job)
+                with trace("enrich", parent=job.parent):
+                    await self._process(job)
             except TimeoutError:
                 _log.warning("enrichment timed out")
             except Exception:
@@ -117,7 +120,10 @@ class Dispatcher:
 
     async def _process(self, job: _Job) -> None:
         loop = asyncio.get_running_loop()
-        if job.ended or loop.time() < self._until:
+        if job.ended:
+            return
+        if loop.time() < self._until:
+            annotate(paused=True)
             return
         # A task of its own, so that another worker's rate limit can cancel the call alone.
         call = asyncio.ensure_future(self._enricher.enrich(job.offer))
@@ -129,10 +135,12 @@ class Dispatcher:
         finally:
             self._calls.discard(call)
         if isinstance(result, ProviderLimitError):
+            annotate(paused=True)
             self._pause(result.retry_after_seconds)
             return
         if isinstance(result, asyncio.CancelledError):
-            return  # dropped by another worker's rate limit
+            annotate(paused=True)  # dropped by another worker's rate limit
+            return
         if isinstance(result, BaseException):
             raise result
         async with job.editing:

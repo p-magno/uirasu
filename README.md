@@ -192,6 +192,7 @@ Uirasu is organized into five incremental milestones ([ADR 0010](./docs/adr/0010
 | Resource | Purpose |
 | --- | --- |
 | [`enrichment.md`](./docs/enrichment.md) | Optional Phase 2 routing, response cache and daily USD budget |
+| [`telemetry.md`](./docs/telemetry.md) | Optional OpenTelemetry traces for Offer latency, token usage and estimated cost |
 | [`GLOSSARY.md`](./GLOSSARY.md) | Canonical Ubiquitous Language shared across docs, specs, and code |
 | [`docs/mcp-server.md`](./docs/mcp-server.md) | Read-only price history, resale queries and the local assistant with `uirasu[mcp]` |
 | [`docs/agent-plugin.md`](./docs/agent-plugin.md) | Installable read-only plugin: the MCP server and the `uirasu-deals` skill for Claude Code, Antigravity and Orca |
