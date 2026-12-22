@@ -75,3 +75,16 @@ runpy.run_module('uirasu.ml',run_name='__main__')
     )
     assert result.returncode != 0
     assert 'pip install "uirasu[ml]"' in result.stderr
+
+
+def test_niche_ids_and_split_validation(tmp_path: Path) -> None:
+    path = tmp_path / "custom.jsonl"
+    row = dict(id="1", title="barco", group="boat", niche="nautical", split="train")
+    path.write_text(json.dumps(row))
+    assert read_data(path, "niche")[0].label == "nautical"
+    path.write_text(json.dumps(row) + "\n" + json.dumps(dict(row, id="2", split="test")))
+    with pytest.raises(ValueError, match="group"):
+        read_data(path, "niche")
+    path.write_text(json.dumps(dict(row, niche="!!!")))
+    with pytest.raises(ValueError, match="invalid niche"):
+        read_data(path, "niche")

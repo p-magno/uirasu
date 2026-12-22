@@ -19,7 +19,7 @@ pytestmark = pytest.mark.integration
 
 @pytest.mark.parametrize(
     ("task", "file", "floor"),
-    [("niche", "niche_offers", 0.5), ("comments", "comment_signals", 0.5)],
+    [("niche", "niche_offers", 0.65), ("comments", "comment_signals", 0.56)],
 )
 def test_pipeline(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], task: str, file: str, floor: float
