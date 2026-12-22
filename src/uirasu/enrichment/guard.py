@@ -24,7 +24,9 @@ def _is_price(number: str, price: Money, market: Market) -> bool:
 
 def _without_displayed_price(text: str, price: Money, market: Market) -> str:
     """Drop the price as the alert shows it: some markets group thousands with a space."""
-    shown = re.sub(r"^\D+|\D+$", "", format_price(price, market))
+    shown = format_price(price, market)
+    digits = [i for i, c in enumerate(shown) if c.isdigit()]
+    shown = shown[digits[0] : digits[-1] + 1]  # without the currency
     return re.sub(rf"(?<!\d)(?<!\d[.,]){re.escape(shown)}(?![.,]?\d)", " ", text)
 
 

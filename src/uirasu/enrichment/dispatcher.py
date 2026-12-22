@@ -124,18 +124,17 @@ class Dispatcher:
         self._calls.add(call)
         try:
             async with asyncio.timeout(self._config.timeout_seconds):
-                result = await call
-        except ProviderLimitError as error:
-            self._calls.discard(call)
-            self._pause(error.retry_after_seconds)
-            return
-        except asyncio.CancelledError:
-            worker = asyncio.current_task()
-            if worker is not None and worker.cancelling():
-                raise  # shutdown, not a rate limit
-            return
+                # gather returns the call's own cancellation, but raises the worker's (shutdown).
+                [result] = await asyncio.gather(call, return_exceptions=True)
         finally:
             self._calls.discard(call)
+        if isinstance(result, ProviderLimitError):
+            self._pause(result.retry_after_seconds)
+            return
+        if isinstance(result, asyncio.CancelledError):
+            return  # dropped by another worker's rate limit
+        if isinstance(result, BaseException):
+            raise result
         async with job.editing:
             if result.summary and not job.ended:
                 await job.engine.add_details(job.source, job.post_id, (result.summary,))
