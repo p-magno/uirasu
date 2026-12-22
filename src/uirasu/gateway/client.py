@@ -4,7 +4,10 @@ Every outbound request, and every redirect hop, goes through the same steps in o
 
 1. **SSRF check** of the URL (``check_url``): only public, canonical hosts. It comes before
    robots.txt on purpose, so a robots.txt is never fetched from an internal host;
-2. **robots.txt** for the hop's origin (``RobotsGuard``), refusing disallowed paths;
+2. **robots.txt** for the hop's origin (``RobotsGuard``), refusing disallowed paths. The one
+   exception, off by default, is ``api_base_url``: a request that starts under that base URL skips
+   this step, because robots.txt governs reading websites, not an API called with the owner's
+   credentials (ADR 0103). A redirect hop never skips it, and every other step still applies;
 3. **per-domain rate limit** (``RateLimiter``): the gateway waits for its slot, or refuses if the
    wait is too long;
 4. **ETag cache** (``HttpCache``): ``If-None-Match`` on GETs, a ``304`` answered from the cache;
@@ -52,7 +55,14 @@ from uirasu.gateway.cache import HttpCache
 from uirasu.gateway.metrics import GatewayMetrics, RequestRecord
 from uirasu.gateway.rate_limit import RateLimiter, retry_after
 from uirasu.gateway.robots import ROBOTS_MAX_BYTES, RobotsGuard
-from uirasu.gateway.ssrf import RedirectPolicy, check_resolved, check_url
+from uirasu.gateway.ssrf import (
+    ApiScope,
+    RedirectPolicy,
+    check_resolved,
+    check_url,
+    is_loopback_literal,
+    loopback_origin,
+)
 from uirasu.ports.http_client import (
     EgressError,
     HttpRequest,
@@ -79,7 +89,10 @@ _CHUNK = 64 * 1024
 class SsrfSafeResolver(AbstractResolver):
     """Resolves names and refuses the result unless every address is public (ADR 0015)."""
 
-    def __init__(self, inner: AbstractResolver | None = None) -> None:
+    def __init__(
+        self, inner: AbstractResolver | None = None, *, local_port: int | None = None
+    ) -> None:
+        self._local_port = local_port
         self._inner = inner  # the system resolver is built on first use, inside the event loop
 
     async def resolve(
@@ -89,6 +102,10 @@ class SsrfSafeResolver(AbstractResolver):
             self._inner = aiohttp.ThreadedResolver()
         results = await self._inner.resolve(host, port, family)
         # The resolver only knows the host; the gateway re-raises with the URL being requested.
+        if host == "localhost" and port == self._local_port:
+            if not results or not all(is_loopback_literal(r["host"]) for r in results):
+                raise SsrfViolationError("localhost must resolve only to loopback", url=host)
+            return results
         check_resolved(host, [result["host"] for result in results])
         return results
 
@@ -131,6 +148,8 @@ class EgressHttpGateway:
         metrics: GatewayMetrics | None = None,
         redirect_policy: RedirectPolicy | None = None,
         resolver: AbstractResolver | None = None,
+        loopback_base_url: str | None = None,
+        api_base_url: str | None = None,
         max_retries: int = 2,
         max_timeout_seconds: float | None = None,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
@@ -149,7 +168,20 @@ class EgressHttpGateway:
         self._cache = cache if cache is not None else HttpCache()
         self.metrics = metrics if metrics is not None else GatewayMetrics()
         self._policy = redirect_policy if redirect_policy is not None else RedirectPolicy()
-        self._resolver = resolver if resolver is not None else SsrfSafeResolver()
+        self._local_origin = loopback_origin(loopback_base_url) if loopback_base_url else None
+        self._api = (
+            None
+            if api_base_url is None
+            else ApiScope.parse(api_base_url, local_origin=self._local_origin)
+        )
+        local_port = None
+        if self._local_origin:
+            local = urlsplit(self._local_origin)
+            if local.hostname == "localhost":
+                local_port = local.port or (443 if local.scheme == "https" else 80)
+        self._resolver = (
+            resolver if resolver is not None else SsrfSafeResolver(local_port=local_port)
+        )
         self._robots = RobotsGuard(product_token=product_token, fetch=self._fetch_robots)
         self._max_retries = max_retries
         if max_timeout_seconds is not None and (
@@ -242,14 +274,15 @@ class EgressHttpGateway:
         truncate: bool = False,
         stop_before: Callable[[str], bool] | None = None,
     ) -> HttpResponse:
-        url = check_url(request.url)
+        url = check_url(request.url, local_origin=self._local_origin)
         chain: list[str] = []
         method, body = request.method, request.body
         headers = {k: v for k, v in request.headers.items() if k != "host"}
         retries = 0
         while True:
             progress.url = url
-            if robots:
+            # Only the initial URL can be the configured API: a redirect hop is always checked.
+            if robots and (chain or self._api is None or not self._api.covers(url)):
                 await self._robots.check(url)
             domain = urlsplit(url).hostname or ""
             await self._sleep(self._limiter.delay(domain, url=url))
