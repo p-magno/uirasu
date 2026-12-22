@@ -7,6 +7,15 @@ from pathlib import Path
 from uirasu.ml.data import read_data
 
 
+def _dataset(path: Path) -> Path:
+    """Allow explicit private directories but keep the file inside the selected one."""
+    directory = path.parent.resolve()
+    resolved = path.resolve()
+    if ".." in path.parts or resolved.parent != directory or not resolved.is_file():
+        raise ValueError("expected a regular dataset file in the selected directory")
+    return resolved
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="python -m uirasu.ml")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -23,7 +32,7 @@ def main(argv: list[str] | None = None) -> None:
     except ImportError:
         parser.error('install the optional dependencies with pip install "uirasu[ml]"')
     try:
-        rows = read_data(args.data, args.task)
+        rows = read_data(_dataset(args.data), args.task)
         if args.command == "train":
             model.save(model.train(args.task, rows), args.task, args.out)
             return

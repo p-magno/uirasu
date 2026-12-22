@@ -32,7 +32,9 @@ Write one UTF-8 JSON object per line, with these fields for each task.
 {"id":"c01","text":"acabou na retirada","signal":"out_of_stock","group":"pickup-empty","split":"train"}
 ```
 
-Use separate files and substitute their paths in the commands. Give each record a unique
+Use separate files and substitute their paths in the commands. Pass a regular file
+in the selected directory. For a dataset elsewhere, give its absolute path without
+parent traversal (`..`) or a link to a file outside that directory. Give each record a unique
 string ID and each product or base phrase a group. Assign entire groups to either
 `train` or `test` before training. Check for duplicate texts after removing accents, case,
 spacing and punctuation. Include at least two training classes and reserve unseen families
