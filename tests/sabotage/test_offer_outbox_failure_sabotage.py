@@ -102,6 +102,7 @@ def _run(tree: Path) -> int:
         if not key.startswith(("COV_", "COVERAGE")) and key != "PYTEST_ADDOPTS"
     }
     environment["PYTHONPATH"] = str(tree / "src")
+    environment["PYTHONDONTWRITEBYTECODE"] = "1"  # a defect of the same size would reuse a .pyc
     options = ["-q", "-x", "-p", "no:cacheprovider", "-p", "no:cov", "-o", "pythonpath=src"]
     return subprocess.run(  # noqa: S603 - fixed arguments
         [sys.executable, "-m", "pytest", *options, *GUARDS],
