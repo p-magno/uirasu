@@ -60,6 +60,12 @@ def test_invented_discount() -> None:
     assert safe_summary("50% off", "Nebula 500", Money(Decimal(150), "BRL"), MARKET_BR) is None
 
 
+async def settle() -> None:
+    """Let the worker and the call it starts run; the clock of these tests stands still."""
+    for _ in range(5):
+        await asyncio.sleep(0)
+
+
 @pytest.mark.parametrize("delay", [None, 0, 90])
 def test_enqueue_to_await_and_pause_to_retry(
     delay: int | None, monkeypatch: pytest.MonkeyPatch
@@ -82,10 +88,10 @@ def test_enqueue_to_await_and_pause_to_retry(
         async with Dispatcher(llm, settings) as dispatcher:
             assert dispatcher.submit(engine, "secret-source", "1", offer) is None
             llm.enrich.assert_not_called()
-            await asyncio.sleep(0)
+            await settle()
             now[0] += (delay or 24) - 1
             dispatcher.submit(engine, "secret-source", "2", offer)
-            await asyncio.sleep(0)
+            await settle()
             llm.enrich.assert_awaited_once()
             now[0] += 1
             dispatcher.submit(engine, "secret-source", "3", offer)
