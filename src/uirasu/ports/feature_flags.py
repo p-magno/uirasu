@@ -8,6 +8,7 @@ __all__ = [
     "FAIL_CLOSED_FLAGS",
     "FLAG_COUPONS",
     "FLAG_LLM_ENRICHMENT",
+    "FLAG_OFFER_CARDS",
     "FLAG_PHOTO_PREVIEW",
     "FLAG_WATCH_CHAT",
     "SAFE_MITIGATION_FLAGS",
@@ -17,6 +18,8 @@ __all__ = [
 FLAG_COUPONS = "enable_coupons"
 FLAG_PHOTO_PREVIEW = "enable_photo_preview"
 FLAG_LLM_ENRICHMENT = "enable_llm_enrichment"
+# Official product images and Offer Cards (ADR 0049): callers ask with ``default=False``.
+FLAG_OFFER_CARDS = "enable_offer_cards"
 # The pilot's Telegram intake (ADR 0086): off by default, and off whenever flags are unreachable.
 FLAG_WATCH_CHAT = "enable_watch_chat"
 

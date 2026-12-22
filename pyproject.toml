@@ -30,7 +30,12 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# ADR 0049, ADR 0056: Offer Cards are the only part of the engine that needs an image library.
+cards = [
+    "pillow>=12.3",
+]
 dev = [
+    "uirasu[cards]",
     "coverage[toml]>=7.6",
     "hypothesis>=6.100",
     "jsonschema>=4.23",

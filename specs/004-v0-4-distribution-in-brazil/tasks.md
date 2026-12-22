@@ -43,7 +43,7 @@ description: "Vertical-slice TDD tasks for uirasu v0.4.0"
 ## Phase 5: Score and Cards (US5)
 
 - [ ] T057 [US5] Weighted Offer Score with TOML weights and breakdown → #145
-- [ ] T058 [US5] Official product images and Offer Card renderer *(blocked by D009)* → #146
+- [x] T058 [US5] Official product images and Offer Card renderer *(blocked by D009)* → #146
 
 ## Phase 6: Buffer and Outbox (US6)
 

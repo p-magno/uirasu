@@ -9,9 +9,10 @@ from __future__ import annotations
 import string
 from collections.abc import Mapping
 
-from uirasu.formatting.texts_pt_br import NICHE_TAGS_PT_BR, PT_BR
+from uirasu.formatting.texts_pt_br import CARD_SECTIONS_PT_BR, NICHE_TAGS_PT_BR, PT_BR
 
 __all__ = [
+    "CARD_SECTIONS",
     "CATALOGS",
     "NICHE_TAGS",
     "TEXT_KEYS",
@@ -50,6 +51,12 @@ TEXT_KEYS = frozenset(
         "watch_match_max_price",
         "ended",
         "stale_offer",
+        "card_median",
+        "card_discount",
+        "card_below_common",
+        "card_coupons",
+        "card_date",
+        *(f"month_{month}" for month in range(1, 13)),
     }
 )
 
@@ -57,6 +64,9 @@ CATALOGS: Mapping[str, Mapping[str, str]] = {"pt-BR": PT_BR}
 
 # Niche id -> tag word, per locale; a Niche missing from its locale gets no tag (ADR 0032).
 NICHE_TAGS: Mapping[str, Mapping[str, str]] = {"pt-BR": NICHE_TAGS_PT_BR}
+
+# Tag word -> section name on the Offer Card, per locale (ADR 0100).
+CARD_SECTIONS: Mapping[str, Mapping[str, str]] = {"pt-BR": CARD_SECTIONS_PT_BR}
 
 
 class MissingTextError(LookupError):

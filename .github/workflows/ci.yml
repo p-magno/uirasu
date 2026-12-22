@@ -79,13 +79,20 @@ jobs:
         run: uv sync --locked --no-build
 
       - name: Audit pinned dependencies with pip-audit
+        # One advisory is ignored until Pillow releases its fix (issue #259, ADR 0100):
+        # GHSA-rr9w-vmjp-9cg9 (CVE-2026-137940), Pillow up to 13.0.0, where ImageMath's integer
+        # divide and modulo crash the process on INT32_MIN by -1. It does not reach this project:
+        # no module imports ImageMath, and pictures are only decoded as JPEG, PNG, or WebP, so the
+        # mode-I image of the advisory is never read. Remove the exception with the first Pillow
+        # release after 13.0.0 that has the fix (python-pillow/Pillow#10641).
         run: |
           uv export --locked --no-emit-project --all-extras --all-groups \
             --output-file "${RUNNER_TEMP}/requirements-audit.txt" --quiet
           uv run --locked --no-build --no-sync pip-audit \
             --requirement "${RUNNER_TEMP}/requirements-audit.txt" \
             --require-hashes \
-            --disable-pip
+            --disable-pip \
+            --ignore-vuln GHSA-rr9w-vmjp-9cg9
 
   worker:
     name: Worker (TypeScript)

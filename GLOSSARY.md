@@ -137,7 +137,7 @@ A 0–100 rating of how worth publishing an **Offer** is, with a breakdown per c
 _Avoid_: Rank, rating, deal score
 
 **Offer Card**:
-An image made by the engine for an **Offer**: the program's official product image with the price and the owner's brand.
+An image made by the engine for an **Offer** or a **Coupon**: the price or the discount and the owner's brand, with the program's official product image when it may be used.
 _Avoid_: Banner, thumbnail, watermark
 
 **Source Provenance**:
