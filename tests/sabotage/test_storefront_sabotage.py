@@ -78,8 +78,18 @@ DEFECTS = [
     ),
     defect(
         "a retry puts a second Offer on the page",
-        "self._take_unresolved(alert) or fresh",
-        "fresh",
+        "push = self._take_unresolved(alert)",
+        "push = None",
+    ),
+    defect(
+        "the retry of an old edit gets a new revision",
+        "push = self._take_unresolved_edit(publication, message)",
+        "push = None",
+    ),
+    defect(
+        "an equal later edit is taken for a retry",
+        "if attempt.message is message and",
+        "if attempt.message == message and",
     ),
     defect(
         "a new alert takes the identity of another one",

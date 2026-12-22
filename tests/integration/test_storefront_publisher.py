@@ -50,6 +50,7 @@ from uirasu.adapters.storefront_publisher import (
     storefront_gateway,
     storefront_publisher,
 )
+from uirasu.app.delivery import DeliveryQueues
 from uirasu.app.engine import Engine
 from uirasu.app.retry import RetryPolicy
 from uirasu.app.runner import run_once
@@ -809,7 +810,8 @@ class TestRetry:
         for name in ("x-uirasu-nonce", "x-uirasu-signature"):
             assert len(set(worker.header(name))) == 3
         first, last = worker.pushes
-        assert first["revision"] < last["revision"]
+        assert first["revision"] == last["revision"]
+        assert worker.answers[-1][1]["status"] == "stale"  # the Worker had it since the first try
 
     def test_every_attempt_carries_its_own_time(
         self, publisher: StorefrontPublisher, worker: MockWorker, clock: Clock
@@ -873,6 +875,69 @@ class TestRetry:
         run(scenario())
         ids = [push["publication_id"] for push in page.pushes]
         assert ids[0] == ids[2] != ids[1]
+
+    def test_the_last_code_tried_survives_a_lost_answer(
+        self, publisher: StorefrontPublisher, worker: MockWorker
+    ) -> None:
+        worker.script = [(409, {"error": "code_taken"}), "lost"]
+        publication_id = retried(publisher, offer())
+        assert len(worker.codes) == 1
+        ((_, code),) = worker.codes
+        assert f".{code}." in publication_id
+
+    def test_an_edit_keeps_its_revision_and_last_code_across_attempts(
+        self, publisher: StorefrontPublisher, worker: MockWorker
+    ) -> None:
+        publication_id = run(publisher.publish(PAGE, offer(link=None, preview_url=None)))
+        worker.requests.clear()
+        worker.script = [
+            (503, {"error": "unavailable"}),
+            (409, {"error": "replayed"}),
+            (409, {"error": "code_taken"}),
+            "lost",
+        ]
+        message = offer()
+        run(RETRY.call(lambda: publisher.edit(publication_id, message), what="edit"))
+        sent = [json.loads(request.body or b"") for request in worker.requests]
+        assert len(sent) == 5
+        assert len({push["revision"] for push in sent}) == 1
+        assert len(set(worker.header("x-uirasu-nonce"))) == 5
+        assert sent[-2]["tracked_link"] == sent[-1]["tracked_link"] != sent[0]["tracked_link"]
+        assert len(worker.codes) == 1
+
+    def test_one_message_for_two_offers_keeps_their_edits_apart(
+        self, publisher: StorefrontPublisher, worker: MockWorker
+    ) -> None:
+        """The engine ends a Coupon on every page with the same message object."""
+        first, second = (run(publisher.publish(PAGE, offer())) for _ in range(2))
+        message = offer(title="Nova")
+        worker.script = ["unreachable"]
+        with pytest.raises(TransportError):
+            run(publisher.edit(first, message))
+        run(publisher.edit(second, message))
+        assert worker.stored(second)["title"] == "Nova"
+        assert worker.stored(first)["title"] != "Nova"
+        run(publisher.edit(first, message))
+        assert worker.stored(first)["title"] == "Nova"
+
+    def test_the_unresolved_edits_are_bounded(
+        self, publisher: StorefrontPublisher, worker: MockWorker
+    ) -> None:
+        publication_id = run(publisher.publish(PAGE, offer()))
+
+        async def scenario() -> None:
+            messages = [offer(title=f"Oferta {n}") for n in range(MAX_UNRESOLVED + 1)]
+            worker.script = ["unreachable"] * len(messages)
+            for message in messages:
+                with pytest.raises(TransportError):
+                    await publisher.edit(publication_id, message)
+            for message in (messages[1], messages[0]):  # remembered, and the oldest one dropped
+                await publisher.edit(publication_id, message)
+
+        run(scenario())
+        sent = [json.loads(request.body or b"")["revision"] for request in worker.requests]
+        assert sent[-2] == sent[2]
+        assert sent[-1] > max(sent[:-1])
 
     def test_two_equal_alerts_in_flight_keep_two_identities(
         self, publisher: StorefrontPublisher, worker: MockWorker
@@ -969,14 +1034,16 @@ def post(post_id: str, title: str) -> SourcePost:
     return SourcePost("example", post_id, T0, raw)
 
 
-def engine(publisher: StorefrontPublisher, clock: Clock, offers: Any = None) -> Engine:
+def engine(
+    publisher: StorefrontPublisher, clock: Clock, offers: Any = None, **options: Any
+) -> Engine:
     return Engine(
         CONFIG,
         {"storefront": publisher},
         offers if offers is not None else InMemoryOfferRepository(),
         coupons=InMemoryCouponRepository(),
         clock=clock,
-        retry=RETRY,
+        **{"retry": RETRY, **options},
     )
 
 
@@ -1061,6 +1128,43 @@ class TestEngine:
         run(scenario())
         (stored,) = worker.offers.values()
         assert stored["details"] == ["Editada."]
+
+    def test_the_retry_of_an_older_edit_never_overwrites_a_newer_one(
+        self, publisher: StorefrontPublisher, worker: MockWorker, clock: Clock
+    ) -> None:
+        """The delivery queue is free while the RetryPolicy waits, so a newer edit gets in."""
+
+        async def scenario() -> None:
+            async def newer_edit(_: float) -> None:
+                await eng.add_details("example", "1", ("Nova.",))
+
+            queues = DeliveryQueues(1e-6, 1e-6)
+            eng = engine(publisher, clock, delivery=queues, retry=RetryPolicy(sleep=newer_edit))
+            await eng.handle(post("1", "Water Cooler 240mm ARGB"))
+            worker.script = [(503, {"error": "unavailable"})]
+            await eng.add_details("example", "1", ("Antiga.",))
+
+        run(scenario())
+        assert [push["details"] for push in worker.pushes] == [[], ["Nova."], ["Antiga."]]
+        assert worker.answers[-1][1]["status"] == "stale"
+        (stored,) = worker.offers.values()
+        assert stored["details"] == ["Nova."]
+
+    def test_a_later_edit_that_goes_back_to_an_earlier_text_wins(
+        self, publisher: StorefrontPublisher, worker: MockWorker, clock: Clock
+    ) -> None:
+        async def scenario() -> None:
+            eng = engine(publisher, clock, delivery=DeliveryQueues(1e-6, 1e-6))
+            await eng.handle(post("1", "Water Cooler 240mm ARGB"))
+            worker.script = ["unreachable"] * 3
+            with pytest.raises(TransportError):
+                await eng.add_details("example", "1", ("Primeira.",))
+            for text in ("Segunda.", "Primeira."):
+                await eng.add_details("example", "1", (text,))
+
+        run(scenario())
+        (stored,) = worker.offers.values()
+        assert stored["details"] == ["Primeira."]
 
     def test_a_page_that_is_down_never_stops_the_pass_but_a_wrong_secret_does(
         self, publisher: StorefrontPublisher, worker: MockWorker, clock: Clock
