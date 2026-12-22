@@ -1,9 +1,12 @@
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import worker, { CLICK_RETENTION_DAYS, log } from "../../src/index";
-import { deleteExpiredClicks } from "../../src/tracked-links/repository";
+import * as entryPoint from "../../src/index";
+import { log } from "../../src/log";
+import { CLICK_RETENTION_DAYS, deleteExpiredClicks } from "../../src/tracked-links/repository";
 import { handleTrackedLink, type TrackedLinkDeps } from "../../src/tracked-links/handler";
+
+const worker = entryPoint.default;
 
 const AFFILIATE_URL = "https://s.shop.example/product/42?sub_id=telegram-general";
 const CLICK_TIME = new Date("2026-12-18T12:34:56.000Z");
@@ -206,6 +209,10 @@ describe("Tracked Link", () => {
 });
 
 describe("Worker entry point", () => {
+  it("exports only the handlers, or the Workers runtime does not start", () => {
+    expect(Object.keys(entryPoint)).toEqual(["default"]);
+  });
+
   it("answers 404 for a path no route serves", async () => {
     const ctx = createExecutionContext();
     const response = await worker.fetch(get("/"), env, ctx);

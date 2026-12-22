@@ -1,18 +1,9 @@
 import type { Env } from "./env";
 import { errorMessage } from "./errors";
+import { log } from "./log";
 import { handleTrackedLink, notFound } from "./tracked-links/handler";
-import { deleteExpiredClicks } from "./tracked-links/repository";
+import { CLICK_RETENTION_DAYS, deleteExpiredClicks } from "./tracked-links/repository";
 import { STORE_HOSTS } from "./tracked-links/stores";
-
-/**
- * Days a click is kept before the daily cleanup deletes it (ADR 0090, docs/privacy.md).
- */
-export const CLICK_RETENTION_DAYS = 395;
-
-/** Structured log line without secrets (quality standard, item 17). */
-export function log(message: string, fields: Record<string, string>): void {
-  console.error(JSON.stringify({ level: "error", message, ...fields }));
-}
 
 /**
  * Routes, tried in order. The Storefront and link-in-bio pages (#141) and the
@@ -32,6 +23,7 @@ const routes: readonly Route[] = [
     }),
 ];
 
+// The only export: the Workers runtime takes every other one for a handler and does not start.
 export default {
   async fetch(request, env, ctx): Promise<Response> {
     for (const route of routes) {
