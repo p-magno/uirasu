@@ -511,6 +511,13 @@ class TestShopperAction:
         assert message.action == stale
         assert message.warnings.count(phrase(CATALOGS["pt-BR"], "stale_offer")) == 1
 
+    def test_the_reason_of_a_doubtful_title_is_shown_as_it_came(self) -> None:
+        """Plain text: the Publisher escapes what its own format needs."""
+        reason = 'preço sem "R$" & {x} <b>*_[grátis](u)'
+        doubtful = replace(self.OFFER, personal_only=True, personal_only_reason=reason)
+        message = Formatter().alert(doubtful, kind=AlertKind.PROMOTION, link=self.LINK)
+        assert message.warnings == (f"Título duvidoso: {reason}.",)
+
     def test_a_fresh_action_adds_no_warning(self) -> None:
         fresh = ShopperAction(
             self.LINK, ShopperActionKind.PRODUCT, ShopperActionReason.NO_OFFICIAL_CART

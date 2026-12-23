@@ -36,6 +36,7 @@ __all__ = [
 ]
 
 _MAX_TITLE_LENGTH = 300
+_MAX_REASON = 200
 
 
 class OfferError(ValueError):
@@ -82,6 +83,7 @@ class Offer:
     payment_terms: str | None = None
     suggested_niche: str | None = None
     personal_only: bool = False  # only the owner's personal Destinations (ADR 0111)
+    personal_only_reason: str | None = None  # why the Source marked it, for the owner (ADR 0114)
 
     def __post_init__(self) -> None:
         if not isinstance(self.title, str) or not self.title.strip():
@@ -94,6 +96,14 @@ class Offer:
                 raise OfferError(f"{name} must be a non-empty string or None.")
         if not isinstance(self.personal_only, bool):
             raise OfferError(f"personal_only must be a bool, got {self.personal_only!r}.")
+        reason = self.personal_only_reason
+        if reason is not None:
+            if not self.personal_only:
+                raise OfferError("personal_only_reason is only for an Offer marked personal_only.")
+            if not isinstance(reason, str) or not reason.strip() or len(reason) > _MAX_REASON:
+                raise OfferError(
+                    f"personal_only_reason must be text of at most {_MAX_REASON} characters."
+                )
         if not isinstance(self.price, Money):
             raise OfferError(f"price must be Money, got {type(self.price).__name__}.")
         if not self.price.is_positive:
@@ -135,6 +145,8 @@ class RawOffer:
     suggested_niche: str | None = None  # used only when no Niche rule decides (ADR 0098)
     # The title is doubtful: only the owner's personal Destinations may get it (ADR 0111).
     personal_only: bool = False
+    # Why the title is doubtful, in the owner's language: shown only to the owner (ADR 0114).
+    personal_only_reason: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -208,6 +220,7 @@ class OfferNormalizer:
             payment_terms=_optional_text(raw.payment_terms, "payment_terms"),
             suggested_niche=_optional_text(raw.suggested_niche, "suggested_niche"),
             personal_only=raw.personal_only,
+            personal_only_reason=_optional_text(raw.personal_only_reason, "personal_only_reason"),
         )
 
 

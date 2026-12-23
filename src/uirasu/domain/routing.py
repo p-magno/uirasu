@@ -5,7 +5,9 @@ channels and community groups). A **Routing Rule** sends an alert of a ``(Market
 one or more Destinations; ``*`` matches any Niche. Every matching rule applies, so a niche channel
 receives every Offer of its niche. A rule can be **great deals only** (ADR 0030): it applies only
 when the caller says the Offer is a **Great Deal**, which is how a general channel (a ``*`` rule)
-receives only the very good deals of every niche. No Destination is hardcoded: they all come from
+receives only the very good deals of every niche. A rule can also be **marked only** (ADR 0114): it
+applies only to an Offer marked ``personal_only``, which gives the owner a channel with the doubtful
+Offers and nothing else. No Destination is hardcoded: they all come from
 ``routing.toml``. A combo of two main products (ADR 0094) matches the rules of both Niches, and a
 channel reached by both gets it once.
 
@@ -14,12 +16,14 @@ channels for the same audience (Shopee): its Great Deals reach only the great-de
 Destinations (or the niche channel when there is none) and its other Offers only their niche
 channel; personal Destinations are not an audience and are kept.
 
-Two guards are enforced here, in the domain, so no adapter can skip them:
+These guards are enforced here, in the domain, so no adapter can skip them:
 
 - **Republication policy:** offers from a Source that is not eligible (``sources.toml``) are never
   routed to ``third_party`` Destinations.
 - **Personal only:** an Offer marked ``personal_only`` (ADR 0111) is never routed to a
   ``third_party`` Destination, whatever its Source and the rules.
+- **One audience per address:** a ``personal`` and a ``third_party`` Destination with the same
+  publisher and target are refused (ADR 0114), or a marked Offer would reach the public channel.
 - **Self-referral guard:** a ``personal`` Destination always receives the Canonical URL; passing an
   Affiliate Link for it raises ``SelfReferralError``, since that would be a self-referral and can
   get an affiliate account banned. The Affiliator is asynchronous (ADR 0035), so callers get the
@@ -32,6 +36,7 @@ Pure and zero-I/O; standard library only (ADR 0013).
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -48,6 +53,7 @@ __all__ = [
     "RoutingRule",
     "SelfReferralError",
     "link_for",
+    "mixed_audience",
 ]
 
 ANY_NICHE = "*"
@@ -122,6 +128,28 @@ class Destination:
     def is_personal(self) -> bool:
         return self.kind is DestinationKind.PERSONAL
 
+    @property
+    def address(self) -> tuple[str, str]:
+        """Where it delivers, for comparing two Destinations: ``@Offers`` and ``offers`` are one.
+
+        A channel's name and its number are different texts, so this cannot tell they are one.
+        """
+        return (self.publisher, self.target.strip().removeprefix("@").casefold())
+
+
+def mixed_audience(destinations: Iterable[Destination]) -> tuple[Destination, Destination] | None:
+    """The first two Destinations with one address, one personal and one public (ADR 0114).
+
+    An Offer marked ``personal_only`` would reach the public channel through the personal id.
+    """
+    first: dict[tuple[tuple[str, str], bool], Destination] = {}
+    for destination in destinations:
+        other = first.get((destination.address, not destination.is_personal))
+        if other is not None:
+            return other, destination
+        first.setdefault((destination.address, destination.is_personal), destination)
+    return None
+
 
 @dataclass(frozen=True, slots=True)
 class RoutingRule:
@@ -132,12 +160,17 @@ class RoutingRule:
     kind: AlertKind
     destinations: tuple[str, ...]
     great_deals_only: bool = False
+    marked_only: bool = False  # only Offers marked ``personal_only`` (ADR 0114)
 
     def __post_init__(self) -> None:
         if not isinstance(self.market, Market):
             raise ValueError("market must be a Market.")
         if not isinstance(self.great_deals_only, bool):
             raise ValueError("great_deals_only must be a bool.")
+        if not isinstance(self.marked_only, bool):
+            raise ValueError("marked_only must be a bool.")
+        if self.marked_only and self.kind is AlertKind.COUPON:
+            raise ValueError("marked_only never matches a coupon: only an Offer has the mark.")
         if self.niche != ANY_NICHE:
             _identifier(self.niche, "niche")
         if not isinstance(self.kind, AlertKind):
@@ -154,15 +187,24 @@ class RoutingRule:
         object.__setattr__(self, "destinations", ids)
 
     def matches(
-        self, market: Market, niche: str, kind: AlertKind, *, great_deal: bool = False
+        self,
+        market: Market,
+        niche: str,
+        kind: AlertKind,
+        *,
+        great_deal: bool = False,
+        personal_only: bool = False,
     ) -> bool:
         if not isinstance(great_deal, bool):
             raise TypeError(f"great_deal must be a bool, got {type(great_deal).__name__}.")
+        if not isinstance(personal_only, bool):
+            raise TypeError(f"personal_only must be a bool, got {type(personal_only).__name__}.")
         return (
             self.market == market
             and self.kind is kind
             and (self.niche == ANY_NICHE or self.niche == niche)
             and (kind is AlertKind.PERK or great_deal or not self.great_deals_only)
+            and (personal_only or not self.marked_only)
         )
 
 
@@ -185,11 +227,20 @@ class Router:
         ids = [d.id for d in destinations]
         if len(set(ids)) != len(ids):
             raise ValueError("destination ids must be unique.")
+        if (mixed := mixed_audience(destinations)) is not None:
+            one, other = mixed
+            raise ValueError(
+                f"destinations {one.id!r} and {other.id!r} have the same address, one personal"
+                " and one public."
+            )
         known = set(ids)
+        public = {d.id for d in destinations if not d.is_personal}
         for rule in rules:
             unknown = [d for d in rule.destinations if d not in known]
             if unknown:
                 raise ValueError(f"a rule names unknown destinations: {unknown}.")
+            if rule.marked_only and (never := sorted(public.intersection(rule.destinations))):
+                raise ValueError(f"a marked_only rule names public destinations: {never}.")
         if isinstance(self.third_party_sources, str | bytes):
             raise ValueError("third_party_sources must be a collection of Source ids.")
         sources = frozenset(self.third_party_sources)
@@ -265,7 +316,10 @@ class Router:
         great_only: list[Destination] = []  # third-party, from great-deals-only rules
         in_niche: list[Destination] = []  # third-party, from rules of this very niche
         for rule in self.rules:
-            if not any(rule.matches(market, n, kind, great_deal=great_deal) for n in niches):
+            if not any(
+                rule.matches(market, n, kind, great_deal=great_deal, personal_only=personal_only)
+                for n in niches
+            ):
                 continue
             for destination_id in rule.destinations:
                 destination = by_id[destination_id]

@@ -44,6 +44,54 @@ DEFECTS = {
         "republish = self.republishes(source)",
         ROUTER,
     ),
+    "the Router accepts a personal id for a public channel": (
+        "domain/routing.py",
+        "if (mixed := mixed_audience(destinations)) is not None:",
+        "if (mixed := None) is not None:",
+        "tests/unit/test_routing.py::TestOneAddressOneAudience",
+    ),
+    "the configuration accepts a personal id for a public channel": (
+        "config/loader.py",
+        "mixed_audience(d.to_destination() for d in routing.destinations)",
+        "None",
+        "tests/unit/test_config_loader.py",
+    ),
+    "two spellings of one channel are taken for two": (
+        "domain/routing.py",
+        'self.target.strip().removeprefix("@").casefold()',
+        "self.target",
+        "tests/unit/test_routing.py::TestOneAddressOneAudience",
+    ),
+    "a marked post sent again shows a reason its edit does not": (
+        ENGINE,
+        "elif stored is not None and offer.personal_only:",
+        "elif False:",
+        f"{ENGINE_TESTS}::test_a_marked_post_sent_again_shows_the_stored_reason_in_the_message_and_in_its_edit",
+    ),
+    "a marked-only rule takes every Offer": (
+        "domain/routing.py",
+        "and (personal_only or not self.marked_only)",
+        "",
+        f"{ENGINE_TESTS}::test_the_trial_channel_never_gets_a_good_title",
+    ),
+    "a marked-only rule never applies": (
+        "domain/routing.py",
+        "and (personal_only or not self.marked_only)",
+        "and not self.marked_only",
+        f"{ENGINE_TESTS}::test_the_trial_channel_gets_every_marked_offer_with_its_reason",
+    ),
+    "a restart forgets the reason": (
+        SQLITE,
+        '"personal_only_reason": offer.personal_only_reason,',
+        "",
+        f"{ENGINE_TESTS}::test_the_trial_channel_gets_every_marked_offer_with_its_reason",
+    ),
+    "a post sent again loses its reason": (
+        ENGINE,
+        "personal_only_reason=stored.offer.personal_only_reason,",
+        "",
+        f"{ENGINE_TESTS}::test_a_post_sent_again_without_the_mark_keeps_the_reason",
+    ),
     "the normalizer drops the mark": (
         "domain/offer.py",
         "personal_only=raw.personal_only,",
@@ -148,8 +196,8 @@ DEFECTS = {
     ),
     "a post sent again loses its mark": (
         ENGINE,
-        "offer = replace(offer, personal_only=True)",
-        "pass",
+        "                personal_only=True,\n",
+        "",
         f"{ENGINE_TESTS}::test_a_post_sent_again_never_loses_its_mark",
     ),
 }

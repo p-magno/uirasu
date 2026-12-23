@@ -29,6 +29,7 @@ def offer(
     price: str = "299,90",
     asin: str = "B0EXAMPLE1",
     source: str = "example",
+    reason: str | None = None,
 ) -> Offer:
     return OfferNormalizer(MARKET_BR).normalize(
         RawOffer(
@@ -38,6 +39,7 @@ def offer(
             observed_at=T0 + timedelta(minutes=minutes),
             url=f"https://www.amazon.com.br/dp/{asin}",
             personal_only=marked,
+            personal_only_reason=reason,
         )
     )
 
@@ -113,6 +115,14 @@ def test_the_mark_is_stored_with_the_post(offers: OfferRepository) -> None:
     assert public is not None
     assert marked.offer.personal_only is True
     assert public.offer.personal_only is False
+    assert marked.offer.personal_only_reason is None
+
+
+def test_the_reason_is_stored_with_the_post(offers: OfferRepository) -> None:
+    offers.save("example", "1", T0, offer(marked=True, reason="preço no título"))
+    stored = offers.get("example", "1")
+    assert stored is not None
+    assert stored.offer.personal_only_reason == "preço no título"
 
 
 def test_twins_are_the_admitted_marked_posts_of_the_window(offers: OfferRepository) -> None:

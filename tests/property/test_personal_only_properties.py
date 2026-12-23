@@ -67,3 +67,31 @@ def test_a_marked_offer_gets_exactly_the_personal_destinations_of_the_same_offer
     assert all(d.is_personal for d in marked)
     assert not router.republishes(source, personal_only=True)
     assert set(marked) == {d for d in router.route(**asked) if d.is_personal}  # type: ignore[arg-type]
+
+
+@given(kind=st.sampled_from([k for k in AlertKind if k is not AlertKind.COUPON]), data=st.data())
+def test_a_marked_only_rule_adds_its_destinations_to_marked_offers_alone(
+    kind: AlertKind, data: st.DataObject
+) -> None:
+    trial = Destination("trial", DestinationKind.PERSONAL, "terminal", "trial")
+    base = data.draw(routers())
+    rule = RoutingRule(MARKET_BR, "*", kind, ("trial",), marked_only=True)
+    router = Router(
+        (*base.destinations, trial),
+        (*base.rules, rule),
+        base.third_party_sources,
+        base.single_channel_stores,
+    )
+    asked = {
+        "market": MARKET_BR,
+        "niche": data.draw(st.sampled_from(NICHES)),
+        "kind": kind,
+        "source": "one",
+        "great_deal": data.draw(st.booleans()),
+        "store": data.draw(st.sampled_from((None, "shopee"))),
+    }
+    assert router.route(**asked) == base.route(**asked)  # type: ignore[arg-type]
+    assert router.route(**asked, personal_only=True) == (  # type: ignore[arg-type]
+        *base.route(**asked, personal_only=True),  # type: ignore[arg-type]
+        trial,
+    )
