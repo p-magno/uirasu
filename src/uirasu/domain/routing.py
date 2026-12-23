@@ -16,12 +16,14 @@ channels for the same audience (Shopee): its Great Deals reach only the great-de
 Destinations (or the niche channel when there is none) and its other Offers only their niche
 channel; personal Destinations are not an audience and are kept.
 
-Two guards are enforced here, in the domain, so no adapter can skip them:
+These guards are enforced here, in the domain, so no adapter can skip them:
 
 - **Republication policy:** offers from a Source that is not eligible (``sources.toml``) are never
   routed to ``third_party`` Destinations.
 - **Personal only:** an Offer marked ``personal_only`` (ADR 0111) is never routed to a
   ``third_party`` Destination, whatever its Source and the rules.
+- **One audience per address:** a ``personal`` and a ``third_party`` Destination with the same
+  publisher and target are refused (ADR 0114), or a marked Offer would reach the public channel.
 - **Self-referral guard:** a ``personal`` Destination always receives the Canonical URL; passing an
   Affiliate Link for it raises ``SelfReferralError``, since that would be a self-referral and can
   get an affiliate account banned. The Affiliator is asynchronous (ADR 0035), so callers get the
@@ -34,6 +36,7 @@ Pure and zero-I/O; standard library only (ADR 0013).
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -50,6 +53,7 @@ __all__ = [
     "RoutingRule",
     "SelfReferralError",
     "link_for",
+    "mixed_audience",
 ]
 
 ANY_NICHE = "*"
@@ -123,6 +127,28 @@ class Destination:
     @property
     def is_personal(self) -> bool:
         return self.kind is DestinationKind.PERSONAL
+
+    @property
+    def address(self) -> tuple[str, str]:
+        """Where it delivers, for comparing two Destinations: ``@Offers`` and ``offers`` are one.
+
+        A channel's name and its number are different texts, so this cannot tell they are one.
+        """
+        return (self.publisher, self.target.strip().removeprefix("@").casefold())
+
+
+def mixed_audience(destinations: Iterable[Destination]) -> tuple[Destination, Destination] | None:
+    """The first two Destinations with one address, one personal and one public (ADR 0114).
+
+    An Offer marked ``personal_only`` would reach the public channel through the personal id.
+    """
+    first: dict[tuple[tuple[str, str], bool], Destination] = {}
+    for destination in destinations:
+        other = first.get((destination.address, not destination.is_personal))
+        if other is not None:
+            return other, destination
+        first.setdefault((destination.address, destination.is_personal), destination)
+    return None
 
 
 @dataclass(frozen=True, slots=True)
@@ -201,6 +227,12 @@ class Router:
         ids = [d.id for d in destinations]
         if len(set(ids)) != len(ids):
             raise ValueError("destination ids must be unique.")
+        if (mixed := mixed_audience(destinations)) is not None:
+            one, other = mixed
+            raise ValueError(
+                f"destinations {one.id!r} and {other.id!r} have the same address, one personal"
+                " and one public."
+            )
         known = set(ids)
         public = {d.id for d in destinations if not d.is_personal}
         for rule in rules:

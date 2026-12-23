@@ -438,6 +438,8 @@ class Engine:
                 personal_only=True,
                 personal_only_reason=stored.offer.personal_only_reason,
             )
+        elif stored is not None and offer.personal_only and offer.personal_only_reason is None:
+            offer = replace(offer, personal_only_reason=stored.offer.personal_only_reason)
         if not self._dedup.admit(offer):
             reason = "replayed post" if replay else "duplicate offer"
             self._note(f"{event.source}/{event.post_id}: {reason}, skipped")
