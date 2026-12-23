@@ -44,6 +44,30 @@ DEFECTS = {
         "republish = self.republishes(source)",
         ROUTER,
     ),
+    "a marked-only rule takes every Offer": (
+        "domain/routing.py",
+        "and (personal_only or not self.marked_only)",
+        "",
+        f"{ENGINE_TESTS}::test_the_trial_channel_never_gets_a_good_title",
+    ),
+    "a marked-only rule never applies": (
+        "domain/routing.py",
+        "and (personal_only or not self.marked_only)",
+        "and not self.marked_only",
+        f"{ENGINE_TESTS}::test_the_trial_channel_gets_every_marked_offer_with_its_reason",
+    ),
+    "a restart forgets the reason": (
+        SQLITE,
+        '"personal_only_reason": offer.personal_only_reason,',
+        "",
+        f"{ENGINE_TESTS}::test_the_trial_channel_gets_every_marked_offer_with_its_reason",
+    ),
+    "a post sent again loses its reason": (
+        ENGINE,
+        "personal_only_reason=stored.offer.personal_only_reason,",
+        "",
+        f"{ENGINE_TESTS}::test_a_post_sent_again_without_the_mark_keeps_the_reason",
+    ),
     "the normalizer drops the mark": (
         "domain/offer.py",
         "personal_only=raw.personal_only,",
@@ -148,8 +172,8 @@ DEFECTS = {
     ),
     "a post sent again loses its mark": (
         ENGINE,
-        "offer = replace(offer, personal_only=True)",
-        "pass",
+        "                personal_only=True,\n",
+        "",
         f"{ENGINE_TESTS}::test_a_post_sent_again_never_loses_its_mark",
     ),
 }

@@ -221,7 +221,7 @@ class TestMarkedOnlyRule:
 
     def test_a_public_destination_can_never_be_reached_so_it_is_refused(self) -> None:
         rule = RoutingRule(MARKET_BR, ANY_NICHE, PROMO, ("resale", "public-hw"), marked_only=True)
-        with pytest.raises(ValueError, match="marked_only.*public-hw"):
+        with pytest.raises(ValueError, match=r"marked_only.*public-hw"):
             Router((PERSONAL, PUBLIC_HW), (rule,), frozenset())
 
 
