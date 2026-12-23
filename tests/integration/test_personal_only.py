@@ -570,20 +570,21 @@ def test_a_post_sent_again_without_the_mark_keeps_the_reason(world: World) -> No
     assert world.recorder.published[0][1].warnings == (REASON_LINE,)
 
 
+@pytest.mark.parametrize("again", [None, "preço no título"], ids=["without", "another"])
 @pytest.mark.parametrize(
-    ("again", "line"),
-    [(None, REASON_LINE), ("preço no título", "Título duvidoso: preço no título.")],
-    ids=["without-a-reason", "with-a-new-reason"],
+    ("first", "lines"), [(REASON, (REASON_LINE,)), (None, ())], ids=["stored", "none-stored"]
 )
-def test_a_marked_post_sent_again_keeps_the_reason_unless_it_brings_another(
-    world: World, again: str | None, line: str
+def test_a_marked_post_sent_again_shows_the_stored_reason_in_the_message_and_in_its_edit(
+    world: World, first: str | None, lines: tuple[str, ...], again: str | None
 ) -> None:
     engine = world.engine(_trial())  # stored, and stopped before it was admitted
-    first = OfferNormalizer(MARKET_BR).normalize(post(marked=True, reason=REASON).offer)
-    engine.offers.save("example", "1", T0, first, None)
+    saved = OfferNormalizer(MARKET_BR).normalize(post(marked=True, reason=first).offer)
+    engine.offers.save("example", "1", T0, saved, None)
     world.handle(post(marked=True, reason=again), _trial())
     assert world.recorder.reached == ["owner-dm"]
-    assert world.recorder.published[0][1].warnings == (line,)
+    assert world.recorder.published[0][1].warnings == lines
+    asyncio.run(world.engine(_trial()).add_details("example", "1", ("Resumo.",)))
+    assert world.recorder.edited[0][1].warnings == lines
 
 
 @pytest.mark.parametrize(
