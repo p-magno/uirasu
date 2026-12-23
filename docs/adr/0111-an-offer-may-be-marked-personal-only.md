@@ -1,7 +1,7 @@
 # 0111. An Offer May Be Marked Personal Only
 
 - **Date:** 2026-12-22
-- **Status:** Accepted
+- **Status:** Accepted; ADR 0114 adds the reason to the message
 - **Relates to:** ADR 0006, ADR 0007, ADR 0034, ADR 0063, ADR 0087, ADR 0109
 
 ## Context
