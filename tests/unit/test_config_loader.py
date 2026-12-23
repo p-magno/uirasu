@@ -360,6 +360,36 @@ class TestFailFast:
         )
         assert "routing.toml: rules[3].great_deals_only" in _error(config_dir)
 
+    def test_a_marked_only_rule_reaches_the_router(self, config_dir: Path) -> None:
+        self._add_marked_rule(config_dir, "personal-resale")
+        rules = load_config(config_dir).router().rules
+        assert [r.marked_only for r in rules] == [False] * (len(rules) - 1) + [True]
+
+    @pytest.mark.parametrize(
+        ("destination", "kind", "message"),
+        [
+            ("public-general", "promotion", "public-general"),
+            ("personal-resale", "coupon", "coupon"),
+        ],
+    )
+    def test_a_marked_only_rule_that_can_never_apply_is_refused(
+        self, config_dir: Path, destination: str, kind: str, message: str
+    ) -> None:
+        self._add_marked_rule(config_dir, destination, kind)
+        error = _error(config_dir)
+        assert "routing.toml: rules[" in error
+        assert "marked_only" in error
+        assert message in error
+
+    @staticmethod
+    def _add_marked_rule(config_dir: Path, destination: str, kind: str = "promotion") -> None:
+        text = (config_dir / "routing.toml").read_text(encoding="utf-8")
+        rule = (
+            f'\n[[rules]]\nmarket = "BR"\nniche = "*"\nclassification = "{kind}"\n'
+            f'destinations = ["{destination}"]\nmarked_only = true\n'
+        )
+        _write(config_dir, "routing.toml", text + rule)
+
     def test_invalid_niche_reference_points_at_the_key(self, config_dir: Path) -> None:
         text = (config_dir / "routing.toml").read_text(encoding="utf-8")
         _write(

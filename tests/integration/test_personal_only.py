@@ -158,10 +158,13 @@ def post(
     minutes: float = 0,
     url: str = URL,
     price: str = "299,90",
+    reason: str | None = None,
 ) -> SourcePost:
     at = T0 + timedelta(minutes=minutes)
     name = title or (DOUBTFUL if marked else TITLE)
-    raw = RawOffer(name, price, source, at, url=url, personal_only=marked)
+    raw = RawOffer(
+        name, price, source, at, url=url, personal_only=marked, personal_only_reason=reason
+    )
     return SourcePost(source, post_id, at, raw)
 
 
@@ -500,3 +503,68 @@ def test_a_record_written_before_the_mark_is_public(world: World) -> None:
     stored = world.engine().offers.get("example", "1")
     assert stored is not None
     assert stored.offer.personal_only is False
+
+
+# ------------------------------------------------------------------ the trial channel (ADR 0114)
+
+REASON = "a loja cortou o título"
+REASON_LINE = "Título duvidoso: a loja cortou o título."
+
+
+def _trial() -> UirasuConfig:
+    """The owner's channel gets the marked Offers and nothing else."""
+    return _config(
+        routing_rules=(
+            *BASE.routing_rules,
+            *(
+                RoutingRuleConfig(
+                    market="BR",
+                    niche="*",
+                    classification=kind,
+                    destinations=("owner-dm",),
+                    marked_only=True,
+                )
+                for kind in ("promotion", "possible_price_bug", "perk")
+            ),
+        )
+    )
+
+
+def test_the_trial_channel_gets_every_marked_offer_with_its_reason(world: World) -> None:
+    world.handle(post(marked=True, reason=REASON), _trial())
+    assert world.recorder.reached == ["owner-dm"]
+    assert world.recorder.published[0][1].warnings == (REASON_LINE,)
+    # An edit after a restart still says why: the reason is stored with the Offer.
+    asyncio.run(world.engine(_trial()).add_details("example", "1", ("Resumo.",)))
+    assert world.recorder.edited[0][1].warnings == (REASON_LINE,)
+
+
+def test_the_trial_channel_never_gets_a_good_title(world: World) -> None:
+    world.handle(post(), _trial())
+    world.handle(bought(), _trial())
+    world.handle(post("2", title=PERK, url=URL + "?perk"), _trial())
+    assert "public-hardware" in world.recorder.reached
+    assert "owner-dm" not in world.recorder.reached
+
+
+def test_a_good_title_after_the_doubtful_one_leaves_the_trial_message_as_it_was(
+    world: World,
+) -> None:
+    world.handle(post(marked=True, reason=REASON), _trial())
+    world.handle(post("2", source="example", minutes=5), _trial())
+    assert world.recorder.reached.count("owner-dm") == 1
+    assert "public-hardware" in world.recorder.reached
+    asyncio.run(world.engine(_trial()).add_details("example", "1", ended=True))
+    ((publication, message),) = world.recorder.edited
+    assert publication == "msg-1"
+    assert message.title == DOUBTFUL
+    assert message.warnings == (REASON_LINE,)
+
+
+def test_a_post_sent_again_without_the_mark_keeps_the_reason(world: World) -> None:
+    engine = world.engine(_trial())
+    marked = post(marked=True, reason=REASON)
+    engine.offers.save("example", "1", T0, OfferNormalizer(MARKET_BR).normalize(marked.offer), None)
+    world.handle(post(), _trial())
+    assert world.recorder.reached == ["owner-dm"]
+    assert world.recorder.published[0][1].warnings == (REASON_LINE,)
