@@ -341,6 +341,7 @@ class RoutingRuleConfig(_Model):
     ]
     destinations: tuple[Identifier, ...] = Field(min_length=1)
     great_deals_only: StrictBool = False
+    marked_only: StrictBool = False
 
 
 class TargetPriceConfig(_Model):
@@ -608,6 +609,7 @@ class UirasuConfig(_Model):
                     kind=AlertKind(r.classification),
                     destinations=r.destinations,
                     great_deals_only=r.great_deals_only,
+                    marked_only=r.marked_only,
                 )
                 for r in self.routing_rules
             ),
@@ -711,6 +713,24 @@ def _read_optional(directory: Path, file_name: str) -> dict[str, Any] | None:
     return _read(directory, file_name)
 
 
+def _check_marked_only(
+    number: int, rule: RoutingRuleConfig, destinations: tuple[DestinationConfig, ...]
+) -> None:
+    """A ``marked_only`` rule that could never deliver anything is a mistake (ADR 0114)."""
+    if not rule.marked_only:
+        return
+    where = f"routing.toml: rules[{number}].marked_only"
+    if rule.classification == "coupon":
+        raise ConfigError(f"{where}: a coupon is never marked, so the rule never applies")
+    public = sorted(
+        d.id for d in destinations if d.id in rule.destinations and d.kind != "personal"
+    )
+    if public:
+        raise ConfigError(
+            f"{where}: a marked Offer never reaches {', '.join(public)} (not personal)"
+        )
+
+
 def _check_watch_references(
     watches: tuple[WatchRuleConfig, ...], destination_ids: set[str], niche_ids: set[str]
 ) -> None:
@@ -759,6 +779,7 @@ def load_config(directory: str | Path) -> UirasuConfig:
                 f"routing.toml: rules[{number}].niche: unknown niche {rule.niche!r}"
                 " (not in niches.toml)"
             )
+        _check_marked_only(number, rule, routing.destinations)
     _check_watch_references(watches_file.watches, destination_ids, niche_ids)
     return UirasuConfig(
         niches=niches.niches,
