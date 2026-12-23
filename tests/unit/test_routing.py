@@ -180,6 +180,88 @@ class TestPersonalOnly:
 
 
 @pytest.mark.unit
+class TestMarkedOnlyRule:
+    """A rule for the owner's channel of doubtful Offers, and of nothing else (ADR 0114)."""
+
+    TRIAL = Destination("trial", DestinationKind.PERSONAL, "telegram", "-1001")
+    ROUTER = Router(
+        destinations=(PERSONAL, PUBLIC_HW, TRIAL),
+        rules=(
+            RoutingRule(MARKET_BR, "hardware", PROMO, ("public-hw",)),
+            RoutingRule(MARKET_BR, ANY_NICHE, PROMO, ("trial",), marked_only=True),
+            RoutingRule(MARKET_BR, ANY_NICHE, BUG, ("resale",)),
+        ),
+        third_party_sources=frozenset({"official-api"}),
+    )
+
+    def routed(self, *, personal_only: bool, great_deal: bool = False) -> list[str]:
+        found = self.ROUTER.route(
+            market=MARKET_BR,
+            niche="hardware",
+            kind=PROMO,
+            source="official-api",
+            great_deal=great_deal,
+            personal_only=personal_only,
+        )
+        return [d.id for d in found]
+
+    @pytest.mark.parametrize("great_deal", [False, True])
+    def test_only_a_marked_offer_matches_it(self, great_deal: bool) -> None:
+        assert self.routed(personal_only=True, great_deal=great_deal) == ["trial"]
+        assert self.routed(personal_only=False, great_deal=great_deal) == ["public-hw"]
+
+    def test_a_rule_without_it_takes_both(self) -> None:
+        rule = RoutingRule(MARKET_BR, ANY_NICHE, PROMO, ("resale",))
+        assert rule.matches(MARKET_BR, "hardware", PROMO, personal_only=True)
+        assert rule.matches(MARKET_BR, "hardware", PROMO)
+
+    def test_matches_checks_the_mark(self) -> None:
+        with pytest.raises(TypeError, match="personal_only"):
+            self.ROUTER.rules[1].matches(MARKET_BR, "x", PROMO, personal_only=1)  # type: ignore[arg-type]
+
+    def test_a_public_destination_can_never_be_reached_so_it_is_refused(self) -> None:
+        rule = RoutingRule(MARKET_BR, ANY_NICHE, PROMO, ("resale", "public-hw"), marked_only=True)
+        with pytest.raises(ValueError, match=r"marked_only.*public-hw"):
+            Router((PERSONAL, PUBLIC_HW), (rule,), frozenset())
+
+
+@pytest.mark.unit
+class TestOneAddressOneAudience:
+    """A personal id for a public channel would carry marked Offers there (ADR 0114)."""
+
+    @staticmethod
+    def router(*addresses: tuple[DestinationKind, str, str]) -> Router:
+        found = tuple(Destination(f"d{n}", *address) for n, address in enumerate(addresses))
+        return Router(found, (), frozenset())
+
+    @pytest.mark.parametrize(
+        ("public", "personal"),
+        [
+            ("-1001", "-1001"),
+            ("-1001", " -1001 "),
+            ("@offers", "@Offers"),
+            ("@offers", "offers"),
+            (" @offers", "@OFFERS"),
+        ],
+    )
+    def test_a_personal_and_a_public_destination_never_share_a_channel(
+        self, public: str, personal: str
+    ) -> None:
+        one = (DestinationKind.THIRD_PARTY, "telegram", public)
+        other = (DestinationKind.PERSONAL, "telegram", personal)
+        for order in ((one, other), (other, one)):
+            with pytest.raises(ValueError, match=r"'d0' and 'd1'.*same address"):
+                self.router(*order)
+
+    def test_other_pairs_are_accepted(self) -> None:
+        public, personal = DestinationKind.THIRD_PARTY, DestinationKind.PERSONAL
+        self.router((public, "telegram", "-1001"), (personal, "telegram", "-1002"))
+        self.router((public, "telegram", "-1001"), (personal, "terminal", "-1001"))
+        self.router((public, "telegram", "-1001"), (public, "telegram", "-1001"))
+        self.router((personal, "telegram", "7"), (personal, "telegram", "7"))
+
+
+@pytest.mark.unit
 class TestSelfReferralGuard:
     """personal Destinations always get the Canonical URL and refuse Affiliate Links (ADR 0006)."""
 
@@ -253,6 +335,8 @@ class TestValidation:
             ({"destinations": ("resale", "resale")}, "twice"),
             ({"destinations": ("Bad",)}, "destinations"),
             ({"great_deals_only": 1}, "great_deals_only"),
+            ({"marked_only": 1}, "marked_only"),
+            ({"marked_only": True, "kind": AlertKind.COUPON}, "marked_only"),
         ],
     )
     def test_invalid_rule(self, kwargs: dict[str, object], message: str) -> None:

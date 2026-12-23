@@ -200,6 +200,19 @@ class TestOfferInvariants:
         with pytest.raises(OfferError, match="personal_only"):
             BR.normalize(raw(personal_only="false"))
 
+    def test_the_reason_of_the_mark_is_kept_and_checked(self) -> None:
+        reason = "a loja cortou o título"
+        assert BR.normalize(raw()).personal_only_reason is None
+        assert (
+            BR.normalize(raw(personal_only=True, personal_only_reason=reason)).personal_only_reason
+            == reason
+        )
+        with pytest.raises(OfferError, match="personal_only_reason"):
+            BR.normalize(raw(personal_only_reason=reason))  # a reason for a mark that is not there
+        for bad in (3, "x" * 201):
+            with pytest.raises(OfferError, match="personal_only_reason"):
+                BR.normalize(raw(personal_only=True, personal_only_reason=bad))
+
     def test_dedup_key_is_product_and_price(self) -> None:
         offer = self.offer()
         assert offer.dedup_key == (offer.product_key, offer.price)

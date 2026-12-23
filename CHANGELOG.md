@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Decided
 
+- ADR 0114 (#137): the owner receives the doubtful Offers in a channel only for them, each with the reason, for a trial period.
 - ADR 0113 (#66, #67): purchasing starts with one-tap alerts and Shadow Purchases; Nubank para IAs is the next channel to evaluate, and AliExpress is no longer the first one (amends ADRs 0017 and 0018). The owner approves every payment.
 - ADR 0112 (#141): after a period, a Tracked Link opens a page with the original product and similar current options; it never redirects to another product, and it says that its links are affiliate links.
 - ADR 0111 (#137): an Offer with a doubtful title is marked by its Source and reaches only the owner.
@@ -67,6 +68,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A channel only for doubtful Offers (#137, ADR 0114):** a Routing Rule with `marked_only = true` applies only to an Offer marked `personal_only`, and `personal_only_reason` tells the owner in the message why the title is doubtful. Without them, routing and messages do not change. In every configuration, a personal and a public Destination with the same publisher and target are now refused.
 - **Storefront Worker, signed push (#142, ADR 0110):** `POST /api/offers` takes the whole Offer in a signed request and keeps only its newest revision; the contract, examples and signature vectors are in `schemas/storefront-push/`. The Worker entry point now exports only its handlers, without which the Workers runtime did not start.
 - **`StorefrontPublisher` (#142, ADR 0110):** the `storefront` plugin pushes the whole Offer to the Storefront Worker on publication and on every edit. A retry after a lost answer keeps the same Offer, ended Offers carry no notice, and personal Destinations and alerts are refused. No Destination uses it yet.
 - **Page of an old Tracked Link (#141, ADR 0112):** after `TRACKED_LINK_PERIOD_DAYS` (7 by default), a Tracked Link opens a page with the original product, the notice that the price may have changed, and up to six current options of the same niche. Its button still redirects to the same Affiliate Link. No store is enabled yet.

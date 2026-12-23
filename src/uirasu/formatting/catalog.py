@@ -51,6 +51,7 @@ TEXT_KEYS = frozenset(
         "watch_match_max_price",
         "ended",
         "stale_offer",
+        "doubtful_title",
         "card_median",
         "card_discount",
         "card_below_common",
