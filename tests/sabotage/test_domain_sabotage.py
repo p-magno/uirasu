@@ -30,7 +30,8 @@ overlong store id is left out of the facts instead of stopping the alert (ADR 00
 Product Key, where a gift card keeps its face value, so it never shares price history with a card
 of another value (issue #241); and the
 suggested Niche, which fills only what no rule decided, only with a known Niche, and survives a
-restart (ADR 0098).
+restart (ADR 0098); and the Purchase Policy, where every cap counts what was already bought and a
+Possible Price Bug, an unverified seller or a repeat is never accepted (ADR 0017).
 
 The child pytest runs isolated from the parent: ``PYTEST_ADDOPTS`` and coverage variables are
 removed, the coverage plugin is disabled, and ``PYTHONPATH`` points at the copy.
@@ -68,6 +69,10 @@ class Defect:
 
 
 _RESALE_TESTS = ("tests/unit/test_resale.py", "tests/property/test_resale_properties.py")
+_PURCHASE_TESTS = (
+    "tests/unit/test_purchase_policy.py",
+    "tests/property/test_purchase_policy_properties.py",
+)
 _COUPON_TESTS = ("tests/unit/test_coupon.py", "tests/property/test_coupon_properties.py")
 _SUBSCRIBER_WATCH_TESTS = (
     "tests/unit/test_subscriber_watch.py",
@@ -281,6 +286,62 @@ CATALOG = [
         '_CODE = r"(?=[A-Z0-9]*[A-Z])[A-Z0-9]{4,30}"',
         '_CODE = r"(?=[A-Z0-9/]*[A-Z])[A-Z0-9/]{4,30}"',
         _COUPON_TESTS,
+    ),
+    Defect(
+        "purchase policy forgets what was already bought today",
+        "src/uirasu/domain/purchase_policy.py",
+        "PurchaseRule.CAP_PER_DAY, day + cost <= self.max_per_day",
+        "PurchaseRule.CAP_PER_DAY, cost <= self.max_per_day",
+        _PURCHASE_TESTS,
+    ),
+    Defect(
+        "purchase policy forgets what was already bought this month",
+        "src/uirasu/domain/purchase_policy.py",
+        "PurchaseRule.CAP_PER_MONTH, month + cost <= self.max_per_month",
+        "PurchaseRule.CAP_PER_MONTH, cost <= self.max_per_month",
+        _PURCHASE_TESTS,
+    ),
+    Defect(
+        "purchase policy refuses a cost equal to the cap",
+        "src/uirasu/domain/purchase_policy.py",
+        "cost <= self.max_per_purchase)",
+        "cost < self.max_per_purchase)",
+        _PURCHASE_TESTS,
+    ),
+    Defect(
+        "purchase policy ignores the available capital",
+        "src/uirasu/domain/purchase_policy.py",
+        "cost <= state.available_capital",
+        "cost <= self.max_per_purchase",
+        _PURCHASE_TESTS,
+    ),
+    Defect(
+        "purchase policy buys a possible price bug",
+        "src/uirasu/domain/purchase_policy.py",
+        "if classification.is_possible_price_bug:",
+        "if False:",
+        _PURCHASE_TESTS,
+    ),
+    Defect(
+        "purchase policy accepts a seller that is only not caution",
+        "src/uirasu/domain/purchase_policy.py",
+        "opportunity.seller.level is not ReliabilityLevel.VERIFIED",
+        "opportunity.seller.level is ReliabilityLevel.CAUTION",
+        _PURCHASE_TESTS,
+    ),
+    Defect(
+        "purchase policy misses the same product in another store",
+        "src/uirasu/domain/purchase_policy.py",
+        "keys = opportunity.item.product_keys | {opportunity.offer.product_key}",
+        "keys = {opportunity.offer.product_key}",
+        _PURCHASE_TESTS,
+    ),
+    Defect(
+        "purchase policy counts the day in the zone of the clock",
+        "src/uirasu/domain/purchase_policy.py",
+        "today = now.astimezone(self.timezone).date()",
+        "today = now.date()",
+        _PURCHASE_TESTS,
     ),
     Defect(
         "net margin computes fees in float",
