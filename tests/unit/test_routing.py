@@ -226,6 +226,42 @@ class TestMarkedOnlyRule:
 
 
 @pytest.mark.unit
+class TestOneAddressOneAudience:
+    """A personal id for a public channel would carry marked Offers there (ADR 0114)."""
+
+    @staticmethod
+    def router(*addresses: tuple[DestinationKind, str, str]) -> Router:
+        found = tuple(Destination(f"d{n}", *address) for n, address in enumerate(addresses))
+        return Router(found, (), frozenset())
+
+    @pytest.mark.parametrize(
+        ("public", "personal"),
+        [
+            ("-1001", "-1001"),
+            ("-1001", " -1001 "),
+            ("@offers", "@Offers"),
+            ("@offers", "offers"),
+            (" @offers", "@OFFERS"),
+        ],
+    )
+    def test_a_personal_and_a_public_destination_never_share_a_channel(
+        self, public: str, personal: str
+    ) -> None:
+        one = (DestinationKind.THIRD_PARTY, "telegram", public)
+        other = (DestinationKind.PERSONAL, "telegram", personal)
+        for order in ((one, other), (other, one)):
+            with pytest.raises(ValueError, match=r"'d0' and 'd1'.*same address"):
+                self.router(*order)
+
+    def test_other_pairs_are_accepted(self) -> None:
+        public, personal = DestinationKind.THIRD_PARTY, DestinationKind.PERSONAL
+        self.router((public, "telegram", "-1001"), (personal, "telegram", "-1002"))
+        self.router((public, "telegram", "-1001"), (personal, "terminal", "-1001"))
+        self.router((public, "telegram", "-1001"), (public, "telegram", "-1001"))
+        self.router((personal, "telegram", "7"), (personal, "telegram", "7"))
+
+
+@pytest.mark.unit
 class TestSelfReferralGuard:
     """personal Destinations always get the Canonical URL and refuse Affiliate Links (ADR 0006)."""
 

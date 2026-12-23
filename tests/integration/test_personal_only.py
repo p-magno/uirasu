@@ -568,3 +568,43 @@ def test_a_post_sent_again_without_the_mark_keeps_the_reason(world: World) -> No
     world.handle(post(), _trial())
     assert world.recorder.reached == ["owner-dm"]
     assert world.recorder.published[0][1].warnings == (REASON_LINE,)
+
+
+@pytest.mark.parametrize(
+    ("again", "line"),
+    [(None, REASON_LINE), ("preço no título", "Título duvidoso: preço no título.")],
+    ids=["without-a-reason", "with-a-new-reason"],
+)
+def test_a_marked_post_sent_again_keeps_the_reason_unless_it_brings_another(
+    world: World, again: str | None, line: str
+) -> None:
+    engine = world.engine(_trial())  # stored, and stopped before it was admitted
+    first = OfferNormalizer(MARKET_BR).normalize(post(marked=True, reason=REASON).offer)
+    engine.offers.save("example", "1", T0, first, None)
+    world.handle(post(marked=True, reason=again), _trial())
+    assert world.recorder.reached == ["owner-dm"]
+    assert world.recorder.published[0][1].warnings == (line,)
+
+
+@pytest.mark.parametrize(
+    "old_keys",
+    [("personal_only_reason",), ("personal_only_reason", "personal_only")],
+    ids=["before-0114", "before-0111"],
+)
+def test_a_record_from_before_the_reason_still_loads(
+    world: World, old_keys: tuple[str, ...]
+) -> None:
+    marked = "personal_only" not in old_keys
+    world.handle(post(marked=marked), _trial())
+    with sqlite3.connect(world.path) as db:
+        ((stored,),) = db.execute("SELECT offer FROM offer_posts").fetchall()
+        record = json.loads(stored)
+        for key in old_keys:
+            del record[key]
+        db.execute("UPDATE offer_posts SET offer = ?", (json.dumps(record),))
+    engine = world.engine(_trial())
+    loaded = engine.offers.get("example", "1")
+    assert loaded is not None
+    assert (loaded.offer.personal_only, loaded.offer.personal_only_reason) == (marked, None)
+    assert asyncio.run(engine.add_details("example", "1", ("Resumo.",))) >= 1
+    assert all("duvidoso" not in w for _, m in world.recorder.edited for w in m.warnings)

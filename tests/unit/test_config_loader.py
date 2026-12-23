@@ -360,6 +360,20 @@ class TestFailFast:
         )
         assert "routing.toml: rules[3].great_deals_only" in _error(config_dir)
 
+    @pytest.mark.parametrize(
+        "target",
+        ["example-general-channel", "@Example-General-Channel", " example-general-channel"],
+    )
+    def test_a_personal_destination_on_a_public_channel_is_refused_without_any_marked_rule(
+        self, config_dir: Path, target: str
+    ) -> None:
+        text = (config_dir / "routing.toml").read_text(encoding="utf-8")
+        _write(config_dir, "routing.toml", text.replace('"resale-radar"', f'"{target}"'))
+        error = _error(config_dir)
+        assert "routing.toml: destinations" in error
+        assert "personal-resale" in error
+        assert "public-general" in error
+
     def test_a_marked_only_rule_reaches_the_router(self, config_dir: Path) -> None:
         self._add_marked_rule(config_dir, "personal-resale")
         rules = load_config(config_dir).router().rules
