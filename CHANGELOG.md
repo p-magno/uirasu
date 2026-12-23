@@ -66,6 +66,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `PurchasePolicy` (part of #66, ADR 0017): fixed rules that say whether a **Resale Opportunity** may be bought (minimum **Net Margin**, caps per purchase, day, month and available capital, allowed retailers, `verified` seller, no **Possible Price Bug**, no repeat, quantity 1), naming every rule that failed. Nothing uses it yet and nothing is bought.
 - **Storefront Worker, signed push (#142, ADR 0110):** `POST /api/offers` takes the whole Offer in a signed request and keeps only its newest revision; the contract, examples and signature vectors are in `schemas/storefront-push/`. The Worker entry point now exports only its handlers, without which the Workers runtime did not start.
 - **`StorefrontPublisher` (#142, ADR 0110):** the `storefront` plugin pushes the whole Offer to the Storefront Worker on publication and on every edit. A retry after a lost answer keeps the same Offer, ended Offers carry no notice, and personal Destinations and alerts are refused. No Destination uses it yet.
 - **Page of an old Tracked Link (#141, ADR 0112):** after `TRACKED_LINK_PERIOD_DAYS` (7 by default), a Tracked Link opens a page with the original product, the notice that the price may have changed, and up to six current options of the same niche. Its button still redirects to the same Affiliate Link. No store is enabled yet.
