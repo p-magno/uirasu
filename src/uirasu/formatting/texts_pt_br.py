@@ -44,6 +44,7 @@ PT_BR = MappingProxyType(
         "watch_match_max_price": "Alerta: {rule} (até {max_price})",
         "ended": "Encerrada: esgotou ou o preço subiu.",
         "stale_offer": "O preço pode ter mudado; confira na loja.",
+        "doubtful_title": "Título duvidoso: {reason}.",
         "free_game": "Jogo grátis",
         "subscription": "Benefício de assinatura",
         "app_promotion": "Promoção no aplicativo",

@@ -48,7 +48,14 @@ from uirasu.domain.money import InvalidMarketError, Market, Money
 from uirasu.domain.niche import Niche, RuleNicheClassifier
 from uirasu.domain.product_key import ProductKey, ProductKeyKind
 from uirasu.domain.resale import CuratedItem
-from uirasu.domain.routing import AlertKind, Destination, DestinationKind, Router, RoutingRule
+from uirasu.domain.routing import (
+    AlertKind,
+    Destination,
+    DestinationKind,
+    Router,
+    RoutingRule,
+    mixed_audience,
+)
 from uirasu.domain.seller import SellerThresholds
 from uirasu.domain.watch import WatchRule
 
@@ -330,6 +337,15 @@ class DestinationConfig(_Model):
     target: Text
     attribution_tag: Annotated[str, StringConstraints(pattern=r"^[a-z0-9]{1,50}$")] | None = None
 
+    def to_destination(self) -> Destination:
+        return Destination(
+            id=self.id,
+            kind=DestinationKind(self.kind),
+            publisher=self.publisher,
+            target=self.target,
+            attribution_tag=self.attribution_tag,
+        )
+
 
 class RoutingRuleConfig(_Model):
     """A Routing Rule: (Market, Niche or ``*``, classification) to one or more Destinations."""
@@ -341,6 +357,7 @@ class RoutingRuleConfig(_Model):
     ]
     destinations: tuple[Identifier, ...] = Field(min_length=1)
     great_deals_only: StrictBool = False
+    marked_only: StrictBool = False
 
 
 class TargetPriceConfig(_Model):
@@ -591,16 +608,7 @@ class UirasuConfig(_Model):
     def router(self) -> Router:
         """The domain Router built from ``routing.toml`` and ``sources.toml`` (#24)."""
         return Router(
-            destinations=tuple(
-                Destination(
-                    id=d.id,
-                    kind=DestinationKind(d.kind),
-                    publisher=d.publisher,
-                    target=d.target,
-                    attribution_tag=d.attribution_tag,
-                )
-                for d in self.destinations
-            ),
+            destinations=tuple(d.to_destination() for d in self.destinations),
             rules=tuple(
                 RoutingRule(
                     market=r.market,
@@ -608,6 +616,7 @@ class UirasuConfig(_Model):
                     kind=AlertKind(r.classification),
                     destinations=r.destinations,
                     great_deals_only=r.great_deals_only,
+                    marked_only=r.marked_only,
                 )
                 for r in self.routing_rules
             ),
@@ -711,6 +720,24 @@ def _read_optional(directory: Path, file_name: str) -> dict[str, Any] | None:
     return _read(directory, file_name)
 
 
+def _check_marked_only(
+    number: int, rule: RoutingRuleConfig, destinations: tuple[DestinationConfig, ...]
+) -> None:
+    """A ``marked_only`` rule that could never deliver anything is a mistake (ADR 0114)."""
+    if not rule.marked_only:
+        return
+    where = f"routing.toml: rules[{number}].marked_only"
+    if rule.classification == "coupon":
+        raise ConfigError(f"{where}: a coupon is never marked, so the rule never applies")
+    public = sorted(
+        d.id for d in destinations if d.id in rule.destinations and d.kind != "personal"
+    )
+    if public:
+        raise ConfigError(
+            f"{where}: a marked Offer never reaches {', '.join(public)} (not personal)"
+        )
+
+
 def _check_watch_references(
     watches: tuple[WatchRuleConfig, ...], destination_ids: set[str], niche_ids: set[str]
 ) -> None:
@@ -753,12 +780,19 @@ def load_config(directory: str | Path) -> UirasuConfig:
     )
     niche_ids = {n.id for n in niches.niches}
     destination_ids = {d.id for d in routing.destinations}
+    if (mixed := mixed_audience(d.to_destination() for d in routing.destinations)) is not None:
+        one, other = mixed
+        raise ConfigError(
+            f"routing.toml: destinations: {one.id!r} and {other.id!r} have the same address, one"
+            " personal and one public, so what is only for the owner would be public"
+        )
     for number, rule in enumerate(routing.rules):
         if rule.niche != ANY_NICHE and rule.niche not in niche_ids:
             raise ConfigError(
                 f"routing.toml: rules[{number}].niche: unknown niche {rule.niche!r}"
                 " (not in niches.toml)"
             )
+        _check_marked_only(number, rule, routing.destinations)
     _check_watch_references(watches_file.watches, destination_ids, niche_ids)
     return UirasuConfig(
         niches=niches.niches,

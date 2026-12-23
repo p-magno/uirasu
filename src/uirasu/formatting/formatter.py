@@ -10,7 +10,8 @@ holds no user-facing text:
   and a resale alert for an Offer that is also a Possible Price Bug (``price_bug=True``) gets the
   cancellation warning too;
   a Resale Opportunity gets the physical-receipt reminder, plus a check-the-seller warning when its
-  seller is ``caution`` (no automatic alert, ADR 0005);
+  seller is ``caution`` (no automatic alert, ADR 0005); an Offer marked personal only says why its
+  title is doubtful, when its Source gave the reason (ADR 0114);
 - details: the resale item and its Net Margin (amount and percentage of the purchase price, ADR
   0028), or, for a Price Anomaly of an uncurated product, its drop below the recent median and the
   median itself; then any Phase 2 enrichment.
@@ -162,6 +163,8 @@ class Formatter:
             ]
         if action is not None and action.is_stale:
             warnings.append(phrase(catalog, "stale_offer"))
+        if offer.personal_only_reason is not None:
+            warnings.append(phrase(catalog, "doubtful_title", reason=offer.personal_only_reason))
         if watch is not None:
             lines.append(self._watch_line(catalog, watch))
         if ended:
