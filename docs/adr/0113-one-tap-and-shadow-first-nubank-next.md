@@ -17,14 +17,14 @@ ADR 0018 made the AliExpress Dropshipping API the first official purchasing chan
 
 ## Decision
 
-1. **The first step is one tap (#66) together with Shadow Purchases (#67)**, as ADR 0017 describes them. ADR 0017 shipped one tap first; now Shadow Purchases start first, because they spend nothing, with caps that are examples and are labelled as such. One-tap alerts wait for the owner's real caps.
+1. **The first step is one tap (#66) together with Shadow Purchases (#67)**, as ADR 0017 describes them. ADR 0017 planned to ship one tap first; now Shadow Purchases start first, because they spend nothing, with caps that are examples and are labelled as such. One-tap alerts wait for the owner's real caps.
 2. **Nubank para IAs is the next channel to evaluate**, once the waiting list gives the owner access. Before any adapter, a test must show how a store's Pix code reaches it and whether Uirasu may connect under its terms. If it may not, it stays a tool the owner uses by hand.
 3. **AliExpress is no longer the first channel.** #70 waits. Before it restarts, the import rule must be settled (a company, or only Offers from stock already in Brazil) and the Drop Shipping app approved. The limits of ADR 0018 for that adapter stay: `try_to_pay` is `false`, quantity 1.
 4. **The owner approves every payment in his bank or store app.** No Uirasu code pays by itself. Level 3 of ADR 0017 stays closed.
 
 The rest of ADR 0017 and ADR 0018 stands: rules in code decide, a language model never accepts an opportunity, there is no browser automation, private data stays in the private deployment, and no protocol library enters before the first channel that needs one.
 
-**User rationale:** One tap works today in every store the radar already sees, and Shadow Purchases show whether the radar finds good purchases before any money moves. Nubank para IAs fits the way the owner wants to pay: it is free, it is open to individuals, the limits live in the bank and outside Uirasu, and each payment still needs his approval. These gains outweigh waiting for an access that opens gradually.
+**User rationale:** One tap needs no purchasing channel, so it can cover every store the radar already sees, and Shadow Purchases show whether the radar finds good purchases before any money moves. Nubank para IAs fits the way the owner wants to pay: it is free, it is open to individuals, the limits live in the bank and outside Uirasu, and each payment still needs his approval. These gains outweigh waiting for an access that opens gradually.
 
 ## Considered Options
 
