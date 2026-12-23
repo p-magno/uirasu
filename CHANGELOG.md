@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Decided
 
 - ADR 0114 (#137): the owner receives the doubtful Offers in a channel only for them, each with the reason, for a trial period.
+- ADR 0113 (#66, #67): purchasing starts with one-tap alerts and Shadow Purchases; Nubank para IAs is the next channel to evaluate, and AliExpress is no longer the first one (amends ADRs 0017 and 0018). The owner approves every payment.
 - ADR 0112 (#141): after a period, a Tracked Link opens a page with the original product and similar current options; it never redirects to another product, and it says that its links are affiliate links.
 - ADR 0111 (#137): an Offer with a doubtful title is marked by its Source and reaches only the owner.
 - ADR 0110 (#142): the Storefront receives the whole Offer with a revision number, in a request signed with HMAC-SHA256, a time and a single-use number.

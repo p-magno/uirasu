@@ -3,6 +3,7 @@
 - **Date:** 2026-12-10
 - **Status:** Accepted
 - **Decides:** #69
+- **Amended by:** ADR 0113
 
 ## Context
 
