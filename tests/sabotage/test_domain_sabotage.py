@@ -1177,6 +1177,7 @@ _INHERITED_NOISE = ("COV_", "COVERAGE", "PYTEST_ADDOPTS")
 def _run_guards(copy: Path, guards: tuple[str, ...]) -> subprocess.CompletedProcess[str]:
     env = {key: value for key, value in os.environ.items() if not key.startswith(_INHERITED_NOISE)}
     env["PYTHONPATH"] = str(copy / "src")
+    env["PYTHONDONTWRITEBYTECODE"] = "1"  # a defect of the same size would reuse a .pyc
     command = [sys.executable, "-m", "pytest", "-x", "-q", "-p", "no:cacheprovider"]
     return subprocess.run(  # noqa: S603 - fixed arguments: this interpreter and test paths
         [*command, "-p", "no:pytest_cov", *guards],

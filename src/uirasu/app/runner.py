@@ -20,10 +20,12 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import inspect
 import logging
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Coroutine, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from uirasu.adapters.memory_offer_repository import InMemoryOfferRepository
 from uirasu.adapters.memory_price_history import InMemoryPriceHistoryRepository
@@ -190,6 +192,18 @@ async def run_forever(
             await sleep(restart_delay)
 
 
+async def run_all_sources(passes: Iterable[Coroutine[Any, Any, object]]) -> None:
+    """Run every Source together. When one fails, the others are cancelled and waited for, so that
+    nothing is still being published when the Publishers are closed."""
+    tasks = [asyncio.create_task(one) for one in passes]
+    try:
+        await asyncio.gather(*tasks)
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
 COUPON_CLOCK_SECONDS = 600.0  # every 10 minutes (ADR 0071)
 
 
@@ -216,6 +230,29 @@ async def expire_coupons_forever(
         done += 1
         if passes is None or done < passes:
             await sleep(interval)
+
+
+async def close_publishers(publishers: Iterable[object]) -> None:
+    """Call the optional ``close()`` of every Publisher, such as one that keeps an HTTP session.
+
+    One that fails is logged by its type only and hides neither the others nor the end of the run.
+    """
+    for publisher in publishers:
+        close = getattr(publisher, "close", None)
+        if close is None:
+            continue
+        try:
+            result = close()
+            if inspect.isawaitable(result):
+                await result
+        except Exception as error:
+            _log.warning(
+                "publisher did not close",
+                extra={
+                    "publisher": type(publisher).__name__,
+                    "error_type": type(error).__name__,
+                },
+            )
 
 
 def build_engine(
@@ -278,12 +315,12 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     async def consume() -> None:
         if args.once:
-            await asyncio.gather(*(run_once(s, engine) for s in sources))
+            await run_all_sources(run_once(s, engine) for s in sources)
         else:
             clock = asyncio.create_task(expire_coupons_forever(engine))
             try:
-                await asyncio.gather(
-                    *(run_forever(s, engine, restart_delay=args.restart_delay) for s in sources)
+                await run_all_sources(
+                    run_forever(s, engine, restart_delay=args.restart_delay) for s in sources
                 )
             finally:
                 clock.cancel()
@@ -346,7 +383,13 @@ def main(argv: Sequence[str] | None = None) -> int:
                     engine.dispatcher = dispatcher
                     await consume()
 
+    async def run_and_close() -> None:
+        try:
+            await run_all()
+        finally:
+            await close_publishers(engine.publishers.values())
+
     with configured() as telemetry:
         engine.telemetry = telemetry
-        asyncio.run(run_all())
+        asyncio.run(run_and_close())
     return 0

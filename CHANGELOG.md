@@ -14,6 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Decided
 
+- ADR 0112 (#141): after a period, a Tracked Link opens a page with the original product and similar current options; it never redirects to another product, and it says that its links are affiliate links.
+- ADR 0111 (#137): an Offer with a doubtful title is marked by its Source and reaches only the owner.
+- ADR 0110 (#142): the Storefront receives the whole Offer with a revision number, in a request signed with HMAC-SHA256, a time and a single-use number.
+- ADR 0109 (#137): a public title keeps only the product, brand and model.
+- ADR 0108 (#252): a failed Offer Outbox write is skipped, and the operator is alerted.
 - ADR 0103 (part of #44): the configured LLM API is exempt from `robots.txt`, only at or under the `base_url` of `enrichment.toml` and never after a redirect; every other request still obeys it.
 - ADR 0099: a link preview uses the clean Canonical URL, never an Affiliate Link.
 - ADR 0098: a Source may suggest a Niche for an Offer; the engine uses it only when no Niche rule decides.
@@ -35,6 +40,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The run closes its Publishers when it ends (an optional `close()`), so the HTTP session of the `StorefrontPublisher` no longer stays open; one that fails to close is logged and hides nothing. When a Source fails, the others are stopped first (#142).
+- Planted defects in the sabotage suites no longer reuse the bytecode of the original file, and the budget test always tries a third call after two errors: both made a sabotage run fail now and then.
 - Title signatures no longer depend on word order when a word has a letter outside the signature's alphabet (`Þ`, `Ø`, Cyrillic): what is left of it (`TOÞ` -> `to`) is a piece of a longer word, so it is never a direction word or part of a noise phrase. Stored price history is not migrated (ADR 0093).
 - The scheduled mutation run checks mutants again: `CHANGELOG.md` is copied into `mutants/`, and a property test that was a class method, which Hypothesis refuses when mutmut runs the suite twice in one process, is now a module function.
 - Title signatures no longer merge distinct products (#241): a gift card keeps its face value (`Gift Card Steam R$ 50` is not the R$ 100 card) while an amount after `por` and later amounts stay the offer price; `off` and `free` are noise only inside discount and shipping phrases (`Off-White`, `Free Run`); a direction word (`para`, `pra`, `to`) marks its target, so `HDMI para VGA` is not `VGA para HDMI`, while the other words still move freely (`Capa para iPhone 15 preta` is `Capa preta para iPhone 15`); and a money discount such as `R$ 50 OFF` or `-15% OFF` is removed as a whole, while the `Off` of `Off-White` stays. A retailer id outside the native key format (`loja-x`) now falls back to the title instead of failing.
@@ -59,6 +66,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Storefront Worker, signed push (#142, ADR 0110):** `POST /api/offers` takes the whole Offer in a signed request and keeps only its newest revision; the contract, examples and signature vectors are in `schemas/storefront-push/`. The Worker entry point now exports only its handlers, without which the Workers runtime did not start.
+- **`StorefrontPublisher` (#142, ADR 0110):** the `storefront` plugin pushes the whole Offer to the Storefront Worker on publication and on every edit. A retry after a lost answer keeps the same Offer, ended Offers carry no notice, and personal Destinations and alerts are refused. No Destination uses it yet.
+- **Page of an old Tracked Link (#141, ADR 0112):** after `TRACKED_LINK_PERIOD_DAYS` (7 by default), a Tracked Link opens a page with the original product, the notice that the price may have changed, and up to six current options of the same niche. Its button still redirects to the same Affiliate Link. No store is enabled yet.
+- **Personal-only Offers (#137, ADR 0111):** an Offer marked `personal_only` by its Source reaches only the owner's personal Destinations, never a channel, a watch subscriber or the enrichment model, and does not stop a later Offer with a good title from being published.
+- **Facts-only republication (#137, ADRs 0044, 0109):** monitored Telegram Sources (`plugin = "telegram"`) are eligible for third-party publication by default; `third_party_republication = false` turns one off, and other plugins stay opt-in. A guard and its sabotage suite check that source text and photos never reach a message.
+- **Offer Outbox failures (#252, ADR 0108):** a failed write (damaged file or disk error) is skipped, the channels continue, and the operator gets one alert per file per hour.
 - **Read-only MCP server (#59, ADR 0022):** `python -m uirasu.mcp`, in the optional `uirasu[mcp]` extra, serves `search_offers`, `get_price_history` and `check_resale_margin` over local `stdio` from a database opened read-only. `DealAssistant` answers "is there a deal for X?" from those reads and never states a price that is not recorded. `PriceHistoryRepository` gains `search_products` and `latest_urls`.
 - **Trained Stage 2 classifiers (#43, ADR 0019):** `python -m uirasu.ml`, in the optional `uirasu[ml]` extra, trains, evaluates and saves TF-IDF classifiers for Niches and comment signals, offline and with `skops` files that run no code when loaded. On the synthetic test titles the macro F1 is 0.68, against 0.82 for the Niche rules, so the engine keeps using the rules.
 - **Asynchronous Phase 2 enrichment (#44, ADRs 0020, 0103):** with `enabled = true` in `enrichment.toml`, a summary from an OpenAI-compatible API or a local Ollama is added to a post after it is published. The queue is bounded, a 429 pauses every call, and a summary with a new number, link or coupon is dropped. Off by default.

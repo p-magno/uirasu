@@ -6,7 +6,7 @@ from decimal import Decimal
 from unittest.mock import Mock
 
 import pytest
-from hypothesis import given
+from hypothesis import example, given
 from hypothesis import strategies as st
 
 from uirasu.adapters.memory_enrichment import MemoryEnrichment
@@ -18,6 +18,9 @@ from uirasu.ports.enricher import Enrichment, Usage
 pytestmark = pytest.mark.property
 
 
+# Errors keep their reservation: random sequences do not always reach a third call.
+@example([(-1, False)] * 3)
+@example([(-1, True)] * 3)
 @given(st.lists(st.tuples(st.integers(-3, 40), st.booleans()), min_size=1, max_size=30))
 def test_cap(sequence: list[tuple[int, bool]]) -> None:
     store = MemoryEnrichment()
