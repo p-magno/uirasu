@@ -44,6 +44,30 @@ DEFECTS = {
         "republish = self.republishes(source)",
         ROUTER,
     ),
+    "the Router accepts a personal id for a public channel": (
+        "domain/routing.py",
+        "if (mixed := mixed_audience(destinations)) is not None:",
+        "if (mixed := None) is not None:",
+        "tests/unit/test_routing.py::TestOneAddressOneAudience",
+    ),
+    "the configuration accepts a personal id for a public channel": (
+        "config/loader.py",
+        "mixed_audience(d.to_destination() for d in routing.destinations)",
+        "None",
+        "tests/unit/test_config_loader.py",
+    ),
+    "two spellings of one channel are taken for two": (
+        "domain/routing.py",
+        'self.target.strip().removeprefix("@").casefold()',
+        "self.target",
+        "tests/unit/test_routing.py::TestOneAddressOneAudience",
+    ),
+    "a marked post sent again without a reason erases it": (
+        ENGINE,
+        "elif stored is not None and offer.personal_only and offer.personal_only_reason is None:",
+        "elif False:",
+        f"{ENGINE_TESTS}::test_a_marked_post_sent_again_keeps_the_reason_unless_it_brings_another",
+    ),
     "a marked-only rule takes every Offer": (
         "domain/routing.py",
         "and (personal_only or not self.marked_only)",
