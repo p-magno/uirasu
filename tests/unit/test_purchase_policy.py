@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -78,8 +79,10 @@ def opportunity(
     return ResaleOpportunity(item, offer, net_margin(item, cost), SellerReliability(level, "test"))
 
 
-def bought(amount: str, at: datetime, key: ProductKey = OTHER) -> PurchaseRecord:
-    return PurchaseRecord(key, brl(amount), at)
+def bought(
+    amount: str, at: datetime, key: ProductKey = OTHER, item_id: str = "another-item"
+) -> PurchaseRecord:
+    return PurchaseRecord(item_id, key, brl(amount), at)
 
 
 def decide(
@@ -194,6 +197,32 @@ def test_repeat_also_reads_the_key_of_the_offer() -> None:
     assert decide(found, bought("1", NOW)).failed_rules == (PurchaseRule.REPEAT,)
 
 
+def test_repeat_knows_an_item_first_bought_through_a_title_alias() -> None:
+    # The first Offer had only a title key, which the item does not list; the next has the store's.
+    by_alias = bought("1", NOW, OTHER, item_id="ssd")
+    assert decide(opportunity(key=AMAZON), by_alias).failed_rules == (PurchaseRule.REPEAT,)
+
+
+def test_the_repeat_window_measures_elapsed_time_across_a_clock_change() -> None:
+    new_york = ZoneInfo("America/New_York")
+    before = datetime(2026, 3, 7, 12, 0, tzinfo=new_york)
+    after = datetime(2026, 3, 8, 12, 0, tzinfo=new_york)  # 23 hours later
+    rules = policy(repeat_window=timedelta(hours=24), timezone=new_york)
+    decision = decide(None, bought("1", before, AMAZON), rules=rules, now=after)
+    assert decision.failed_rules == (PurchaseRule.REPEAT,)
+
+
+def test_a_purchase_dated_in_the_future_still_blocks_a_repeat() -> None:
+    ahead = bought("1", NOW + timedelta(days=60), AMAZON)
+    assert decide(None, ahead).failed_rules == (PurchaseRule.REPEAT,)
+
+
+def test_the_margin_is_computed_from_the_current_price() -> None:
+    found = opportunity("80", resale="105")
+    dearer = replace(found, offer=replace(found.offer, price=brl("100")))  # its margin is stale
+    assert decide(dearer).failed_rules == (PurchaseRule.MARGIN_AMOUNT, PurchaseRule.MARGIN_PERCENT)
+
+
 @pytest.mark.parametrize("quantity", [0, 2, -1, True])
 def test_quantity_is_one(quantity: int) -> None:
     assert decide(quantity=quantity).failed_rules == (PurchaseRule.QUANTITY,)
@@ -240,6 +269,8 @@ def test_policy_refuses_invalid_values(changes: dict[str, object], error: type[E
 
 def test_records_and_state_refuse_invalid_values() -> None:
     good = bought("1", NOW)
+    with pytest.raises(ValueError, match="item_id"):
+        replace(good, item_id=" ")
     with pytest.raises(TypeError):
         replace(good, product_key="amazon:1")  # type: ignore[arg-type]
     with pytest.raises(TypeError):

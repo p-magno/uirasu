@@ -82,10 +82,11 @@ def test_no_sequence_exceeds_a_cap(
         found = _opportunity(product, cents)
         decision = policy.decide(found, PROMOTION, state, now=now)
         if decision.accepted:
-            record = PurchaseRecord(found.offer.product_key, decision.cost, now)
-            state = PurchaseState(
-                state.available_capital - decision.cost, (*state.purchases, record)
-            )
+            # The price really paid, not the cost the policy reports.
+            paid = found.offer.price
+            assert decision.cost == paid
+            record = PurchaseRecord(found.item.id, found.offer.product_key, paid, now)
+            state = PurchaseState(state.available_capital - paid, (*state.purchases, record))
     days: defaultdict[str, Decimal] = defaultdict(Decimal)
     months: defaultdict[str, Decimal] = defaultdict(Decimal)
     last: dict[ProductKey, datetime] = {}

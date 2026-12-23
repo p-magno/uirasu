@@ -332,8 +332,29 @@ CATALOG = [
     Defect(
         "purchase policy misses the same product in another store",
         "src/uirasu/domain/purchase_policy.py",
-        "keys = opportunity.item.product_keys | {opportunity.offer.product_key}",
+        "keys = item.product_keys | {opportunity.offer.product_key}",
         "keys = {opportunity.offer.product_key}",
+        _PURCHASE_TESTS,
+    ),
+    Defect(
+        "purchase policy trusts a margin computed for an older price",
+        "src/uirasu/domain/purchase_policy.py",
+        "margin = net_margin(opportunity.item, cost)",
+        "margin = opportunity.margin",
+        _PURCHASE_TESTS,
+    ),
+    Defect(
+        "purchase policy forgets an item bought through a title alias",
+        "src/uirasu/domain/purchase_policy.py",
+        "(p.item_id == item.id or p.product_key in keys)",
+        "p.product_key in keys",
+        _PURCHASE_TESTS,
+    ),
+    Defect(
+        "purchase policy measures the repeat window on the wall clock",
+        "src/uirasu/domain/purchase_policy.py",
+        "instant - p.at.astimezone(UTC) < self.repeat_window",
+        "now - p.at < self.repeat_window",
         _PURCHASE_TESTS,
     ),
     Defect(
