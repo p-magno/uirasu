@@ -39,10 +39,14 @@ included" (his words, translated).
   the configuration is refused with the number of the rule.
 - `marked_only` changes only which Offers a rule accepts. That a marked Offer never reaches a public
   Destination is still decided in one place, `Router.republishes`.
+- A personal and a public Destination with the same publisher and target are refused in every
+  configuration, with or without a `marked_only` rule: a marked Offer would reach the public channel through
+  the personal id. The targets are compared without outer spaces, a leading `@` and letter case.
 - The reason is stored inside the Offer record. A record without the key loads without a reason, so no
   migration is needed. An older version of the engine ignores both keys; the limit in ADR 0111 about
   rolling back still applies.
 - The reason is text and not a code, because each Source has its own rules. The engine never reads it.
+- A post that was stored but not admitted, and comes again marked without a reason, keeps the stored reason.
 - When a good title comes after the doubtful one, the public Offer goes to the public channels. The message
   in the trial channel stays as it was, because the public Offer does not match the `marked_only` rule.
 
@@ -51,4 +55,8 @@ included" (his words, translated).
 - The owner still receives the marked Offers through any other personal rule that matches them, so the trial
   Destination should be named only in `marked_only` rules.
 - A marked Perk reaches the trial channel without its reason, because a Perk is not stored as an Offer.
+- **Limit:** the engine cannot tell that `@offers` and `-1001234567890` are the same channel, nor that two
+  Publishers write to one place. The owner must check that the target of the trial Destination is his private
+  channel. A target that depends on letter case, such as a file path, is refused if it differs from the
+  other one only by case.
 - Measured volume: about 190 doubtful Offers a day before any improvement of the rules.
