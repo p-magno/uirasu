@@ -5,13 +5,15 @@ input: the price, the Net Margin, the store id, the Seller Reliability level, th
 classification, the Product Keys, and what was already bought. It accepts an opportunity only when
 every rule passes; otherwise the decision names every rule that failed, so a report can show why.
 
-- **Net Margin** reaches both the minimum amount and the minimum percentage.
+- **Net Margin**, computed again from the current price, reaches both the minimum amount and the
+  minimum percentage.
 - **Caps:** the cost fits the cap per purchase, what is left of the calendar day and month in the
   policy's time zone, and the available capital. A cost equal to a cap fits.
 - **Retailer** is in the allow-list, and the **Seller Reliability** is ``verified`` (ADR 0005).
 - The Offer is not a **Possible Price Bug** (ADR 0005).
-- **No repeat:** no Product Key of the same Curated Item was bought within the window. The item
-  lists one key per store, so the same Product in another store is a repeat too.
+- **No repeat:** neither the same Curated Item nor any of its Product Keys was bought within the
+  window, so the same Product in another store is a repeat too. A purchase dated in the future also
+  blocks: after a clock error, not buying is safer than buying twice.
 - **Quantity** is 1.
 
 The cost is the Offer price. ``PurchaseState`` holds the capital still available, already without
@@ -24,7 +26,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import datetime, timedelta, tzinfo
+from datetime import UTC, datetime, timedelta, tzinfo
 from decimal import Context, Decimal, localcontext
 from enum import StrEnum
 from fractions import Fraction
@@ -32,7 +34,7 @@ from fractions import Fraction
 from uirasu.domain.classification import OfferClassification
 from uirasu.domain.money import CurrencyMismatchError, Money
 from uirasu.domain.product_key import ProductKey
-from uirasu.domain.resale import ResaleOpportunity
+from uirasu.domain.resale import ResaleOpportunity, net_margin
 from uirasu.domain.seller import ReliabilityLevel
 
 __all__ = [
@@ -75,11 +77,14 @@ def _require_aware(moment: object, what: str) -> None:
 class PurchaseRecord:
     """One purchase already made (or one Shadow Purchase already recorded)."""
 
+    item_id: str
     product_key: ProductKey
     amount: Money
     at: datetime
 
     def __post_init__(self) -> None:
+        if not isinstance(self.item_id, str) or not self.item_id.strip():
+            raise ValueError("item_id must be a non-empty string.")
         if not isinstance(self.product_key, ProductKey):
             raise TypeError("product_key must be a ProductKey.")
         if not isinstance(self.amount, Money):
@@ -215,14 +220,21 @@ class PurchasePolicy:
     def _is_repeat(
         self, opportunity: ResaleOpportunity, purchases: Iterable[PurchaseRecord], now: datetime
     ) -> bool:
-        keys = opportunity.item.product_keys | {opportunity.offer.product_key}
-        return any(p.product_key in keys and now - p.at < self.repeat_window for p in purchases)
+        item = opportunity.item
+        keys = item.product_keys | {opportunity.offer.product_key}
+        # In UTC: subtracting two times of the same zone would ignore a clock change.
+        instant = now.astimezone(UTC)
+        return any(
+            (p.item_id == item.id or p.product_key in keys)
+            and instant - p.at.astimezone(UTC) < self.repeat_window
+            for p in purchases
+        )
 
     def _failed_amounts(
         self, opportunity: ResaleOpportunity, state: PurchaseState, now: datetime
     ) -> list[PurchaseRule]:
         cost = opportunity.offer.price
-        margin = opportunity.margin
+        margin = net_margin(opportunity.item, cost)
         today = now.astimezone(self.timezone).date()
         day = month = Money.zero(cost.currency)
         with localcontext(_EXACT):
