@@ -62,11 +62,11 @@ DEFECTS = {
         "self.target",
         "tests/unit/test_routing.py::TestOneAddressOneAudience",
     ),
-    "a marked post sent again without a reason erases it": (
+    "a marked post sent again shows a reason its edit does not": (
         ENGINE,
-        "elif stored is not None and offer.personal_only and offer.personal_only_reason is None:",
+        "elif stored is not None and offer.personal_only:",
         "elif False:",
-        f"{ENGINE_TESTS}::test_a_marked_post_sent_again_keeps_the_reason_unless_it_brings_another",
+        f"{ENGINE_TESTS}::test_a_marked_post_sent_again_shows_the_stored_reason_in_the_message_and_in_its_edit",
     ),
     "a marked-only rule takes every Offer": (
         "domain/routing.py",
