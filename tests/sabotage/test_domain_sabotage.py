@@ -798,6 +798,20 @@ CATALOG = [
         ("tests/unit/test_url.py",),
     ),
     Defect(
+        "a message deleted in its channel stops the engine",
+        "src/uirasu/app/engine.py",
+        "        except PublicationNotFoundError:\n",
+        "        except ZeroDivisionError:\n",
+        ("tests/test_deleted_message.py",),
+    ),
+    Defect(
+        "a skipped edit of a deleted message counts as an edit",
+        "src/uirasu/app/engine.py",
+        ' {destination.id}"\n            )\n            return False\n        return True\n',
+        ' {destination.id}"\n            )\n            return True\n        return True\n',
+        ("tests/test_deleted_message.py",),
+    ),
+    Defect(
         "a link too long for a message stops the engine",
         "src/uirasu/app/engine.py",
         "        if link_fits(link):\n            return False",

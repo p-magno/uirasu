@@ -83,7 +83,13 @@ from uirasu.ports.offer_repository import (
     StoredOffer,
 )
 from uirasu.ports.price_history import PriceHistoryRepository, PriceObservation
-from uirasu.ports.publisher import AlertMessage, MessageRejectedError, Publisher, link_fits
+from uirasu.ports.publisher import (
+    AlertMessage,
+    MessageRejectedError,
+    PublicationNotFoundError,
+    Publisher,
+    link_fits,
+)
 from uirasu.ports.source import NewComments, PostText, SourceEvent, SourcePost
 
 T = TypeVar("T")
@@ -648,7 +654,7 @@ class Engine:
     async def _edit_publication(
         self, where: str, destination: Destination, publication_id: str, message: AlertMessage
     ) -> bool:
-        """Edit one published message; return False if the destination rejected it (ADR 0072)."""
+        """Edit one published message; return False if rejected or deleted there (ADR 0072)."""
         publisher = self.publishers[destination.publisher]
         try:
             await self._send(
@@ -668,6 +674,17 @@ class Engine:
             self._note(
                 f"{where}: destination {destination.id} rejected edit"
                 f" of {publication_id} ({error.reason})"
+            )
+            return False
+        except PublicationNotFoundError:
+            # Someone deleted the message in the channel: there is nothing left to edit (#279).
+            _log.warning(
+                "published message not found, edit skipped",
+                extra={"publication_id": publication_id, "destination": destination.id},
+            )
+            self._note(
+                f"{where}: publication {publication_id} not edited, it no longer exists in"
+                f" {destination.id}"
             )
             return False
         return True
