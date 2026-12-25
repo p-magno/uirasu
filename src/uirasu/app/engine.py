@@ -83,7 +83,7 @@ from uirasu.ports.offer_repository import (
     StoredOffer,
 )
 from uirasu.ports.price_history import PriceHistoryRepository, PriceObservation
-from uirasu.ports.publisher import AlertMessage, MessageRejectedError, Publisher
+from uirasu.ports.publisher import AlertMessage, MessageRejectedError, Publisher, link_fits
 from uirasu.ports.source import NewComments, PostText, SourceEvent, SourcePost
 
 T = TypeVar("T")
@@ -367,6 +367,8 @@ class Engine:
                 self._note(f"{where}: perk already sent to {destination.id}, skipped")
                 continue
             link = await publishable_link(destination, perk.link, self.affiliator)
+            if self._link_too_long(event.source, event.post_id, destination, link):
+                continue
             message = _clean_preview(
                 self.formatter.perk(perk, link=link, niche=niche, market=self.market),
                 link,
@@ -713,6 +715,24 @@ class Engine:
             raise failure
         return ended
 
+    def _link_too_long(
+        self, source: str, post_id: str, destination: Destination, link: str
+    ) -> bool:
+        """Log and note a link no message can carry: one post must never stop the engine."""
+        if link_fits(link):
+            return False
+        _log.warning(
+            "link too long, not published",
+            extra={
+                "source": source,
+                "post_id": post_id,
+                "destination": destination.id,
+                "length": len(link),
+            },
+        )
+        self._note(f"{source}/{post_id}: link too long for {destination.id}, not published")
+        return True
+
     async def _deliver(
         self,
         source: str,
@@ -728,6 +748,8 @@ class Engine:
         if offer.personal_only and not destination.is_personal:  # the Router already refused it
             raise RuntimeError("an Offer marked personal only was routed to a public Destination.")
         link = await publishable_link(destination, url, self.affiliator)
+        if self._link_too_long(source, post_id, destination, link):
+            return False
         details = self._watch_details(offer, kind, decision)
 
         def build() -> AlertMessage:
@@ -954,6 +976,8 @@ class Engine:
                 continue
             kind, found = self._alert_of(where, publication, stored.offer, decision)
             link = await publishable_link(destination, stored.offer.url, self.affiliator)  # type: ignore[arg-type]
+            if self._link_too_long(source, post_id, destination, link):
+                continue
             message = self.formatter.alert(
                 stored.offer,
                 kind=kind,

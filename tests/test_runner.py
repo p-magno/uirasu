@@ -7,6 +7,7 @@ import io
 import json
 import logging
 from collections.abc import AsyncIterator, Iterator
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -184,6 +185,22 @@ def test_logs_and_continues_on_malformed_offer(logs: io.StringIO) -> None:
         "example",
         "2",
     )
+
+
+def test_a_link_too_long_for_a_message_skips_the_post_and_the_batch_goes_on(
+    logs: io.StringIO,
+) -> None:
+    long_link = post("1", "Water Cooler 240mm ARGB")
+    raw = replace(long_link.offer, url=f"{long_link.offer.url}?unknown={'x' * 1000}")
+    source = ScriptedSource(replace(long_link, offer=raw), post("2", "SSD NVMe 2TB Gen4"))
+    publisher = TerminalPublisher(stream=io.StringIO())
+    eng = engine(publisher)
+    report = asyncio.run(run_once(source, eng))
+    assert report == RunReport(handled=2)  # the second post still goes out
+    assert len(publisher._shown) == 1
+    (warning,) = [e for e in entries(logs) if e["message"] == "link too long, not published"]
+    assert (warning["source"], warning["post_id"]) == ("example", "1")
+    assert any("link too long" in note for note in eng.notes)
 
 
 def test_gateway_refusals_are_not_retried() -> None:

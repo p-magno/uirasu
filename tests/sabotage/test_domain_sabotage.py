@@ -791,6 +791,20 @@ CATALOG = [
         ("tests/unit/test_url.py", "tests/property/test_url_properties.py"),
     ),
     Defect(
+        "shopee ad signature stays in the canonical url and makes the link too long",
+        "src/uirasu/domain/url.py",
+        '        "gads_t_sig",\n',
+        "",
+        ("tests/unit/test_url.py",),
+    ),
+    Defect(
+        "a link too long for a message stops the engine",
+        "src/uirasu/app/engine.py",
+        "        if link_fits(link):\n            return False",
+        "        if True:\n            return False",
+        ("tests/test_runner.py",),
+    ),
+    Defect(
         "netshoes affiliate query parameters leak into the canonical url",
         "src/uirasu/domain/url.py",
         '"netshoes": frozenset({"campaign", "a"}),',
