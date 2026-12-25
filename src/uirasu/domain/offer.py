@@ -36,6 +36,7 @@ __all__ = [
 ]
 
 _MAX_TITLE_LENGTH = 300
+_MAX_COUPON_LENGTH = 300
 _MAX_REASON = 200
 
 
@@ -207,6 +208,9 @@ class OfferNormalizer:
         except ProductKeyError as exc:
             raise OfferError(f"no Product Key for {title!r}: {exc}") from None
         store = _optional_text(raw.store, "store")
+        coupon = _optional_text(raw.coupon, "coupon")
+        if coupon is not None and len(coupon) > _MAX_COUPON_LENGTH:  # new posts only
+            raise OfferError(f"coupon is longer than {_MAX_COUPON_LENGTH} characters.")
         return Offer(
             title=title,
             price=self._price(raw.price),
@@ -216,7 +220,7 @@ class OfferNormalizer:
             observed_at=_aware_utc(raw.observed_at),
             url=url,
             store=store if store is not None else (url.retailer if url is not None else None),
-            coupon=_optional_text(raw.coupon, "coupon"),
+            coupon=coupon,
             payment_terms=_optional_text(raw.payment_terms, "payment_terms"),
             suggested_niche=_optional_text(raw.suggested_niche, "suggested_niche"),
             personal_only=raw.personal_only,

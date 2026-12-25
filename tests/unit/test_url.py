@@ -290,6 +290,12 @@ class TestRetailerNativeIdExtraction:
         assert "matt_tool" not in canonical.value
         assert "tracking_id" not in canonical.value
 
+    def test_shopee_product_link_loses_the_signature_of_the_ad(self) -> None:
+        """Shopee short links may land with a ``gads_t_sig`` of 500+ characters."""
+        product = "https://shopee.com.br/Box-360-Cartas-i.111222333.44455566677"
+        canonical = CanonicalUrl.parse(f"{product}?gads_t_sig={'g' * 522}&utm_medium=affiliates")
+        assert canonical.value == product
+
     @pytest.mark.parametrize(
         "raw_url",
         [

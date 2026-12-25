@@ -89,6 +89,7 @@ TRACKING_PARAMS: frozenset[str] = frozenset(
         "sp_atk",
         "xptdk",
         "uls_trackid",
+        "gads_t_sig",
         "smtt",
         "tracking_id",
         "deal_print_id",

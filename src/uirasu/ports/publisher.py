@@ -43,6 +43,7 @@ __all__ = [
     "PublicationNotFoundError",
     "Publisher",
     "RecipientBlockedError",
+    "link_fits",
 ]
 
 _MAX_PART = 1000
@@ -53,6 +54,11 @@ def _text(value: object, what: str, *, optional: bool = False) -> None:
         return
     if not isinstance(value, str) or not value.strip() or len(value) > _MAX_PART:
         raise ValueError(f"{what} must be non-empty text of at most {_MAX_PART} characters.")
+
+
+def link_fits(link: str) -> bool:
+    """Whether an ``AlertMessage`` can carry ``link``."""
+    return len(link) <= _MAX_PART
 
 
 def _texts(values: object, what: str) -> tuple[str, ...]:
