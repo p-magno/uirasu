@@ -203,6 +203,13 @@ def test_a_link_too_long_for_a_message_skips_the_post_and_the_batch_goes_on(
     assert any("link too long" in note for note in eng.notes)
 
 
+def test_a_coupon_too_long_for_a_message_is_a_malformed_post() -> None:
+    huge = post("1", "Water Cooler 240mm ARGB")
+    huge = replace(huge, offer=replace(huge.offer, coupon="C" * 301))
+    report = asyncio.run(run_once(ScriptedSource(huge, post("2", "SSD NVMe 2TB Gen4")), engine()))
+    assert report == RunReport(handled=1, malformed=1)
+
+
 def test_gateway_refusals_are_not_retried() -> None:
     calls = 0
 

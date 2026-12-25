@@ -36,6 +36,7 @@ __all__ = [
 ]
 
 _MAX_TITLE_LENGTH = 300
+_MAX_COUPON_LENGTH = 300
 _MAX_REASON = 200
 
 
@@ -94,6 +95,8 @@ class Offer:
             value = getattr(self, name)
             if value is not None and (not isinstance(value, str) or not value.strip()):
                 raise OfferError(f"{name} must be a non-empty string or None.")
+        if self.coupon is not None and len(self.coupon) > _MAX_COUPON_LENGTH:
+            raise OfferError(f"coupon is longer than {_MAX_COUPON_LENGTH} characters.")
         if not isinstance(self.personal_only, bool):
             raise OfferError(f"personal_only must be a bool, got {self.personal_only!r}.")
         reason = self.personal_only_reason

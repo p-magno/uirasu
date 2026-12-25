@@ -19,7 +19,8 @@ from uirasu.app.engine import Engine
 from uirasu.config.loader import load_config
 from uirasu.demo import DEFAULT_CONFIG
 from uirasu.domain.offer import RawOffer
-from uirasu.domain.routing import AlertKind, Destination
+from uirasu.domain.routing import AffiliateLink, AlertKind, Destination
+from uirasu.domain.url import CanonicalUrl
 from uirasu.ports.publisher import AlertMessage
 from uirasu.ports.source import SourcePost
 
@@ -87,6 +88,29 @@ def test_a_link_too_long_reaches_no_destination(title: str) -> None:
     engine, publisher = run(FAKE_ID, title, url=f"{CLEAN}?unknown={'x' * 1000}")
     assert publisher.sent == []
     assert engine.notes == ["example/1: link too long for public-hardware, not published"]
+
+
+def test_a_clean_url_too_long_for_the_preview_leaves_the_message_without_one() -> None:
+    class Shortener(ShopeeAffiliator):
+        async def affiliate(self, url: CanonicalUrl, destination: Destination) -> AffiliateLink:
+            return AffiliateLink("https://s.shopee.com.br/abc", "shopee")
+
+    publisher = Recording()
+    engine = Engine(
+        load_config(DEFAULT_CONFIG),
+        {"terminal": publisher},
+        InMemoryOfferRepository(),
+        affiliator=Shortener(FAKE_ID),
+        clock=lambda: NOW,
+    )
+    url = f"{CLEAN}?unknown={'x' * 1000}"
+    raw = RawOffer(
+        title=TITLES[0], price="199,90", source="example", observed_at=NOW, url=url, store="shopee"
+    )
+    asyncio.run(engine.handle(SourcePost("example", "1", NOW, raw)))
+    (message,) = publisher.sent
+    assert message.link == "https://s.shopee.com.br/abc"
+    assert message.preview_url is None
 
 
 def test_an_edit_whose_link_became_too_long_is_skipped() -> None:

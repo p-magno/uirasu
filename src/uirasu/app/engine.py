@@ -1045,7 +1045,9 @@ def _has_public_receipt(stored: StoredOffer | None) -> bool:
 
 def _clean_preview(message: AlertMessage, link: str, url: CanonicalUrl) -> AlertMessage:
     """``message`` with the Canonical URL to preview when ``link`` is not it (ADR 0099)."""
-    return message if link == url.value else replace(message, preview_url=url.value)
+    if link == url.value or not link_fits(url.value):
+        return message
+    return replace(message, preview_url=url.value)
 
 
 def _price_observation(offer: Offer, classification: OfferClassification) -> PriceObservation:
