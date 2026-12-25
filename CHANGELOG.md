@@ -42,6 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A published message that someone deleted in its channel no longer stops the Source or keeps the coupon clock retrying: the edit is skipped with a warning, the other Destinations get theirs, and the Coupon is marked as ended (#279, ADR 0072).
 - A link too long for a message no longer stops the engine: that Destination is skipped with a warning and the next posts go on. Shopee's `gads_t_sig`, an ad signature of 500+ characters that made such links, is stripped from the Canonical URL. A coupon over 300 characters makes the post malformed, and a Canonical URL that does not fit is left out of the preview.
 - The run closes its Publishers when it ends (an optional `close()`), so the HTTP session of the `StorefrontPublisher` no longer stays open; one that fails to close is logged and hides nothing. When a Source fails, the others are stopped first (#142).
 - Planted defects in the sabotage suites no longer reuse the bytecode of the original file, and the budget test always tries a third call after two errors: both made a sabotage run fail now and then.

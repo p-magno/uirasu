@@ -7,7 +7,8 @@ The Formatter decides what an alert says and returns an ``AlertMessage`` of name
   ``publication_id``;
 - ``edit(publication_id, message)`` replaces the published message with the **whole new message**
   (Phase 2), so a Publisher never merges parts, and editing twice with the same message gives the
-  same result. An unknown ``publication_id`` raises ``PublicationNotFoundError``.
+  same result. An unknown ``publication_id`` raises ``PublicationNotFoundError``, and the engine
+  skips that edit (ADR 0072).
 
 A Publisher does not know whether ``message.link`` is an Affiliate Link: the engine builds every
 link with ``uirasu.ports.affiliator.publishable_link``, which never affiliates a personal

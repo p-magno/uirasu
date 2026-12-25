@@ -3,6 +3,7 @@
 - **Date:** 2026-12-15
 - **Status:** Accepted
 - **Relates to:** ADR 0008, ADR 0031, ADR 0036
+- **Amended:** 2026-12-25 (#279), a message deleted in its channel
 
 ## Context
 
@@ -37,6 +38,12 @@ crashed the entire engine across every channel, causing a restart loop on the sa
    a Source pass.
 5. **Configuration errors still crash:** adapters must **not** wrap configuration, authentication,
    or permission errors into `MessageRejectedError`; those continue to raise and stop the runner.
+
+6. **A message deleted in its channel (amendment, #279):** when `edit` raises
+   `PublicationNotFoundError`, the Engine logs a warning with the publication and the Destination,
+   records a note, and goes on as it does for a rejected edit. There is nothing left to edit, so the
+   edit is not retried and an ended Coupon is still marked as ended. The port contract is unchanged:
+   Publishers keep raising `PublicationNotFoundError` for an id they do not know.
 
 **User rationale:** with 20 public channels live, a single rejected message must not take down all
 channels or enter a restart loop, while the logs must report the real cause honestly (neither
