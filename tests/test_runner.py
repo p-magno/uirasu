@@ -210,6 +210,13 @@ def test_a_coupon_too_long_for_a_message_is_a_malformed_post() -> None:
     assert report == RunReport(handled=1, malformed=1)
 
 
+def test_an_offer_already_stored_with_a_long_coupon_can_still_be_read() -> None:
+    # The limit is for new posts: a stored Offer that no longer loads would stop the engine.
+    raw = replace(post("1", "Water Cooler 240mm ARGB").offer, coupon="C" * 300)
+    offer = OfferNormalizer(MARKET_BR).normalize(raw)
+    assert replace(offer, coupon="C" * 500).coupon == "C" * 500
+
+
 def test_gateway_refusals_are_not_retried() -> None:
     calls = 0
 

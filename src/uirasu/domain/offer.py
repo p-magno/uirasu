@@ -95,8 +95,6 @@ class Offer:
             value = getattr(self, name)
             if value is not None and (not isinstance(value, str) or not value.strip()):
                 raise OfferError(f"{name} must be a non-empty string or None.")
-        if self.coupon is not None and len(self.coupon) > _MAX_COUPON_LENGTH:
-            raise OfferError(f"coupon is longer than {_MAX_COUPON_LENGTH} characters.")
         if not isinstance(self.personal_only, bool):
             raise OfferError(f"personal_only must be a bool, got {self.personal_only!r}.")
         reason = self.personal_only_reason
@@ -210,6 +208,9 @@ class OfferNormalizer:
         except ProductKeyError as exc:
             raise OfferError(f"no Product Key for {title!r}: {exc}") from None
         store = _optional_text(raw.store, "store")
+        coupon = _optional_text(raw.coupon, "coupon")
+        if coupon is not None and len(coupon) > _MAX_COUPON_LENGTH:  # new posts only
+            raise OfferError(f"coupon is longer than {_MAX_COUPON_LENGTH} characters.")
         return Offer(
             title=title,
             price=self._price(raw.price),
@@ -219,7 +220,7 @@ class OfferNormalizer:
             observed_at=_aware_utc(raw.observed_at),
             url=url,
             store=store if store is not None else (url.retailer if url is not None else None),
-            coupon=_optional_text(raw.coupon, "coupon"),
+            coupon=coupon,
             payment_terms=_optional_text(raw.payment_terms, "payment_terms"),
             suggested_niche=_optional_text(raw.suggested_niche, "suggested_niche"),
             personal_only=raw.personal_only,
