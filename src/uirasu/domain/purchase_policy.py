@@ -234,6 +234,13 @@ class PurchasePolicy:
         """
         if not isinstance(promotion_group_sources, frozenset):
             raise TypeError("promotion_group_sources must be a frozenset of source IDs.")
+        if not all(
+            isinstance(source, str) and source and source == source.strip()
+            for source in promotion_group_sources
+        ):
+            raise ValueError(
+                "promotion_group_sources must contain non-empty source IDs without outer spaces."
+            )
         decision = self.decide(opportunity, classification, state, now=now, quantity=quantity)
         if opportunity.offer.source not in promotion_group_sources:
             return decision
