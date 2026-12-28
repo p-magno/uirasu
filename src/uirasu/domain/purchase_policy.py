@@ -10,6 +10,9 @@ every rule passes; otherwise the decision names every rule that failed, so a rep
 - **Caps:** the cost fits the cap per purchase, what is left of the calendar day and month in the
   policy's time zone, and the available capital. A cost equal to a cap fits.
 - **Retailer** is in the allow-list, and the **Seller Reliability** is ``verified`` (ADR 0005).
+  For **Shadow Purchases** only, ``decide_shadow`` waives ``PurchaseRule.SELLER`` when the Offer's
+  Source is in the caller's configured promotion group Sources, leaving every other rule and the
+  original seller diagnosis intact (ADR 0115); real purchases and one-tap alerts use ``decide``.
 - The Offer is not a **Possible Price Bug** (ADR 0005).
 - **No repeat:** neither the same Curated Item nor any of its Product Keys was bought within the
   window, so the same Product in another store is a repeat too. A purchase dated in the future also
@@ -25,7 +28,7 @@ Pure and zero-I/O; standard library only (ADR 0013).
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta, tzinfo
 from decimal import Context, Decimal, localcontext
 from enum import StrEnum
@@ -215,6 +218,40 @@ class PurchasePolicy:
             cost=cost,
             policy_version=self.version,
             decided_at=now,
+        )
+
+    def decide_shadow(
+        self,
+        opportunity: ResaleOpportunity,
+        classification: OfferClassification,
+        state: PurchaseState,
+        *,
+        now: datetime,
+        promotion_group_sources: frozenset[str],
+        quantity: int = 1,
+    ) -> PurchaseDecision:
+        """Simulate only. The caller supplies the exact source IDs of its promotion groups.
+
+        Waive only the seller failure, keeping the original reliability and reason for reporting.
+        Orders and one-tap alerts must use decide.
+        """
+        if not isinstance(promotion_group_sources, frozenset):
+            raise TypeError("promotion_group_sources must be a frozenset of source IDs.")
+        if not all(
+            isinstance(source, str) and source and source == source.strip()
+            for source in promotion_group_sources
+        ):
+            raise ValueError(
+                "promotion_group_sources must contain non-empty source IDs without outer spaces."
+            )
+        decision = self.decide(opportunity, classification, state, now=now, quantity=quantity)
+        if opportunity.offer.source not in promotion_group_sources:
+            return decision
+        return replace(
+            decision,
+            failed_rules=tuple(
+                rule for rule in decision.failed_rules if rule != PurchaseRule.SELLER
+            ),
         )
 
     def _is_repeat(

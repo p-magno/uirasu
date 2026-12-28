@@ -302,3 +302,97 @@ def test_decide_refuses_wrong_inputs() -> None:
     dollars = PurchaseState(Money(Decimal(100), "USD"))
     with pytest.raises(CurrencyMismatchError):
         policy().decide(opportunity(), PROMOTION, dollars, now=NOW)
+
+
+@pytest.mark.parametrize("level", [ReliabilityLevel.CAUTION, ReliabilityLevel.UNREPORTED])
+def test_only_shadow_accepts_the_group_seller_without_changing_the_diagnosis(
+    level: ReliabilityLevel,
+) -> None:
+    found = opportunity(level=level)
+    decision = policy().decide_shadow(
+        found,
+        PROMOTION,
+        PurchaseState(brl("100")),
+        now=NOW,
+        promotion_group_sources=frozenset({"example"}),
+    )
+    assert decision == PurchaseDecision((), brl("80"), "test-1", NOW)
+    assert found.seller == SellerReliability(level, "test")
+    assert decide(found).failed_rules == (PurchaseRule.SELLER,)
+
+
+@pytest.mark.parametrize("sources", [frozenset(), frozenset({"example2", "Example"})])
+def test_shadow_requires_an_exact_group_source(sources: frozenset[str]) -> None:
+    for level in ReliabilityLevel:
+        found = opportunity(level=level)
+        assert policy().decide_shadow(
+            found,
+            PROMOTION,
+            PurchaseState(brl("1000")),
+            now=NOW,
+            promotion_group_sources=sources,
+        ) == decide(found)
+
+
+def test_shadow_group_still_reports_every_other_failure() -> None:
+    found = opportunity("500", resale="501", store=None, level=ReliabilityLevel.CAUTION)
+    state = PurchaseState(brl("1"), (bought("1", NOW, AMAZON),))
+    decision = policy().decide_shadow(
+        found,
+        PRICE_BUG,
+        state,
+        now=NOW,
+        quantity=2,
+        promotion_group_sources=frozenset({"example"}),
+    )
+    assert decision.failed_rules == tuple(
+        r for r in PurchaseRule if r not in (PurchaseRule.CURRENCY, PurchaseRule.SELLER)
+    )
+
+
+def test_shadow_group_still_rejects_another_currency() -> None:
+    found = opportunity(level=ReliabilityLevel.CAUTION, market=MARKET_US)
+    decision = policy().decide_shadow(
+        found,
+        PROMOTION,
+        PurchaseState(brl("1000")),
+        now=NOW,
+        promotion_group_sources=frozenset({"example"}),
+    )
+    assert not decision.accepted
+    assert decision.failed_rules == (PurchaseRule.CURRENCY,)
+
+
+def test_shadow_rejects_a_string_that_would_match_a_source_by_substring() -> None:
+    with pytest.raises(TypeError, match="promotion_group_sources"):
+        policy().decide_shadow(
+            opportunity(level=ReliabilityLevel.CAUTION),
+            PROMOTION,
+            PurchaseState(brl("100")),
+            now=NOW,
+            promotion_group_sources="example2",  # type: ignore[arg-type]
+        )
+
+
+@pytest.mark.parametrize(
+    "sources",
+    [
+        frozenset({""}),
+        frozenset({"   "}),
+        frozenset({None}),
+        frozenset({123}),
+        frozenset({" promo-group "}),
+        frozenset({"promo-group "}),
+        frozenset({" promo-group"}),
+        frozenset({"example", " promo-group "}),
+    ],
+)
+def test_shadow_rejects_invalid_group_source_ids(sources: frozenset[object]) -> None:
+    with pytest.raises(ValueError, match="promotion_group_sources"):
+        policy().decide_shadow(
+            opportunity(level=ReliabilityLevel.CAUTION),
+            PROMOTION,
+            PurchaseState(brl("100")),
+            now=NOW,
+            promotion_group_sources=sources,  # type: ignore[arg-type]
+        )

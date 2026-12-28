@@ -3,7 +3,7 @@
 - **Date:** 2026-12-10
 - **Status:** Accepted
 - **Decides:** #64
-- **Amended by:** ADR 0113
+- **Amended by:** ADR 0113, ADR 0115 (shadow-mode seller check for promotion group sources)
 
 ## Context
 
