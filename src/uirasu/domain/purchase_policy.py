@@ -10,6 +10,9 @@ every rule passes; otherwise the decision names every rule that failed, so a rep
 - **Caps:** the cost fits the cap per purchase, what is left of the calendar day and month in the
   policy's time zone, and the available capital. A cost equal to a cap fits.
 - **Retailer** is in the allow-list, and the **Seller Reliability** is ``verified`` (ADR 0005).
+  For **Shadow Purchases** only, ``decide_shadow`` waives ``PurchaseRule.SELLER`` when the Offer's
+  Source is in the caller's configured promotion group Sources, leaving every other rule and the
+  original seller diagnosis intact (ADR 0115); real purchases and one-tap alerts use ``decide``.
 - The Offer is not a **Possible Price Bug** (ADR 0005).
 - **No repeat:** neither the same Curated Item nor any of its Product Keys was bought within the
   window, so the same Product in another store is a repeat too. A purchase dated in the future also
