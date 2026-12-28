@@ -12,7 +12,7 @@ every cost, its percentage on the purchase price, and both minimums (ADR 0004, A
 currency safety in Money; both Possible Price Bug triggers, its warning, and its exclusion from
 the price baseline; seller reliability, where missing data is ``unreported`` and ``caution``
 blocks automatic resale alerts (ADR 0005); and routing, where a ``personal`` Destination never gets
-an Affiliate Link, a Source that did not opt in never reaches a public channel (ADR 0006), and the
+an Affiliate Link, an ineligible Source never reaches a public channel (ADRs 0006, 0044), and the
 general channel gets only Great Deals, with exact Great Deal thresholds (ADR 0030) and a
 price drop read from clean history only (ADR 0069), and a
 Single-Channel Store reaches one channel only (ADR 0063); and the post
@@ -89,6 +89,34 @@ _SCORE_TESTS = ("tests/unit/test_offer_score.py",)
 _MONEY_TESTS = ("tests/unit/test_money.py", "tests/property/test_money_properties.py")
 
 CATALOG = [
+    Defect(
+        "Telegram ignores an explicit republication opt-out",
+        "src/uirasu/config/loader.py",
+        'and "third_party_republication" not in data',
+        'and not data.get("third_party_republication")',
+        ("tests/unit/test_config_loader.py::TestRepublicationPolicy",),
+    ),
+    Defect(
+        "other plugins inherit the Telegram republication default",
+        "src/uirasu/config/loader.py",
+        'and data.get("plugin") == "telegram"',
+        'and data.get("plugin") is not None',
+        ("tests/unit/test_config_loader.py::TestRepublicationPolicy",),
+    ),
+    Defect(
+        "Formatter copies the source post instead of the product title",
+        "src/uirasu/formatting/formatter.py",
+        "title=offer.title,",
+        'title=getattr(offer, "post_text", offer.title),',
+        ("tests/unit/test_facts_only_guard.py",),
+    ),
+    Defect(
+        "Formatter includes a source photo in the message",
+        "src/uirasu/formatting/formatter.py",
+        "lines += list(details)",
+        'lines += [offer.photo_url] if hasattr(offer, "photo_url") else list(details)',
+        ("tests/unit/test_facts_only_guard.py",),
+    ),
     Defect(
         "a missing Offer Score criterion counts as zero instead of being left out",
         "src/uirasu/domain/offer_score.py",
@@ -341,7 +369,7 @@ CATALOG = [
         ("tests/contract/test_ports.py",),
     ),
     Defect(
-        "a source that did not opt in reaches public channels",
+        "an ineligible source reaches public channels",
         "src/uirasu/domain/routing.py",
         "if not (destination.is_personal or republish):",
         "if False:",

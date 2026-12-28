@@ -1,5 +1,6 @@
 # Per-Source republication policy (ADR 0006, ADR 0025). Synthetic example.
-# Republishing a source's offers to `third_party` destinations is opt-in: it defaults to false.
+# Only plugin = "telegram" defaults to eligible (ADR 0044). Set third_party_republication
+# to false to exclude one monitored channel. All other sources must explicitly opt in.
 # `plugin` names the Source plugin the runner starts; a Source without one is not read.
 
 [[sources]]

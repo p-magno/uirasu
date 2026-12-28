@@ -101,7 +101,48 @@ class TestSellerFloors:
 
 @pytest.mark.unit
 class TestRepublicationPolicy:
-    """Third-party republication is opt-in per Source (ADR 0006)."""
+    """Per-Source eligibility (ADRs 0006 and 0044)."""
+
+    def test_only_telegram_defaults_to_eligible(self, config_dir: Path) -> None:
+        _write(
+            config_dir,
+            "sources.toml",
+            """
+            [[sources]]
+            id = "first"
+            plugin = "telegram"
+            [[sources]]
+            id = "second"
+            plugin = "telegram"
+            third_party_republication = false
+            [[sources]]
+            id = "telegram"
+            [[sources]]
+            id = "feed"
+            plugin = "rss"
+            [[sources]]
+            id = "other"
+            plugin = "telegram-copy"
+            [[sources]]
+            id = "example"
+            plugin = "example"
+            third_party_republication = true
+            """,
+        )
+        config = load_config(config_dir)
+        assert config.router().third_party_sources == {"first", "example"}
+        for source in config.sources:
+            expected = source.id in {"first", "example"}
+            assert config.republishes_to_third_party(source.id) is expected
+        assert not config.republishes_to_third_party("unknown")
+
+    def test_invalid_telegram_switch_is_not_a_default(self, config_dir: Path) -> None:
+        _write(
+            config_dir,
+            "sources.toml",
+            '[[sources]]\nid = "first"\nplugin = "telegram"\nthird_party_republication = "false"',
+        )
+        assert "sources.toml: sources[0].third_party_republication" in _error(config_dir)
 
     def test_opt_in_default_false_and_unknown_sources(self) -> None:
         config = load_config(EXAMPLES)
