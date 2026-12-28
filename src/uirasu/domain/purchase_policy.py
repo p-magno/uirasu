@@ -25,7 +25,7 @@ Pure and zero-I/O; standard library only (ADR 0013).
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta, tzinfo
 from decimal import Context, Decimal, localcontext
 from enum import StrEnum
@@ -215,6 +215,33 @@ class PurchasePolicy:
             cost=cost,
             policy_version=self.version,
             decided_at=now,
+        )
+
+    def decide_shadow(
+        self,
+        opportunity: ResaleOpportunity,
+        classification: OfferClassification,
+        state: PurchaseState,
+        *,
+        now: datetime,
+        promotion_group_sources: frozenset[str],
+        quantity: int = 1,
+    ) -> PurchaseDecision:
+        """Simulate only. The caller supplies the exact source IDs of its promotion groups.
+
+        Waive only the seller failure, keeping the original reliability and reason for reporting.
+        Orders and one-tap alerts must use decide.
+        """
+        if not isinstance(promotion_group_sources, frozenset):
+            raise TypeError("promotion_group_sources must be a frozenset of source IDs.")
+        decision = self.decide(opportunity, classification, state, now=now, quantity=quantity)
+        if opportunity.offer.source not in promotion_group_sources:
+            return decision
+        return replace(
+            decision,
+            failed_rules=tuple(
+                rule for rule in decision.failed_rules if rule != PurchaseRule.SELLER
+            ),
         )
 
     def _is_repeat(
