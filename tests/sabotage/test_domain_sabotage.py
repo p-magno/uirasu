@@ -31,7 +31,8 @@ Product Key, where a gift card keeps its face value, so it never shares price hi
 of another value (issue #241); and the
 suggested Niche, which fills only what no rule decided, only with a known Niche, and survives a
 restart (ADR 0098); and the Purchase Policy, where every cap counts what was already bought and a
-Possible Price Bug, an unverified seller or a repeat is never accepted (ADR 0017).
+Possible Price Bug, an unverified seller or a repeat is never accepted (ADR 0017), while shadow
+mode waives only the seller check for listed promotion group sources (ADR 0115).
 
 The child pytest runs isolated from the parent: ``PYTEST_ADDOPTS`` and coverage variables are
 removed, the coverage plugin is disabled, and ``PYTHONPATH`` points at the copy.
@@ -362,6 +363,28 @@ CATALOG = [
         "src/uirasu/domain/purchase_policy.py",
         "today = now.astimezone(self.timezone).date()",
         "today = now.date()",
+        _PURCHASE_TESTS,
+    ),
+    Defect(
+        "shadow purchase policy waives seller for sources outside promotion groups",
+        "src/uirasu/domain/purchase_policy.py",
+        "if opportunity.offer.source not in promotion_group_sources:\n            return decision",
+        "if False:\n            return decision",
+        _PURCHASE_TESTS,
+    ),
+    Defect(
+        "shadow purchase policy waives a rule other than seller",
+        "src/uirasu/domain/purchase_policy.py",
+        "rule for rule in decision.failed_rules if rule != PurchaseRule.SELLER",
+        "rule for rule in decision.failed_rules if rule not in "
+        "(PurchaseRule.SELLER, PurchaseRule.PRICE_BUG)",
+        _PURCHASE_TESTS,
+    ),
+    Defect(
+        "shadow purchase policy accepts malformed source ids without raising",
+        "src/uirasu/domain/purchase_policy.py",
+        "isinstance(source, str) and source and source == source.strip()",
+        "True",
         _PURCHASE_TESTS,
     ),
     Defect(
