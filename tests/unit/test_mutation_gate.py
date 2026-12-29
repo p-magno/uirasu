@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import sys
 from pathlib import Path
 
 import pytest
 
+REPO_ROOT = Path(__file__).resolve().parents[2]
 _SPEC = importlib.util.spec_from_file_location(
-    "mutation_gate", Path(__file__).resolve().parents[2] / "scripts" / "mutation_gate.py"
+    "mutation_gate", REPO_ROOT / "scripts" / "mutation_gate.py"
 )
 assert _SPEC is not None
 assert _SPEC.loader is not None
@@ -160,3 +162,26 @@ def test_main_needs_mutmut_results(tmp_path: Path, monkeypatch: pytest.MonkeyPat
 def test_main_takes_no_path_arguments() -> None:
     with pytest.raises(SystemExit):
         gate.main(["--report", "elsewhere.md"])
+
+
+@pytest.mark.unit
+def test_mutation_workflow_caps_virtual_memory_per_process() -> None:
+    """The mutmut step bounds per-process virtual memory so loop mutants cannot OOM the runner."""
+    workflow = (REPO_ROOT / ".github" / "workflows" / "mutation.yml").read_text(encoding="utf-8")
+    step_match = re.search(
+        r"- name: Run mutmut\n(?P<body>.*?)(?:\n\s*- name:|\Z)",
+        workflow,
+        flags=re.DOTALL,
+    )
+    assert step_match is not None, "Run mutmut step not found in .github/workflows/mutation.yml"
+    body = step_match.group("body")
+
+    cap_match = re.search(r"^[ \t]*ulimit[ \t]+-v[ \t]+(\d+)\b", body, flags=re.MULTILINE)
+    assert cap_match is not None, "Run mutmut step must set a virtual memory cap with `ulimit -v`"
+    mutmut_match = re.search(r"\bmutmut[ \t]+run\b", body)
+    assert mutmut_match is not None
+    assert cap_match.start() < mutmut_match.start()
+
+    cap_kib = int(cap_match.group(1))
+    # Must sit above mutmut's stats-collection VmPeak (~2.50 GiB) and keep 4 children under 16 GB.
+    assert 3_000_000 <= cap_kib <= 3_500_000
