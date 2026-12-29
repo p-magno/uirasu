@@ -713,7 +713,7 @@ class TestAnswers:
             (409, {"error": "something_else"}),
             (409, b"[]"),
             (200, b"<html>another site</html>"),
-            (200, b"\xff"),
+            pytest.param((200, b"\xff"), id="(200, not UTF-8)"),
             (200, b"[" * 60_000),
             (200, {"status": "ok"}),
             (201, {"status": "applied"}),

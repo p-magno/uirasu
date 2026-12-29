@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import ast
 import importlib
+import os
 import re
+import subprocess
+import sys
 import tomllib
 from importlib import metadata
 from pathlib import Path
@@ -89,3 +92,29 @@ def test_domain_package_never_imports_pydantic() -> None:
                 assert not node.module.startswith("pydantic"), (
                     f"Forbidden pydantic import in domain module: {py_file}"
                 )
+
+
+@pytest.mark.unit
+@pytest.mark.skipif("MUTANT_UNDER_TEST" in os.environ, reason="mutmut itself collects them again")
+def test_every_test_keeps_its_name_when_pytest_runs_again_in_one_process() -> None:
+    """mutmut lists the tests in its first pytest run and asks for them by name in the next ones."""
+    collect_twice = (
+        "import pytest\n"
+        "class Names:\n"
+        "    def pytest_collection_finish(self, session):\n"
+        "        self.seen = {item.nodeid for item in session.items}\n"
+        "runs = [Names(), Names()]\n"
+        "for run in runs:\n"
+        "    args = ['--collect-only', '-qq', '-p', 'no:cacheprovider', 'tests']\n"
+        "    assert pytest.main(args, plugins=[run]) == 0\n"
+        "print(sorted(runs[0].seen - runs[1].seen))\n"
+    )
+    result = subprocess.run(  # noqa: S603 - fixed command
+        [sys.executable, "-c", collect_twice],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout.splitlines()[-1] == "[]"
