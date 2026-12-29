@@ -62,14 +62,14 @@ def test_mutmut_copies_every_repository_path_the_tests_read() -> None:
     copied = {entry.rstrip("/") for entry in pyproject["tool"]["mutmut"]["also_copy"]}
     # mutmut copies src, tests and pyproject.toml by itself; the read of .git is skipped without it.
     copied |= {"src", "tests", "pyproject.toml", ".git"}
-    from_root = re.compile(r"""(?:\b(?:REPO_)?ROOT|parents\[2\]\)?)\s*/\s*["']([^"'/]+)""")
+    from_root = re.compile(r"""(?:\b(?:REPO_ROOT|ROOT|root)|parents\[2\]\)?)\s*/\s*["']([^"'/]+)""")
     read = {
         name
         for path in (REPO_ROOT / "tests").rglob("*.py")
         for name in from_root.findall(path.read_text(encoding="utf-8"))
     }
 
-    assert "schemas" in read
+    assert {"schemas", "CHANGELOG.md"} <= read
     assert read <= copied, f"add to [tool.mutmut] also_copy: {sorted(read - copied)}"
 
 
