@@ -39,7 +39,12 @@ jobs:
 
       - name: Run mutmut
         id: mutmut
-        run: uv run --locked --no-build --no-sync mutmut run --max-children 4
+        run: |
+          # Cap virtual address space per process (3 GiB) so runaway-loop mutants raise
+          # MemoryError instead of OOM-killing the 16 GB runner across --max-children 4.
+          # Must stay above mutmut's stats-collection VmPeak (~2.50 GiB on Linux).
+          ulimit -v 3145728
+          uv run --locked --no-build --no-sync mutmut run --max-children 4
 
       # The steps below also run after a failed or partial mutmut run (the gate then fails on the
       # unchecked mutants), but not when mutmut never started (checkout or sync failed).
