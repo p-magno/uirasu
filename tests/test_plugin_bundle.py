@@ -82,7 +82,10 @@ def test_mcp_entrypoint_starts_and_lists_tools(tmp_path: Path, absolute: bool) -
     )
 
     async def check() -> None:
-        async with sdk.Client(parameters) as client:
+        from mcp.client.stdio import stdio_client
+
+        # errlog at call time: see test_stdio in tests/integration/test_mcp_server.py.
+        async with sdk.Client(stdio_client(parameters, errlog=sys.stderr)) as client:
             tools = (await client.list_tools()).tools
         assert sorted(tool.name for tool in tools) == sorted(TOOLS)
         for tool in tools:
