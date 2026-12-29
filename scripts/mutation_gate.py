@@ -21,7 +21,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import subprocess
 import sys
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
@@ -124,19 +123,20 @@ def report(tallies: Mapping[str, Tally], diffs: Mapping[str, str] | None = None)
     return "\n".join(lines) + "\n"
 
 
-def _diff(mutant: str) -> str:  # pragma: no cover - needs a real mutmut run
-    shown = subprocess.run(  # noqa: S603 - fixed command, mutant name read from mutmut's own files
-        ["mutmut", "show", mutant],  # noqa: S607 - mutmut comes from the locked environment
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    return shown.stdout
+def _diff(mutant: str, source_file: str) -> str:  # pragma: no cover - needs a real mutmut run
+    # In this process, not one `mutmut show` per survivor: that took a third of the job (15 minutes
+    # for 2,865 survivors). Imported here because only the mutation extra installs mutmut.
+    from mutmut.mutation.diff_apply import get_diff_for_mutant
+
+    try:
+        return get_diff_for_mutant(mutant, path=source_file)
+    except Exception as error:  # a diff that cannot be shown must not cost the score or the report
+        return f"no diff: {error!r}"
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--with-diffs", action="store_true", help="add `mutmut show` per survivor")
+    parser.add_argument("--with-diffs", action="store_true", help="add the diff of each survivor")
     args = parser.parse_args(argv)
     results = read_results(MUTANTS_DIR)
     if not results:
@@ -145,7 +145,8 @@ def main(argv: list[str] | None = None) -> int:
     tallies = tally(results)
     diffs = None
     if args.with_diffs:
-        diffs = {m: _diff(m) for t in tallies.values() for m, _ in t.survivors}
+        source_of = {mutant: source_file for source_file, mutant, _ in results}
+        diffs = {m: _diff(m, source_of[m]) for t in tallies.values() for m, _ in t.survivors}
     text = report(tallies, diffs)
     REPORT_FILE.write_text(text, encoding="utf-8")
     print(text)

@@ -2,8 +2,9 @@ name: Mutation
 
 # Quality pipeline piece 6 (issue #13): weekly and on demand, never on every PR (a full run
 # re-executes the test suite once per mutant). Floors: >= 70% on src/uirasu/domain, >= 50% on the
-# remaining modules, enforced by scripts/mutation_gate.py. Surviving mutants are listed in the job
-# summary and in the report artifact so each one becomes a test or a documented note.
+# remaining modules, enforced by scripts/mutation_gate.py. The mutants run in ten parts, joined by
+# scripts/mutation_merge.py before the score. Surviving mutants are listed in the report artifact so
+# each one becomes a test or a documented note.
 # The Worker (ADR 0055) runs StrykerJS on its route, repository and pure modules, with its unit and
 # Workers-runtime tests (Miniflare, local D1), and the same 70% floor (break threshold).
 
@@ -20,10 +21,17 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  mutmut:
-    name: Mutation score (mutmut)
+  # The mutants are split by the last digit of their number, so every mutant (of any module, now or
+  # later) falls in exactly one part, and each part gets a slice of the slow modules. The parts give
+  # no score: the job below joins them first.
+  mutmut-part:
+    name: Mutants ending in ${{ matrix.digit }} (mutmut)
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false # a part that fails must not cancel the others
+      matrix:
+        digit: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -38,32 +46,75 @@ jobs:
         run: uv sync --locked --no-build --extra mutation
 
       - name: Run mutmut
-        id: mutmut
+        timeout-minutes: 135
+        env:
+          DIGIT: ${{ matrix.digit }}
         run: |
           # Cap virtual address space per process (3 GiB) so runaway-loop mutants raise
           # MemoryError instead of OOM-killing the 16 GB runner across --max-children 4.
           # Must stay above mutmut's stats-collection VmPeak (~2.50 GiB on Linux).
           ulimit -v 3145728
-          uv run --locked --no-build --no-sync mutmut run --max-children 4
+          uv run --locked --no-build --no-sync mutmut run --max-children 4 "*__mutmut_*${DIGIT}"
 
-      # The steps below also run after a failed or partial mutmut run (the gate then fails on the
-      # unchecked mutants), but not when mutmut never started (checkout or sync failed).
+      # Also after a failure or the time limit: what this part did not check stays "not checked",
+      # and the score job fails on it.
+      - name: Upload the results of this part
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-part-${{ matrix.digit }}
+          path: mutants/src/
+          if-no-files-found: error
+          retention-days: 7
+
+  mutmut:
+    name: Mutation score (mutmut)
+    needs: mutmut-part
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up uv and Python
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.11"
+          enable-cache: true
+
+      - name: Sync locked dependencies (with the mutation extra)
+        run: uv sync --locked --no-build --extra mutation
+
+      - name: Download the results of every part
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: mutation-part-*
+          path: mutation-parts
+
+      - name: Join the parts
+        run: uv run --locked --no-build --no-sync python scripts/mutation_merge.py
+
       - name: Export mutmut CI stats
-        if: always() && steps.mutmut.outcome != 'skipped'
         run: uv run --locked --no-build --no-sync mutmut export-cicd-stats
 
+      # Scores all the mutants together, and fails when any of them was not checked.
       - name: Enforce mutation score floors
-        if: always() && steps.mutmut.outcome != 'skipped'
         run: >-
           uv run --locked --no-build --no-sync python scripts/mutation_gate.py --with-diffs
 
-      - name: Publish report in the job summary
-        if: always() && steps.mutmut.outcome != 'skipped'
+      # Only the scores: with every survivor and its diff the report is over the 1 MiB that GitHub
+      # accepts in a summary, and GitHub then drops all of it.
+      - name: Publish the scores in the job summary
+        if: always()
         run: |
-          if [ -f mutation-report.md ]; then cat mutation-report.md >> "$GITHUB_STEP_SUMMARY"; fi
+          if [ -f mutation-report.md ]; then
+            sed '/^### Undetected mutants/q' mutation-report.md >> "$GITHUB_STEP_SUMMARY"
+            echo "Each one, with its diff, is in the mutation-report artifact." >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Upload mutation report artifact
-        if: always() && steps.mutmut.outcome != 'skipped'
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mutation-report
