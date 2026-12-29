@@ -63,9 +63,12 @@ def test_stdio(tmp_path: Path) -> None:
 
     async def check() -> None:
         args = ["-m", "uirasu.mcp", "--database", str(path), "--config", "config/examples"]
-        async with sdk.Client(
-            sdk.StdioServerParameters(command=sys.executable, args=args)
-        ) as client:
+        from mcp.client.stdio import stdio_client
+
+        # The SDK's default errlog is the sys.stderr of its first import, which mutmut's next
+        # pytest run in the same process has already closed.
+        parameters = sdk.StdioServerParameters(command=sys.executable, args=args)
+        async with sdk.Client(stdio_client(parameters, errlog=sys.stderr)) as client:
             tools = (await client.list_tools()).tools
             assert {t.name for t in tools} == {
                 "search_offers",
