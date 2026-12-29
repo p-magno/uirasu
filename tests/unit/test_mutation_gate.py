@@ -144,6 +144,21 @@ def test_main_writes_the_report_and_fails_below_the_floor(
 
 
 @pytest.mark.unit
+def test_main_adds_the_diff_of_each_survivor_from_its_source_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(gate, "_diff", lambda mutant, source: f"- {source}\n+ {mutant}")
+    _write_meta(tmp_path / "mutants", DOMAIN, {"m1": 1, "m2": 0})
+    _write_meta(tmp_path / "mutants", REST, {"r1": 5})
+    assert gate.main(["--with-diffs"]) == 1
+    text = (tmp_path / "mutation-report.md").read_text(encoding="utf-8")
+    assert f"```diff\n- {DOMAIN}\n+ m2\n```" in text
+    assert f"```diff\n- {REST}\n+ r1\n```" in text
+    assert "+ m1" not in text
+
+
+@pytest.mark.unit
 def test_main_passes_at_the_floor(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.chdir(tmp_path)
     _write_meta(tmp_path / "mutants", DOMAIN, {f"m{i}": 1 if i < 7 else 0 for i in range(10)})
