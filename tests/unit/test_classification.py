@@ -181,8 +181,19 @@ class TestFromConfiguration:
 
     def test_example_rules(self) -> None:
         rules = load_config(EXAMPLES).price_bug_rules()
-        assert rules.extreme_discount_percent == Decimal(60)
+        assert rules.extreme_discount_percent == Decimal(90)
         assert rules.signal_in("Preço errado no site!") == "preco errado"
+
+    def test_example_rules_ninety_percent_boundary(self) -> None:
+        rules = load_config(EXAMPLES).price_bug_rules()
+        # 89.9% below 1000.00 (101.00) stays Promotion; 90.0% (100.00) is Possible Price Bug.
+        below = classify_offer(offer("101,00"), rules, reference=brl("1000.00"))
+        assert below.kind is OfferKind.PROMOTION
+        at_limit = classify_offer(offer("100,00"), rules, reference=brl("1000.00"))
+        assert at_limit.kind is OfferKind.POSSIBLE_PRICE_BUG
+        assert at_limit.reasons == (
+            "price 100.00 is 90.0% below the reference 1000.00 (threshold 90%)",
+        )
 
     @pytest.mark.parametrize(
         ("text", "message"),

@@ -38,4 +38,4 @@ Not every low-priced **Offer** should be treated identically. Obvious pricing mi
 
 ## Amendments
 
-- **2026-12-29 (ADR 0117):** added an optional per-store inclusive price ceiling (`store_max_price` in `[price_bug]` of `classification.toml`) to flag **Possible Price Bugs** without a reference price or text signal, kept posts publishing with a warning instead of holding them, and updated the `pt-BR` `price_bug_warning` text to note that the store may cancel the order and refund the amount.
+- **2026-12-29 (ADR 0117):** kept posts publishing with a warning instead of holding them, raised the example extreme-discount threshold from 60% to 90% below reference (owner decision), and proposed an optional per-store inclusive price ceiling (`store_max_price` in `[price_bug]` of `classification.toml`) and updated `pt-BR` `price_bug_warning` text (awaiting owner approval in PR #288).
