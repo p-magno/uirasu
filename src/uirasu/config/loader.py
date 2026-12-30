@@ -505,11 +505,15 @@ class _SourcesFile(_Model):
 
 
 class PriceBugConfig(_Model):
-    """Possible Price Bug triggers: extreme discount, text signals, and optional store ceilings."""
+    """Possible Price Bug triggers: extreme discount, text signals, and optional store ceilings.
+
+    A ceiling in ``store_max_price`` applies only to the ``expensive_product_types`` (ADR 0117).
+    """
 
     extreme_discount_percent: Annotated[ExactDecimal, Field(gt=0, lt=100)]
     signals: tuple[Text, ...] = Field(min_length=1)
     store_max_price: dict[Identifier, PositiveDecimal] = Field(default_factory=dict)
+    expensive_product_types: tuple[Text, ...] = ()
 
     @model_validator(mode="after")
     def _is_valid_for_the_domain(self) -> PriceBugConfig:
@@ -521,6 +525,7 @@ class PriceBugConfig(_Model):
             self.extreme_discount_percent,
             self.signals,
             store_max_price=self.store_max_price,
+            expensive_product_types=self.expensive_product_types,
         )
 
 

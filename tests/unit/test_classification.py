@@ -217,132 +217,255 @@ class TestFromConfiguration:
         assert message in str(caught.value)
 
 
-@pytest.mark.unit
-class TestStoreMaxPriceTrigger:
-    """Optional per-store price ceiling flags Possible Price Bugs without history."""
+TYPES = (
+    "gabinete",
+    "water cooler",
+    "fonte",
+    "monitor",
+    "placa mãe",
+    "placa de vídeo",
+    "ssd",
+    "notebook",
+    "kit fan",
+    "kit ventoinhas",
+)
 
-    def test_at_or_below_store_ceiling_is_a_possible_price_bug(self) -> None:
-        rules = PriceBugRules(
-            Decimal(60),
-            ("bug",),
-            store_max_price={"terabyte": Decimal("5.00"), "pichau": Decimal("5.00")},
-        )
-        for store, price in (("terabyte", "1,40"), ("terabyte", "5,00"), ("pichau", "4,00")):
+
+def ceiling_rules(**ceilings: str) -> PriceBugRules:
+    return PriceBugRules(
+        Decimal(60),
+        ("bug",),
+        store_max_price={store: Decimal(price) for store, price in ceilings.items()},
+        expensive_product_types=TYPES,
+    )
+
+
+@pytest.mark.unit
+class TestStoreCeilingTrigger:
+    """An expensive kind of product at a store's ceiling is a Possible Price Bug (ADR 0117)."""
+
+    def test_below_the_store_ceiling_is_a_possible_price_bug(self) -> None:
+        rules = ceiling_rules(store_a="5.00", store_b="5.00")
+        for store, price in (("store_a", "1,40"), ("store_b", "4,00")):
             result = classify_offer(offer(price, store=store), rules)
             assert result.kind is OfferKind.POSSIBLE_PRICE_BUG
             assert result.exclude_from_baseline is True
             assert result.discount_percent is None
             assert result.reasons == (
                 f"price {Decimal(price.replace(',', '.')):.2f} is at or below the {store} "
-                "ceiling 5.00",
+                "ceiling 5.00 for 'ssd'",
             )
 
+    def test_the_ceiling_itself_is_flagged(self) -> None:
+        rules = ceiling_rules(store_a="5.00")
+        assert classify_offer(offer("5,00", store="store_a"), rules).is_possible_price_bug
+
     def test_above_store_ceiling_is_a_promotion(self) -> None:
-        rules = PriceBugRules(Decimal(60), ("bug",), store_max_price={"terabyte": Decimal("5.00")})
-        result = classify_offer(offer("5,01", store="terabyte"), rules)
+        result = classify_offer(offer("5,01", store="store_a"), ceiling_rules(store_a="5.00"))
         assert result.kind is OfferKind.PROMOTION
         assert result.reasons == ()
 
     def test_other_stores_and_missing_store_are_unaffected(self) -> None:
-        rules = PriceBugRules(Decimal(60), ("bug",), store_max_price={"terabyte": Decimal("5.00")})
-        assert classify_offer(offer("1,00", store="amazon"), rules).kind is OfferKind.PROMOTION
+        rules = ceiling_rules(store_a="5.00")
+        assert classify_offer(offer("1,00", store="store_b"), rules).kind is OfferKind.PROMOTION
         assert classify_offer(offer("1,00"), rules).kind is OfferKind.PROMOTION
 
-    def test_without_store_max_price_behavior_is_unchanged(self) -> None:
-        result = classify_offer(offer("1,00", store="terabyte"), RULES)
-        assert result.kind is OfferKind.PROMOTION
-        assert rules_empty_check(RULES)
+    def test_each_store_has_its_own_ceiling(self) -> None:
+        rules = ceiling_rules(store_a="5.00", store_b="9.00")
+        assert classify_offer(offer("8,00", store="store_a"), rules).kind is OfferKind.PROMOTION
+        assert classify_offer(offer("8,00", store="store_b"), rules).is_possible_price_bug
 
     def test_store_matching_uses_canonical_lowercase_id(self) -> None:
-        rules = PriceBugRules(Decimal(60), ("bug",), store_max_price={"terabyte": Decimal("5.00")})
-        result = classify_offer(offer("1,95", store="Terabyte"), rules)
+        result = classify_offer(offer("1,95", store="Store_A"), ceiling_rules(store_a="5.00"))
         assert result.kind is OfferKind.POSSIBLE_PRICE_BUG
 
-    def test_store_ceiling_combines_with_signal_and_discount_reasons(self) -> None:
-        rules = PriceBugRules(Decimal(60), ("bug",), store_max_price={"terabyte": Decimal("5.00")})
+    @pytest.mark.parametrize(
+        ("title", "product_type"),
+        [
+            ("Gabinete Gamer Aquário Mini Tower", "gabinete"),
+            ("GABINETE GAMER", "gabinete"),
+            ("🔥 Gabinete Gamer", "gabinete"),
+            ("Water Cooler 360mm, Branco", "water cooler"),
+            ("Water-Cooler 360mm", "water cooler"),
+            ("Placa-Mãe B860, DDR5", "placa mãe"),
+            ("PLACA MAE B860", "placa mãe"),
+            ("Placa de Video 8GB", "placa de vídeo"),
+            ("Fonte 1200W, 80 Plus Gold", "fonte"),
+            ("Kit Fan com 3 Unidades", "kit fan"),
+            ("Kit Ventoinhas ARGB, 5x120mm + Controladora", "kit ventoinhas"),
+        ],
+    )
+    def test_the_name_starts_with_an_expensive_type(self, title: str, product_type: str) -> None:
         result = classify_offer(
-            offer("1,95", store="terabyte"),
-            rules,
+            offer("4,00", title, store="store_a"), ceiling_rules(store_a="5.00")
+        )
+        assert result.is_possible_price_bug
+        assert result.reasons == (
+            f"price 4.00 is at or below the store_a ceiling 5.00 for {product_type!r}",
+        )
+
+    @pytest.mark.parametrize(
+        "title",
+        [
+            "Suporte de Placa de Vídeo",
+            "Cooler para Gabinete 120mm",
+            "Base para Notebook",
+            "Cabo para Monitor",
+            "Adaptador para Fonte",
+            "Ventoinha 120mm",
+            "Fan 120mm para Gabinete",
+            "Kit Teclado e Mouse",
+            "Kit com 20 Pontas para Caneta",
+            "Mousepad Gamer",
+            "Mouse para Notebook",
+            "Pasta Térmica",
+            "Fontes Tipográficas, Livro",
+            "Monitoramento Residencial",
+            "Placa de Rede",
+            "Kit",
+        ],
+    )
+    def test_an_accessory_is_never_flagged_by_price(self, title: str) -> None:
+        result = classify_offer(
+            offer("4,00", title, store="store_a"), ceiling_rules(store_a="5.00")
+        )
+        assert result.kind is OfferKind.PROMOTION
+        assert result.reasons == ()
+
+    def test_an_accessory_keeps_the_other_triggers(self) -> None:
+        rules = ceiling_rules(store_a="5.00")
+        by_signal = classify_offer(offer("4,00", "BUG Mousepad", store="store_a"), rules)
+        assert by_signal.reasons == ("pricing-error signal 'bug'",)
+        by_discount = classify_offer(
+            offer("4,00", "Mousepad", store="store_a"), rules, reference=brl("40.00")
+        )
+        assert by_discount.is_possible_price_bug
+
+    def test_store_ceiling_combines_with_signal_and_discount_reasons(self) -> None:
+        result = classify_offer(
+            offer("1,95", store="store_a"),
+            ceiling_rules(store_a="5.00"),
             reference=brl("400.00"),
             extra_text="bug",
         )
         assert result.kind is OfferKind.POSSIBLE_PRICE_BUG
         assert len(result.reasons) == 3
-        assert result.reasons[2] == "price 1.95 is at or below the terabyte ceiling 5.00"
+        assert result.reasons[2] == "price 1.95 is at or below the store_a ceiling 5.00 for 'ssd'"
+
+    def test_without_the_optional_keys_nothing_changes(self) -> None:
+        result = classify_offer(offer("1,00", store="store_a"), RULES)
+        assert result.kind is OfferKind.PROMOTION
+        assert dict(RULES.store_max_price) == {}
+        assert RULES.expensive_product_types == ()
+
+    def test_a_ceiling_without_product_types_is_rejected(self) -> None:
+        # Alone it would either warn about a mouse pad that really costs this or do nothing.
+        with pytest.raises(ValueError, match="expensive_product_types"):
+            PriceBugRules(Decimal(60), ("bug",), store_max_price={"store_a": Decimal("5.00")})
+
+    def test_product_types_without_a_ceiling_do_nothing(self) -> None:
+        # Removing the ceiling is the way to turn the trigger off.
+        rules = PriceBugRules(Decimal(60), ("bug",), expensive_product_types=TYPES)
+        assert classify_offer(offer("0,01", store="store_a"), rules).kind is OfferKind.PROMOTION
 
     @pytest.mark.parametrize(
         "bad",
         [
-            "terabyte",
+            "store_a",
             {"": Decimal("5.00")},
-            {"Terabyte": Decimal("5.00")},
-            {"tera byte": Decimal("5.00")},
-            {"terabyte": Decimal("0")},
-            {"terabyte": Decimal("-1")},
-            {"terabyte": Decimal("NaN")},
-            {"terabyte": 5},
-            {"terabyte": 5.0},
-            {"terabyte": True},
+            {"Store_a": Decimal("5.00")},
+            {"store a": Decimal("5.00")},
+            {"store_a": Decimal("0")},
+            {"store_a": Decimal("-1")},
+            {"store_a": Decimal("NaN")},
+            {"store_a": 5},
+            {"store_a": 5.0},
+            {"store_a": True},
         ],
     )
     def test_invalid_store_max_price_is_rejected(self, bad: object) -> None:
-        with pytest.raises((TypeError, ValueError)):
-            PriceBugRules(Decimal(60), ("bug",), store_max_price=bad)  # type: ignore[arg-type]
+        with pytest.raises((TypeError, ValueError), match="store_max_price"):
+            PriceBugRules(
+                Decimal(60),
+                ("bug",),
+                store_max_price=bad,  # type: ignore[arg-type]
+                expensive_product_types=TYPES,
+            )
 
-    def test_store_max_price_is_immutable_copy(self) -> None:
-        source = {"terabyte": Decimal("5.00")}
-        rules = PriceBugRules(Decimal(60), ("bug",), store_max_price=source)
-        source["pichau"] = Decimal("5.00")
-        assert "pichau" not in rules.store_max_price
+    @pytest.mark.parametrize("bad", ["ssd", ("ssd", ""), ("ssd", " - "), ("ssd", 5)])
+    def test_invalid_product_types_are_rejected(self, bad: object) -> None:
+        with pytest.raises(ValueError, match="expensive_product_types"):
+            PriceBugRules(Decimal(60), ("bug",), expensive_product_types=bad)  # type: ignore[arg-type]
+
+    def test_the_optional_keys_are_immutable_copies(self) -> None:
+        ceilings, types = {"store_a": Decimal("5.00")}, ["ssd"]
+        rules = PriceBugRules(
+            Decimal(60),
+            ("bug",),
+            store_max_price=ceilings,
+            expensive_product_types=types,  # type: ignore[arg-type]
+        )
+        ceilings["store_b"] = Decimal("5.00")
+        types.append("mouse")
+        assert "store_b" not in rules.store_max_price
+        assert rules.expensive_product_types == ("ssd",)
         with pytest.raises(TypeError):
-            rules.store_max_price["amazon"] = Decimal("1.00")  # type: ignore[index]
+            rules.store_max_price["store_b"] = Decimal("1.00")  # type: ignore[index]
 
     def test_price_bug_rules_remain_hashable(self) -> None:
         assert isinstance(hash(RULES), int)
-        with_ceilings = PriceBugRules(
-            Decimal(60), ("bug",), store_max_price={"terabyte": Decimal("5.00")}
-        )
-        assert isinstance(hash(with_ceilings), int)
+        assert isinstance(hash(ceiling_rules(store_a="5.00")), int)
         assert RULES in {RULES}
 
-    def test_from_classification_toml_with_optional_store_max_price(self, tmp_path: Path) -> None:
+    @staticmethod
+    def _load(tmp_path: Path, lines: str) -> PriceBugRules:
         target = tmp_path / "config"
         shutil.copytree(EXAMPLES, target)
         (target / "classification.toml").write_text(
-            "[price_bug]\n"
-            'extreme_discount_percent = "60"\n'
-            'signals = ["bug"]\n'
-            'store_max_price = { terabyte = "5.00", pichau = "5.00" }\n',
+            '[price_bug]\nextreme_discount_percent = "60"\nsignals = ["bug"]\n' + lines,
             encoding="utf-8",
         )
-        rules = load_config(target).price_bug_rules()
-        assert rules.store_max_price == {
-            "terabyte": Decimal("5.00"),
-            "pichau": Decimal("5.00"),
-        }
+        return load_config(target).price_bug_rules()
+
+    def test_from_classification_toml(self, tmp_path: Path) -> None:
+        rules = self._load(
+            tmp_path,
+            'store_max_price = { store_a = "5.00", store_b = "7.50" }\n'
+            'expensive_product_types = ["placa de vídeo", "kit fan"]\n',
+        )
+        assert rules.store_max_price == {"store_a": Decimal("5.00"), "store_b": Decimal("7.50")}
+        assert rules.expensive_product_types == ("placa de vídeo", "kit fan")
+        assert classify_offer(
+            offer("5,00", "Placa de Video 8GB", store="store_a"), rules
+        ).is_possible_price_bug
 
     @pytest.mark.parametrize(
-        ("line", "message"),
+        ("lines", "message"),
         [
-            ("store_max_price = { terabyte = 5.0 }\n", "as strings"),
-            ('store_max_price = { terabyte = "0" }\n', "greater than 0"),
-            ('store_max_price = { "Tera Byte" = "5.00" }\n', "pattern"),
+            ("store_max_price = { store_a = 5.0 }\n", "as strings"),
+            ('store_max_price = { store_a = "0" }\n', "greater than 0"),
+            ('store_max_price = { "Store A" = "5.00" }\n', "pattern"),
+            ('store_max_price = { store_a = "5.00" }\n', "needs expensive_product_types"),
+            (
+                'store_max_price = { store_a = "5.00" }\nexpensive_product_types = []\n',
+                "needs expensive_product_types",
+            ),
+            ('expensive_product_types = ["---"]\n', "needs letters or digits"),
         ],
     )
-    def test_invalid_store_max_price_in_toml(self, tmp_path: Path, line: str, message: str) -> None:
-        target = tmp_path / "config"
-        shutil.copytree(EXAMPLES, target)
-        (target / "classification.toml").write_text(
-            '[price_bug]\nextreme_discount_percent = "60"\nsignals = ["bug"]\n' + line,
-            encoding="utf-8",
-        )
+    def test_invalid_optional_keys_in_toml(self, tmp_path: Path, lines: str, message: str) -> None:
         with pytest.raises(ConfigError, match=r"^classification\.toml: ") as caught:
-            load_config(target)
+            self._load(tmp_path, lines)
         assert message in str(caught.value)
 
-
-def rules_empty_check(rules: PriceBugRules) -> bool:
-    return dict(rules.store_max_price) == {}
+    def test_the_commented_example_is_valid(self, tmp_path: Path) -> None:
+        """The optional lines of the public example work when someone uncomments them."""
+        text = (EXAMPLES / "classification.toml").read_text(encoding="utf-8")
+        block = text.split("# store_max_price", 1)[1].split("\n\n", 1)[0]
+        lines = "# store_max_price" + block
+        rules = self._load(tmp_path, "\n".join(x[2:] for x in lines.splitlines()) + "\n")
+        assert rules.store_max_price
+        assert rules.expensive_product_types
 
 
 @pytest.mark.unit

@@ -9,8 +9,9 @@ instead of silently testing nothing.
 
 The cases cover the rules that move money or decide what gets published: exact Net Margin with
 every cost, its percentage on the purchase price, and both minimums (ADR 0004, ADR 0028);
-currency safety in Money; both Possible Price Bug triggers, its warning, and its exclusion from
-the price baseline; seller reliability, where missing data is ``unreported`` and ``caution``
+currency safety in Money; the Possible Price Bug triggers, its warning, and its exclusion from
+the price baseline, where a store ceiling counts only for a name that starts with an expensive
+product type (ADR 0117); seller reliability, where missing data is ``unreported`` and ``caution``
 blocks automatic resale alerts (ADR 0005); and routing, where a ``personal`` Destination never gets
 an Affiliate Link, a Source that did not opt in never reaches a public channel (ADR 0006), and the
 general channel gets only Great Deals, with exact Great Deal thresholds (ADR 0030) and a
@@ -507,6 +508,48 @@ CATALOG = [
         "src/uirasu/domain/classification.py",
         "if ceiling is not None and offer.price.amount <= ceiling:",
         "if ceiling is not None and offer.price.amount < ceiling:",
+        ("tests/unit/test_classification.py",),
+    ),
+    Defect(
+        "the ceiling of one store applies to every store",
+        "src/uirasu/domain/classification.py",
+        "return self.store_max_price.get(store.strip().lower())",
+        "return next(iter(self.store_max_price.values()))",
+        ("tests/unit/test_classification.py",),
+    ),
+    Defect(
+        "an accessory is a price bug because an expensive type is anywhere in its name",
+        "src/uirasu/domain/classification.py",
+        "if words[: len(phrase)] == phrase",
+        "if _contains(words, phrase)",
+        ("tests/unit/test_classification.py",),
+    ),
+    Defect(
+        "any kit is a price bug: only the first word of the type is compared",
+        "src/uirasu/domain/classification.py",
+        "if words[: len(phrase)] == phrase",
+        "if words[:1] == phrase[:1]",
+        ("tests/unit/test_classification.py",),
+    ),
+    Defect(
+        "a longer word that starts like an expensive type counts as the type",
+        "src/uirasu/domain/classification.py",
+        "if words[: len(phrase)] == phrase",
+        "if ' '.join(words).startswith(' '.join(phrase))",
+        ("tests/unit/test_classification.py",),
+    ),
+    Defect(
+        "a cheap accessory at the store ceiling is a price bug: the type is not required",
+        "src/uirasu/domain/classification.py",
+        "if product_type is not None:",
+        "if True:",
+        ("tests/unit/test_classification.py",),
+    ),
+    Defect(
+        "a store ceiling without product types loads and does nothing",
+        "src/uirasu/domain/classification.py",
+        "if cleaned and not type_words:",
+        "if False:",
         ("tests/unit/test_classification.py",),
     ),
     Defect(

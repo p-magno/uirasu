@@ -1,12 +1,16 @@
 """Promotion vs. Possible Price Bug classification (ADR 0004, ADR 0005).
 
-An Offer is a **Possible Price Bug** when either:
+An Offer is a **Possible Price Bug** when any of these holds:
 
 - its price is at least the configured extreme-discount percentage below a reference price (the
-  historical median from ``v0.2.0``, or a Curated Item's expected resale price), or
+  historical median from ``v0.2.0``, or a Curated Item's expected resale price);
 - its text carries an explicit pricing-error signal (``"bug"``, ``"promobug"``, ``"price error"``,
   configured in ``classification.toml``), matched as whole words with accents and case folded,
-  in the title, the payment terms, or the source text, each field on its own (never the coupon).
+  in the title, the payment terms, or the source text, each field on its own (never the coupon); or
+- its store has a configured price ceiling (``store_max_price``), its price is at or below it, and
+  its title **starts** with one of the ``expensive_product_types`` (ADR 0117), as whole words with
+  accents and case folded. Only the start counts: a "Suporte de Placa de Vídeo" is a cheap bracket,
+  not a video card. Both keys are optional, and without them this trigger does not exist.
 
 Otherwise it is a **Promotion**. A Possible Price Bug is excluded from future historical baselines,
 so one outlier never poisons anomaly detection. Its alert carries a cancellation-risk warning (the
@@ -20,7 +24,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import ROUND_DOWN, Decimal
@@ -58,6 +62,18 @@ def _words(text: str) -> tuple[str, ...]:
 def _contains(words: tuple[str, ...], phrase: tuple[str, ...]) -> bool:
     size = len(phrase)
     return any(words[i : i + size] == phrase for i in range(len(words) - size + 1))
+
+
+def _phrases(name: str, phrases: Iterable[str]) -> tuple[tuple[str, tuple[str, ...]], ...]:
+    """Each configured phrase with its words; ``name`` is the key an error points at."""
+    if isinstance(phrases, str):
+        raise ValueError(f"{name} must be a collection of phrases, not one string.")
+    compiled = []
+    for phrase in phrases:
+        if not isinstance(phrase, str) or not (words := _words(phrase)):
+            raise ValueError(f"every phrase of {name} needs letters or digits, got {phrase!r}.")
+        compiled.append((phrase, words))
+    return tuple(compiled)
 
 
 class PerkKind(StrEnum):
@@ -110,7 +126,11 @@ class PriceBugRules:
     store_max_price: Mapping[str, Decimal] = field(
         default_factory=lambda: _EMPTY_CEILINGS, hash=False
     )
+    expensive_product_types: tuple[str, ...] = ()
     _signal_words: tuple[tuple[str, tuple[str, ...]], ...] = field(
+        init=False, repr=False, compare=False
+    )
+    _type_words: tuple[tuple[str, tuple[str, ...]], ...] = field(
         init=False, repr=False, compare=False
     )
 
@@ -124,16 +144,10 @@ class PriceBugRules:
                 "extreme_discount_percent must be a Decimal between 0 and 100 (exclusive), "
                 f"got {self.extreme_discount_percent!r}."
             )
-        if isinstance(self.signals, str):
-            raise ValueError("signals must be a collection of phrases, not one string.")
-        signals = tuple(self.signals)
-        if not signals:
+        signal_words = _phrases("signals", self.signals)
+        if not signal_words:
             raise ValueError("signals must have at least one phrase.")
-        compiled = []
-        for signal in signals:
-            if not isinstance(signal, str) or not _words(signal):
-                raise ValueError(f"every signal needs letters or digits, got {signal!r}.")
-            compiled.append((signal, _words(signal)))
+        type_words = _phrases("expensive_product_types", self.expensive_product_types)
         if not isinstance(self.store_max_price, Mapping):
             raise TypeError("store_max_price must be a mapping from store id to Decimal.")
         cleaned: dict[str, Decimal] = {}
@@ -152,9 +166,16 @@ class PriceBugRules:
                     f"store_max_price[{store_id!r}] must be a positive Decimal, got {ceiling!r}."
                 )
             cleaned[store_id] = ceiling
-        object.__setattr__(self, "signals", signals)
+        if cleaned and not type_words:
+            raise ValueError(
+                "store_max_price needs expensive_product_types: a ceiling alone cannot tell a "
+                "pricing mistake from a cheap accessory."
+            )
+        object.__setattr__(self, "signals", tuple(signal for signal, _ in signal_words))
         object.__setattr__(self, "store_max_price", MappingProxyType(cleaned))
-        object.__setattr__(self, "_signal_words", tuple(compiled))
+        object.__setattr__(self, "expensive_product_types", tuple(kind for kind, _ in type_words))
+        object.__setattr__(self, "_signal_words", signal_words)
+        object.__setattr__(self, "_type_words", type_words)
 
     def signal_in(self, text: str) -> str | None:
         """The first configured signal found in ``text``, or ``None``."""
@@ -166,6 +187,11 @@ class PriceBugRules:
         if store is None or not self.store_max_price:
             return None
         return self.store_max_price.get(store.strip().lower())
+
+    def expensive_type_of(self, title: str) -> str | None:
+        """The configured product type ``title`` starts with, or ``None``."""
+        words = _words(title)
+        return next((t for t, phrase in self._type_words if words[: len(phrase)] == phrase), None)
 
 
 @dataclass(frozen=True, slots=True)
@@ -241,9 +267,12 @@ def classify_offer(
             break
     ceiling = rules.ceiling_for(offer.store)
     if ceiling is not None and offer.price.amount <= ceiling:
-        store_id = offer.store.strip().lower() if offer.store is not None else ""
-        reasons.append(
-            f"price {offer.price.amount} is at or below the {store_id} ceiling {ceiling}"
-        )
+        product_type = rules.expensive_type_of(offer.title)
+        if product_type is not None:
+            store_id = offer.store.strip().lower() if offer.store is not None else ""
+            reasons.append(
+                f"price {offer.price.amount} is at or below the {store_id} ceiling {ceiling} "
+                f"for {product_type!r}"
+            )
     kind = OfferKind.POSSIBLE_PRICE_BUG if reasons else OfferKind.PROMOTION
     return OfferClassification(kind=kind, reasons=tuple(reasons), discount_percent=discount)
