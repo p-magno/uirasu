@@ -286,6 +286,14 @@ class TestStoreMaxPriceTrigger:
         with pytest.raises(TypeError):
             rules.store_max_price["amazon"] = Decimal("1.00")  # type: ignore[index]
 
+    def test_price_bug_rules_remain_hashable(self) -> None:
+        assert isinstance(hash(RULES), int)
+        with_ceilings = PriceBugRules(
+            Decimal(60), ("bug",), store_max_price={"terabyte": Decimal("5.00")}
+        )
+        assert isinstance(hash(with_ceilings), int)
+        assert RULES in {RULES}
+
     def test_from_classification_toml_with_optional_store_max_price(self, tmp_path: Path) -> None:
         target = tmp_path / "config"
         shutil.copytree(EXAMPLES, target)

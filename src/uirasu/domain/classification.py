@@ -107,7 +107,9 @@ class PriceBugRules:
 
     extreme_discount_percent: Decimal
     signals: tuple[str, ...]
-    store_max_price: Mapping[str, Decimal] = field(default_factory=lambda: _EMPTY_CEILINGS)
+    store_max_price: Mapping[str, Decimal] = field(
+        default_factory=lambda: _EMPTY_CEILINGS, hash=False
+    )
     _signal_words: tuple[tuple[str, tuple[str, ...]], ...] = field(
         init=False, repr=False, compare=False
     )
