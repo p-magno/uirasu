@@ -6,14 +6,14 @@ so ``/parar`` or a block stops delivery at once without deleting any watch.
 
 A post whose store link was not opened (``UncheckedPost``, ADR 0116) has its own switch, closed
 unless given, and leaves no trace: no receipt, no stored Offer. What a subscriber was already told
-is kept in memory for ``unchecked_window``, so the same deal in several groups is one alert, and a
-restart may repeat it.
+is kept in memory for ``unchecked_window`` while that switch is open, so the same deal in several
+groups is one alert. A restart may repeat it.
 """
 
 import asyncio
 import logging
 import re
-from collections import Counter
+from collections import Counter, deque
 from collections.abc import Callable, Coroutine, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
@@ -59,8 +59,10 @@ class SubscriberDelivery:
     # The switch of alerts without a checked link (ADR 0116): closed unless one is given.
     unchecked: Callable[[], bool] | None = None
     unchecked_window: timedelta = timedelta(hours=6)
-    # What each owner was told, and when: in memory only, so a restart may repeat an alert.
-    _told: dict[str, list[tuple[datetime, Offer]]] = field(default_factory=dict, init=False)
+    # What each owner was told: in memory only, so a restart may repeat an alert. ``_expiry`` holds
+    # the same entries in the order they were sent, to drop the old ones without a search.
+    _told: dict[str, deque[Offer]] = field(default_factory=dict, init=False)
+    _expiry: deque[tuple[datetime, str]] = field(default_factory=deque, init=False)
     _pending: dict[tuple[str, str, str], asyncio.Task[None]] = field(
         default_factory=dict, init=False
     )
@@ -91,15 +93,23 @@ class SubscriberDelivery:
         except Exception:
             return False
 
+    def _forget_expired(self, now: datetime) -> None:
+        while self._expiry and now - self._expiry[0][0] >= self.unchecked_window:
+            _, owner = self._expiry.popleft()
+            self._told[owner].popleft()
+            if not self._told[owner]:
+                del self._told[owner]
+
     def _already_told(self, owner: str, offer: Offer, now: datetime) -> bool:
-        return any(
-            now - at < self.unchecked_window and same_deal(offer, told)
-            for at, told in self._told.get(owner, ())
-        )
+        self._forget_expired(now)
+        return any(same_deal(offer, told) for told in self._told.get(owner, ()))
 
     def _remember(self, owner: str, offer: Offer, now: datetime) -> None:
-        recent = [t for t in self._told.get(owner, ()) if now - t[0] < self.unchecked_window]
-        self._told[owner] = [*recent, (now, offer)]
+        if not self.unchecked_open():
+            return  # switched off, nothing reads it
+        self._forget_expired(now)
+        self._told.setdefault(owner, deque()).append(offer)
+        self._expiry.append((now, owner))
 
     def destination(self, owner: str) -> Destination | None:
         """The owner's private Destination now; never an operator target (``reserved``)."""
@@ -161,6 +171,8 @@ class SubscriberDelivery:
         for match, destination in self._addressed(offer, niche):
             if post_url is None:
                 return "unchecked post of a private channel, not alerted"
+            if self._already_told(match.recipient, offer, engine.clock()):
+                continue  # a known repeat would only delay the queue
             key = (source, post_id, f"unchecked {match.recipient}")
             if key not in self._pending:
                 self._start(
@@ -257,7 +269,7 @@ class SubscriberDelivery:
             )
 
         def allowed() -> bool:
-            # Asked right before sending: another group may have told the owner meanwhile.
+            # Asked again right before sending: another group may have told the owner meanwhile.
             return self.unchecked_open() and not self._already_told(
                 match.recipient, match.offer, engine.clock()
             )

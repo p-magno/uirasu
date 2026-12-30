@@ -73,7 +73,8 @@ sends no event for a list.
 **The same deal.** Two posts are the same deal when they have the same whole price and all the identifying words of one
 title are in the other. Groups write the same product in different ways, so a few repeats remain; a looser rule
 silenced different products. The memory is kept for each subscriber and starts when the alert was delivered: a
-failed one does not silence the next group.
+failed one does not silence the next group. A known repeat never enters the sending queue, and what expired is dropped for
+everybody, also for a subscriber who left. While the switch is off, nothing is remembered.
 
 **The same product with a checked link.** The checked alert always goes out, even after an unchecked one, because it
 brings the store link. An unchecked one is not sent when the checked one was delivered in the last six hours.
@@ -88,5 +89,7 @@ and the address are read again right before sending.
 - On 661 saved posts labelled with the right answer, 93 of the 96 that should alert did, all with the right price, and
   none of the others did. Two of the three missed ones are lists. With the six-hour memory those 93 become 42 messages.
 - The alert is not a stored publication: it is never edited, so it does not show that the deal ended.
+- When the switch is turned on, the engine does not know the checked alerts it sent before, so an unchecked alert may
+  repeat one of them.
 - The switch is read for each post and again before each send, so turning it off stops new alerts at once,
   without a restart.
