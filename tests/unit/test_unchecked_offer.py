@@ -238,6 +238,9 @@ class TestOffersSeveralProducts:
     def test_one_product_is_not(self, text: str) -> None:
         assert not offers_several_products(text)
 
+    def test_a_link_before_any_price_is_not_an_offer(self) -> None:
+        assert not offers_several_products("Lojas: meli.la/1abc\nMouse R$ 35\nmeli.la/2abc")
+
     def test_a_price_and_its_link_on_the_same_line_count(self) -> None:
         text = "Mouse R$ 35 https://meli.la/1abc\nFonte R$ 440 meli.la/2abc"
         assert offers_several_products(text)

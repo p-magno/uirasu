@@ -301,6 +301,17 @@ def test_who_gets_no_alert(world: World, event: UncheckedPost) -> None:
     assert (world.reached, uses) == ([], [])
 
 
+@pytest.mark.parametrize(("niche", "told"), [("hardware", 2), ("fashion", 1)])
+def test_the_niche_of_the_watch_is_respected(world: World, niche: str, told: int) -> None:
+    fields = {"name": "Só nicho", "required_words": ["nimbus"], "niches": [niche]}
+    watch = world.watches.list("bia")[0]
+    world.watches.pause("bia", watch.id, expected_revision=watch.revision)
+    world.watches.create("bia", fields, request_id="second")
+    world.handle(unchecked())
+    assert len(world.reached) == told
+    assert world.recorder.of("ana")[0].niche == "#hardware"
+
+
 def test_a_private_channel_has_no_address_so_nobody_is_told(world: World) -> None:
     world.handle(unchecked(public=False))
     assert world.reached == []
@@ -444,6 +455,12 @@ def test_after_a_restart_the_alert_may_repeat(world: World) -> None:
     assert len(world.recorder.of("ana")) == 2
 
 
+def test_another_deal_in_between_does_not_erase_the_memory(world: World) -> None:
+    other = unchecked("43", title="SSD Zeta 2TB")
+    world.handle(unchecked(), other, unchecked("44"), other)
+    assert len(world.recorder.of("ana")) == 2
+
+
 def test_what_one_subscriber_was_told_does_not_silence_another(world: World) -> None:
     bia = world.watches.list("bia")[0]
     paused = world.watches.pause("bia", bia.id, expected_revision=bia.revision)
@@ -492,6 +509,15 @@ def test_the_memory_does_not_grow_for_ever(world: World) -> None:
         world.handle(unchecked(str(hour + 1), title=f"SSD Acme Modelo{hour} 1TB"))
     assert len(world.recorder.of("ana")) == 3
     assert sum(len(told) for told in world.subscribers._told.values()) == 2  # one per subscriber
+
+
+def test_each_alert_leaves_one_line_in_the_log(
+    world: World, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level("INFO")
+    world.handle(unchecked(), unchecked("43"))
+    sent = [vars(r) for r in caplog.records if r.getMessage() == "unchecked alert sent"]
+    assert [(line["source"], line["post_id"]) for line in sent] == [("example", "42")] * 2
 
 
 def test_no_text_of_the_post_goes_to_the_logs(
