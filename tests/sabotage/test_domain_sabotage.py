@@ -77,6 +77,10 @@ _PURCHASE_TESTS = (
     "tests/unit/test_purchase_policy.py",
     "tests/property/test_purchase_policy_properties.py",
 )
+_PRICE_MARK_TESTS = (
+    "tests/integration/test_price_mark.py",
+    "tests/property/test_price_mark_properties.py",
+)
 _COUPON_TESTS = ("tests/unit/test_coupon.py", "tests/property/test_coupon_properties.py")
 _SUBSCRIBER_WATCH_TESTS = (
     "tests/unit/test_subscriber_watch.py",
@@ -573,7 +577,7 @@ CATALOG = [
         "src/uirasu/domain/classification.py",
         "kind=OfferKind.POSSIBLE_PRICE_BUG if reasons else OfferKind.PROMOTION,",
         "kind=OfferKind.POSSIBLE_PRICE_BUG if reasons or marks else OfferKind.PROMOTION,",
-        ("tests/property/test_price_mark_properties.py",),
+        _PRICE_MARK_TESTS,
     ),
     Defect(
         "a price mark gives no warning and enters the baseline",
@@ -685,14 +689,14 @@ CATALOG = [
         "src/uirasu/app/engine.py",
         "if reference is None and classification.kind is OfferKind.PROMOTION:",
         "if reference is None and not classification.is_possible_price_bug:",
-        ("tests/property/test_price_mark_properties.py",),
+        _PRICE_MARK_TESTS,
     ),
     Defect(
         "a price mark alone is a Great Deal",
         "src/uirasu/domain/great_deal.py",
         "if classification.kind is OfferKind.POSSIBLE_PRICE_BUG:",
         "if classification.is_possible_price_bug:",
-        ("tests/property/test_price_mark_properties.py",),
+        _PRICE_MARK_TESTS,
     ),
     Defect(
         "purchase policy buys at a price that only has the mark",
@@ -918,7 +922,7 @@ CATALOG = [
         "src/uirasu/app/engine.py",
         "if reference is None and classification.kind is OfferKind.PROMOTION:",
         "if classification.kind is OfferKind.PROMOTION:",
-        ("tests/integration/test_hybrid_radar.py",),
+        ("tests/integration/test_price_mark.py",),
     ),
     Defect(
         "a curated resale that is a price bug loses the cancellation warning",

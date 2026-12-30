@@ -194,6 +194,15 @@ def test_the_anomaly_radar_keeps_running_and_carries_the_warning() -> None:
     assert [m.warnings for _, m in plain.recorder.published] == [(RECEIPT,), ()]
 
 
+def test_a_curated_item_never_takes_the_anomaly_path_even_when_its_history_is_read() -> None:
+    curated = "https://www.amazon.com.br/dp/B0EXAMPLE1"
+    world = World(config(HISTORY))
+    world.seed(*["900.00"] * 6, url=curated)
+    # Half its median, but with no margin over its own resale price: not an opportunity.
+    world.handle(post("SSD Kingston NV2 1TB", "450,00", url=curated))
+    assert world.recorder.reached() == [("public-hardware", AlertKind.PROMOTION)]
+
+
 @pytest.mark.parametrize(
     "changes",
     [

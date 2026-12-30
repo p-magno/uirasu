@@ -304,6 +304,19 @@ class Engine:
             history=history,
         )
 
+    def _anomaly(
+        self, offer: Offer, seller: SellerReliability, history: Sequence[PriceObservation]
+    ) -> PriceAnomaly | None:
+        if self._anomaly_rules is None or self._lookback is None:
+            return None
+        window = _since(history, offer.observed_at - self._lookback)
+        return detect_anomaly(offer, window, self._anomaly_rules, seller)
+
+    def _drop_history(self, offer: Offer, decision: _Decision) -> tuple[PriceObservation, ...]:
+        """The price history the Great Deal price drop reads (ADR 0069); empty when it is off."""
+        drop = self._policy.price_drop
+        return () if drop is None else _since(decision.history, offer.observed_at - drop.lookback)
+
     def _read_history(
         self, offer: Offer, twins: Sequence[StoredOffer], *, curated: bool
     ) -> tuple[PriceObservation, ...]:
@@ -325,19 +338,6 @@ class Engine:
             offer.product_key, offer.price.currency, since=offer.observed_at - longest
         )
         return tuple(o for o in history if not self._is_twin(o, twins))
-
-    def _anomaly(
-        self, offer: Offer, seller: SellerReliability, history: Sequence[PriceObservation]
-    ) -> PriceAnomaly | None:
-        if self._anomaly_rules is None or self._lookback is None:
-            return None
-        window = _since(history, offer.observed_at - self._lookback)
-        return detect_anomaly(offer, window, self._anomaly_rules, seller)
-
-    def _drop_history(self, offer: Offer, decision: _Decision) -> tuple[PriceObservation, ...]:
-        """The price history the Great Deal price drop reads (ADR 0069); empty when it is off."""
-        drop = self._policy.price_drop
-        return () if drop is None else _since(decision.history, offer.observed_at - drop.lookback)
 
     def _find_twins(self, offer: Offer) -> tuple[StoredOffer, ...]:
         """The posts of the same deal that went only to the owner before ``offer`` (ADR 0111).
