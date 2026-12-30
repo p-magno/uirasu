@@ -22,12 +22,13 @@ from uirasu.app.retry import RetryPolicy
 from uirasu.app.runner import run_once
 from uirasu.config.loader import load_config
 from uirasu.demo import DEFAULT_CONFIG
+from uirasu.domain.great_deal import SourceComment
 from uirasu.domain.offer import RawOffer
 from uirasu.domain.routing import Destination
 from uirasu.ports.feature_flags import FLAG_COUPONS, FLAG_PHOTO_PREVIEW
 from uirasu.ports.ops_alerts import AlertSeverity
 from uirasu.ports.publisher import AlertMessage
-from uirasu.ports.source import SourceEvent, SourcePost
+from uirasu.ports.source import NewComments, SourceEvent, SourcePost, UncheckedPost
 
 pytestmark = pytest.mark.unit
 
@@ -294,6 +295,37 @@ def test_runner_feeds_ops_watcher_on_transient_failures_and_success() -> None:
     ok_report = asyncio.run(run_once(_ScriptedSource(make_post("3")), ok_engine, watcher=watcher))
     assert ok_report.handled == 1
     assert asyncio.run(watcher.check_silence(now=DAYTIME + timedelta(minutes=35))) is True
+
+
+def test_an_unchecked_post_is_no_sign_that_the_publisher_works() -> None:
+    """Nothing was published, so it neither ends a silence nor forgives failures (ADR 0116)."""
+
+    class Watcher:
+        def __init__(self) -> None:
+            self.calls: list[str] = []
+
+        def record_activity(self, source: str) -> None:
+            self.calls.append(f"activity {source}")
+
+        def record_component_ok(self, component: str) -> None:
+            self.calls.append(f"ok {component}")
+
+    raw = RawOffer("SSD Acme Nimbus 1TB", "299,90", "example", DAYTIME)
+    unchecked = UncheckedPost("example", "42", DAYTIME, raw, "https://t.me/canal_exemplo/42")
+    engine = Engine(
+        config=load_config(DEFAULT_CONFIG),
+        publishers={"terminal": _AlwaysTimeoutPublisher()},
+        offers=InMemoryOfferRepository(),
+        clock=lambda: DAYTIME,
+    )
+    watcher = Watcher()
+    source = _ScriptedSource(unchecked, unchecked)
+    report = asyncio.run(run_once(source, engine, watcher=watcher))  # type: ignore[arg-type]
+    assert report.handled == 2
+    assert watcher.calls == []
+    comments = NewComments("example", "42", DAYTIME, (SourceComment(DAYTIME, "comprei"),))
+    asyncio.run(run_once(_ScriptedSource(comments), engine, watcher=watcher))  # type: ignore[arg-type]
+    assert watcher.calls == ["activity example", "ok publisher"]
 
 
 def test_shadow_store_handles_corrupted_lines_and_persist_oserror(tmp_path: Path) -> None:
