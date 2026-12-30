@@ -324,23 +324,22 @@ def test_a_post_without_a_checked_link_needs_its_own_flag(world):
         owner, {"name": "Cooler", "required_words": ["cooler"]}, request_id="r"
     )
 
-    def deliver_unchecked(post: str) -> None:
+    def deliver_unchecked(post: str, price: str) -> None:
         async def run():
-            raw = RawOffer(title="Water Cooler", price="199,90", source="example", observed_at=T0)
+            raw = RawOffer(title="Water Cooler", price=price, source="example", observed_at=T0)
             url = f"https://t.me/canal_exemplo/{post}"
             await engine.handle(UncheckedPost("example", post, T0, raw, url))
             await engine.subscribers.drain()
 
         asyncio.run(run())
 
-    deliver_unchecked("1")
+    deliver_unchecked("1", "199,90")
     assert publisher.sent == []
     flags.flags[FLAG_UNCHECKED_ALERTS] = True
-    deliver_unchecked("2")
+    deliver_unchecked("2", "189,90")
     assert len(publisher.sent) == 1
     flags.flags[FLAG_WATCH_CHAT] = False  # the pilot's switch closes this one too
-    engine.subscribers._told.clear()
-    deliver_unchecked("3")
+    deliver_unchecked("3", "179,90")
     assert len(publisher.sent) == 1
 
 

@@ -111,6 +111,11 @@ APP_DEFECTS = {
         + "                SourcePost(event.source, event.post_id, event.posted_at, event.offer)\n"
         + "            )\n",
     ),
+    "it is traced as an offer": (
+        ENGINE,
+        HANDLED,
+        '            with trace("offer", telemetry=self.telemetry):\n    ' + HANDLED,
+    ),
     "a receipt is stored": (
         DELIVERY,
         '_log.info("unchecked alert sent"',
@@ -180,15 +185,39 @@ APP_DEFECTS = {
     ),
     "one second too long": (
         DELIVERY,
-        "now - at < self.unchecked_window and",
-        "now - at <= self.unchecked_window and",
+        "now - self._expiry[0][0] >= self.unchecked_window",
+        "now - self._expiry[0][0] > self.unchecked_window",
     ),
     "one subscriber silences another": (
         DELIVERY,
-        "for at, told in self._told.get(owner, ())",
-        "for everyone in self._told.values() for at, told in everyone",
+        "for told in self._told.get(owner, ())",
+        "for everyone in self._told.values() for told in everyone",
     ),
-    "the memory only grows": (DELIVERY, " if now - t[0] < self.unchecked_window]", "]"),
+    "nothing expires": (
+        DELIVERY,
+        "while self._expiry and now",
+        "while False and now",
+    ),
+    "cleaned only when an unchecked post comes": (
+        DELIVERY,
+        "        self._forget_expired(now)\n        self._told.setdefault",
+        "        self._told.setdefault",
+    ),
+    "a key stays for who left": (
+        DELIVERY,
+        "            if not self._told[owner]:\n",
+        "            if False:\n",
+    ),
+    "remembered while switched off": (
+        DELIVERY,
+        "        if not self.unchecked_open():\n            return  # switched off",
+        "        if False:\n            return  # switched off",
+    ),
+    "a known repeat waits in the queue": (
+        DELIVERY,
+        "            if self._already_told(match.recipient, offer, engine.clock()):\n",
+        "            if False:\n",
+    ),
     "remembered before it was sent": (DELIVERY, SENT + REMEMBER, REMEMBER + SENT),
     "a checked alert is not remembered": (
         DELIVERY,
