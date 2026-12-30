@@ -20,11 +20,13 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import ROUND_DOWN, Decimal
 from enum import StrEnum
 from fractions import Fraction
+from types import MappingProxyType
 
 from uirasu.domain.money import CurrencyMismatchError, Money
 from uirasu.domain.offer import Offer
@@ -43,6 +45,8 @@ __all__ = [
 _HUNDRED = Decimal(100)
 # Apostrophes stay inside words, so "Bug's Life" is not the signal "bug".
 _WORD_RE = re.compile(r"[a-z0-9]+(?:'[a-z0-9]+)*")
+_STORE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+_EMPTY_CEILINGS: Mapping[str, Decimal] = MappingProxyType({})
 
 
 def _words(text: str) -> tuple[str, ...]:
@@ -103,6 +107,7 @@ class PriceBugRules:
 
     extreme_discount_percent: Decimal
     signals: tuple[str, ...]
+    store_max_price: Mapping[str, Decimal] = _EMPTY_CEILINGS
     _signal_words: tuple[tuple[str, tuple[str, ...]], ...] = field(
         init=False, repr=False, compare=False
     )
@@ -127,13 +132,38 @@ class PriceBugRules:
             if not isinstance(signal, str) or not _words(signal):
                 raise ValueError(f"every signal needs letters or digits, got {signal!r}.")
             compiled.append((signal, _words(signal)))
+        if not isinstance(self.store_max_price, Mapping):
+            raise TypeError("store_max_price must be a mapping from store id to Decimal.")
+        cleaned: dict[str, Decimal] = {}
+        for store_id, ceiling in self.store_max_price.items():
+            if not isinstance(store_id, str) or not _STORE_ID_RE.match(store_id):
+                raise ValueError(
+                    f"store_max_price key must be a lowercase store identifier, got {store_id!r}."
+                )
+            if (
+                isinstance(ceiling, bool)
+                or not isinstance(ceiling, Decimal)
+                or not ceiling.is_finite()
+                or ceiling <= Decimal(0)
+            ):
+                raise ValueError(
+                    f"store_max_price[{store_id!r}] must be a positive Decimal, got {ceiling!r}."
+                )
+            cleaned[store_id] = ceiling
         object.__setattr__(self, "signals", signals)
+        object.__setattr__(self, "store_max_price", MappingProxyType(cleaned))
         object.__setattr__(self, "_signal_words", tuple(compiled))
 
     def signal_in(self, text: str) -> str | None:
         """The first configured signal found in ``text``, or ``None``."""
         words = _words(text)
         return next((s for s, phrase in self._signal_words if _contains(words, phrase)), None)
+
+    def ceiling_for(self, store: str | None) -> Decimal | None:
+        """Configured per-store ceiling for ``store`` (case-insensitive), or ``None``."""
+        if store is None or not self.store_max_price:
+            return None
+        return self.store_max_price.get(store.strip().lower())
 
 
 @dataclass(frozen=True, slots=True)
@@ -207,5 +237,11 @@ def classify_offer(
         if signal is not None:
             reasons.append(f"pricing-error signal {signal!r}")
             break
+    ceiling = rules.ceiling_for(offer.store)
+    if ceiling is not None and offer.price.amount <= ceiling:
+        store_id = offer.store.strip().lower() if offer.store is not None else ""
+        reasons.append(
+            f"price {offer.price.amount} is at or below the {store_id} ceiling {ceiling}"
+        )
     kind = OfferKind.POSSIBLE_PRICE_BUG if reasons else OfferKind.PROMOTION
     return OfferClassification(kind=kind, reasons=tuple(reasons), discount_percent=discount)

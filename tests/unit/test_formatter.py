@@ -102,7 +102,7 @@ class TestPhase1:
         assert message.price == "R$ 9,90"
         assert message.seller == "Atenção: vendedor com reputação abaixo do mínimo"
         assert message.warnings == (
-            "Possível bug de preço: a loja pode cancelar o pedido.",
+            "Possível bug de preço: a loja pode cancelar o pedido e devolver o valor.",
             "Só revenda depois que o produto chegar fisicamente.",
         )
 
@@ -440,7 +440,9 @@ class TestWatchAlerts:
             price_bug=True,
         )
         assert msg_no_cap.details == ("Alerta: Nike Air Force 1",)
-        assert msg_no_cap.warnings == ("Possível bug de preço: a loja pode cancelar o pedido.",)
+        assert msg_no_cap.warnings == (
+            "Possível bug de preço: a loja pode cancelar o pedido e devolver o valor.",
+        )
 
     def test_rejects_mismatched_watch_arguments(self) -> None:
         matched = self._match()
@@ -470,7 +472,7 @@ def test_a_resale_alert_for_a_price_bug_carries_the_cancellation_warning() -> No
         bought, kind=AlertKind.RESALE_OPPORTUNITY, link=LINK, resale=opportunity, price_bug=True
     )
     assert message.warnings == (
-        "Possível bug de preço: a loja pode cancelar o pedido.",
+        "Possível bug de preço: a loja pode cancelar o pedido e devolver o valor.",
         "Só revenda depois que o produto chegar fisicamente.",
     )
 

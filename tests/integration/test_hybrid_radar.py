@@ -147,7 +147,7 @@ def test_a_curated_resale_that_is_also_a_price_bug_carries_the_bug_warning() -> 
     url = "https://www.amazon.com.br/dp/B0EXAMPLE1"
     handle(eng, SourcePost("example", "1", T0, raw("PROMOBUG SSD Kingston NV2 1TB", "100,00", url)))
     resale = out.getvalue().split("[resale_opportunity] ==")[1].split("\n\n")[0]
-    assert "! Possível bug de preço: a loja pode cancelar o pedido." in resale
+    assert "! Possível bug de preço: a loja pode cancelar o pedido e devolver o valor." in resale
     assert "! Só revenda depois que o produto chegar fisicamente." in resale
 
 

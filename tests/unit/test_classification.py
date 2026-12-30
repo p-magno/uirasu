@@ -207,6 +207,126 @@ class TestFromConfiguration:
 
 
 @pytest.mark.unit
+class TestStoreMaxPriceTrigger:
+    """Optional per-store price ceiling flags Possible Price Bugs without history."""
+
+    def test_at_or_below_store_ceiling_is_a_possible_price_bug(self) -> None:
+        rules = PriceBugRules(
+            Decimal(60),
+            ("bug",),
+            store_max_price={"terabyte": Decimal("5.00"), "pichau": Decimal("5.00")},
+        )
+        for store, price in (("terabyte", "1,40"), ("terabyte", "5,00"), ("pichau", "4,00")):
+            result = classify_offer(offer(price, store=store), rules)
+            assert result.kind is OfferKind.POSSIBLE_PRICE_BUG
+            assert result.exclude_from_baseline is True
+            assert result.discount_percent is None
+            assert result.reasons == (
+                f"price {Decimal(price.replace(',', '.')):.2f} is at or below the {store} "
+                "ceiling 5.00",
+            )
+
+    def test_above_store_ceiling_is_a_promotion(self) -> None:
+        rules = PriceBugRules(Decimal(60), ("bug",), store_max_price={"terabyte": Decimal("5.00")})
+        result = classify_offer(offer("5,01", store="terabyte"), rules)
+        assert result.kind is OfferKind.PROMOTION
+        assert result.reasons == ()
+
+    def test_other_stores_and_missing_store_are_unaffected(self) -> None:
+        rules = PriceBugRules(Decimal(60), ("bug",), store_max_price={"terabyte": Decimal("5.00")})
+        assert classify_offer(offer("1,00", store="amazon"), rules).kind is OfferKind.PROMOTION
+        assert classify_offer(offer("1,00"), rules).kind is OfferKind.PROMOTION
+
+    def test_without_store_max_price_behavior_is_unchanged(self) -> None:
+        result = classify_offer(offer("1,00", store="terabyte"), RULES)
+        assert result.kind is OfferKind.PROMOTION
+        assert rules_empty_check(RULES)
+
+    def test_store_matching_uses_canonical_lowercase_id(self) -> None:
+        rules = PriceBugRules(Decimal(60), ("bug",), store_max_price={"terabyte": Decimal("5.00")})
+        result = classify_offer(offer("1,95", store="Terabyte"), rules)
+        assert result.kind is OfferKind.POSSIBLE_PRICE_BUG
+
+    def test_store_ceiling_combines_with_signal_and_discount_reasons(self) -> None:
+        rules = PriceBugRules(Decimal(60), ("bug",), store_max_price={"terabyte": Decimal("5.00")})
+        result = classify_offer(
+            offer("1,95", store="terabyte"),
+            rules,
+            reference=brl("400.00"),
+            extra_text="bug",
+        )
+        assert result.kind is OfferKind.POSSIBLE_PRICE_BUG
+        assert len(result.reasons) == 3
+        assert result.reasons[2] == "price 1.95 is at or below the terabyte ceiling 5.00"
+
+    @pytest.mark.parametrize(
+        "bad",
+        [
+            "terabyte",
+            {"": Decimal("5.00")},
+            {"Terabyte": Decimal("5.00")},
+            {"tera byte": Decimal("5.00")},
+            {"terabyte": Decimal("0")},
+            {"terabyte": Decimal("-1")},
+            {"terabyte": Decimal("NaN")},
+            {"terabyte": 5},
+            {"terabyte": 5.0},
+            {"terabyte": True},
+        ],
+    )
+    def test_invalid_store_max_price_is_rejected(self, bad: object) -> None:
+        with pytest.raises((TypeError, ValueError)):
+            PriceBugRules(Decimal(60), ("bug",), store_max_price=bad)  # type: ignore[arg-type]
+
+    def test_store_max_price_is_immutable_copy(self) -> None:
+        source = {"terabyte": Decimal("5.00")}
+        rules = PriceBugRules(Decimal(60), ("bug",), store_max_price=source)
+        source["pichau"] = Decimal("5.00")
+        assert "pichau" not in rules.store_max_price
+        with pytest.raises(TypeError):
+            rules.store_max_price["amazon"] = Decimal("1.00")  # type: ignore[index]
+
+    def test_from_classification_toml_with_optional_store_max_price(self, tmp_path: Path) -> None:
+        target = tmp_path / "config"
+        shutil.copytree(EXAMPLES, target)
+        (target / "classification.toml").write_text(
+            "[price_bug]\n"
+            'extreme_discount_percent = "60"\n'
+            'signals = ["bug"]\n'
+            'store_max_price = { terabyte = "5.00", pichau = "5.00" }\n',
+            encoding="utf-8",
+        )
+        rules = load_config(target).price_bug_rules()
+        assert rules.store_max_price == {
+            "terabyte": Decimal("5.00"),
+            "pichau": Decimal("5.00"),
+        }
+
+    @pytest.mark.parametrize(
+        ("line", "message"),
+        [
+            ("store_max_price = { terabyte = 5.0 }\n", "as strings"),
+            ('store_max_price = { terabyte = "0" }\n', "greater than 0"),
+            ('store_max_price = { "Tera Byte" = "5.00" }\n', "pattern"),
+        ],
+    )
+    def test_invalid_store_max_price_in_toml(self, tmp_path: Path, line: str, message: str) -> None:
+        target = tmp_path / "config"
+        shutil.copytree(EXAMPLES, target)
+        (target / "classification.toml").write_text(
+            '[price_bug]\nextreme_discount_percent = "60"\nsignals = ["bug"]\n' + line,
+            encoding="utf-8",
+        )
+        with pytest.raises(ConfigError, match=r"^classification\.toml: ") as caught:
+            load_config(target)
+        assert message in str(caught.value)
+
+
+def rules_empty_check(rules: PriceBugRules) -> bool:
+    return dict(rules.store_max_price) == {}
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize("percent", [Decimal("0.5"), Decimal("99.9")])
 def test_thresholds_just_inside_the_limits_are_valid(percent: Decimal) -> None:
     assert PriceBugRules(percent, ("bug",)).extreme_discount_percent == percent

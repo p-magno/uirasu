@@ -6,6 +6,9 @@
 [price_bug]
 extreme_discount_percent = "60"
 signals = ["bug", "promobug", "price error", "pricing error", "erro de preco", "preco errado"]
+# Optional: offers at or below these per-store ceilings are marked as Possible Price Bugs even
+# without price history (store ids match uirasu's canonical retailer ids, ADR 0117).
+# store_max_price = { retailer_a = "5.00" }
 
 # Perks are identified before price parsing. Use specific whole phrases.
 [perks]
