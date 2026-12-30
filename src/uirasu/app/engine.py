@@ -15,6 +15,9 @@
   same steps but reaches only the owner's personal Destinations: never a channel, a subscriber or
   the enrichment model. When the same product and price then comes with a good title, that one is
   still published, and the owner's message is taken over instead of sent twice.
+- **Unchecked post (ADR 0116):** a post whose store link was not opened is compared with the
+  subscribers' own price alerts and nothing else. It is not stored, deduplicated, priced, routed or
+  enriched, so nothing that reads those ever sees it.
 - **New comments:** add them to the post's comments; when they make the Offer a Great Deal (the
   community signal), route again and publish only to the Destinations it adds.
 
@@ -62,7 +65,7 @@ from uirasu.domain.coupon import (
 )
 from uirasu.domain.great_deal import SourceComment
 from uirasu.domain.money import MARKET_BR, Market
-from uirasu.domain.niche import UNCATEGORIZED, fill_uncategorized
+from uirasu.domain.niche import UNCATEGORIZED, NicheAssignment, fill_uncategorized
 from uirasu.domain.offer import Deduplicator, Offer, OfferError, OfferNormalizer, offer_is_product
 from uirasu.domain.resale import ResaleOpportunity, find_resale_opportunities
 from uirasu.domain.routing import AlertKind, Destination
@@ -240,7 +243,7 @@ class Engine:
         elif isinstance(event, PostText):
             await self._on_text(event)
         elif isinstance(event, UncheckedPost):
-            return  # accepted from a Source, read by nothing yet (ADR 0116)
+            self._on_unchecked(event)
         else:
             raise TypeError(f"expected a Source event, got {type(event).__name__}.")
 
@@ -271,14 +274,7 @@ class Engine:
             elif anomaly is not None:
                 suppressed = anomaly
         alerts.append((AlertKind(classification.kind.value), None))
-        assigned = self._niches.classify(offer.title)
-        if assigned.is_uncategorized and offer.suggested_niche is not None:
-            assigned = fill_uncategorized(assigned, offer.suggested_niche, self._niche_ids)
-            if assigned.is_uncategorized:
-                _log.warning(
-                    "suggested niche is not in the taxonomy, ignored",
-                    extra={"source": offer.source, "suggested_niche": offer.suggested_niche},
-                )
+        assigned = self._assign_niche(offer)
         niche = assigned.niche
         watch_matches = find_watch_matches(offer, self._watches, niche=niche)
         return _Decision(
@@ -291,6 +287,17 @@ class Engine:
             suppressed_anomaly=suppressed,
             twins=twins,
         )
+
+    def _assign_niche(self, offer: Offer) -> NicheAssignment:
+        assigned = self._niches.classify(offer.title)
+        if assigned.is_uncategorized and offer.suggested_niche is not None:
+            assigned = fill_uncategorized(assigned, offer.suggested_niche, self._niche_ids)
+            if assigned.is_uncategorized:
+                _log.warning(
+                    "suggested niche is not in the taxonomy, ignored",
+                    extra={"source": offer.source, "suggested_niche": offer.suggested_niche},
+                )
+        return assigned
 
     def _anomaly(
         self, offer: Offer, seller: SellerReliability, twins: Sequence[StoredOffer]
@@ -396,6 +403,34 @@ class Engine:
                     f"{event.source}/{event.post_id}: destination {destination.id} "
                     f"rejected perk ({error.reason})"
                 )
+
+    def _on_unchecked(self, event: UncheckedPost) -> None:
+        """Compare a post known only by its text with the personal alerts, and nothing else.
+
+        Everything a public message, the storefront, a baseline price or the enrichment model reads
+        comes from the repositories, the deduplicator, the Router or the dispatcher. None of them
+        may be used here (ADR 0116): nobody checked the product, the price or the seller.
+        """
+        if self.subscribers is None or not self.subscribers.unchecked_open():
+            return
+        raw = event.offer
+        if isinstance(raw.title, str) and classify_perk(raw.title, self.config.perks):
+            return  # a Perk is not a priced product: a checked one alerts no subscriber either
+        try:
+            offer = self._normalizer.normalize(raw)
+        except OfferError as error:
+            raise MalformedPostError(str(error)) from error
+        reason = self.subscribers.dispatch_unchecked(
+            self,
+            event.source,
+            event.post_id,
+            offer,
+            self._assign_niche(offer).niche,
+            classify_offer(offer, self._rules).is_possible_price_bug,
+            event.post_url,
+        )
+        if reason is not None:
+            self._note(f"{event.source}/{event.post_id}: {reason}")
 
     async def _on_post(self, event: SourcePost) -> None:
         raw = event.offer
