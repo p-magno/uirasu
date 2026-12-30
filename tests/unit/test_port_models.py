@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import io
-from datetime import UTC, datetime
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal
 from types import MappingProxyType
 
@@ -18,7 +19,7 @@ from uirasu.domain.offer import RawOffer
 from uirasu.domain.routing import AlertKind, Destination, DestinationKind
 from uirasu.ports.offer_repository import Publication, PublishedAlert
 from uirasu.ports.publisher import AlertMessage, PublicationNotFoundError
-from uirasu.ports.source import NewComments, SourcePost
+from uirasu.ports.source import NewComments, SourcePost, UncheckedPost
 
 T0 = datetime(2026, 12, 12, 12, 0, tzinfo=UTC)
 RAW = RawOffer(title="SSD", price="299,90", source="example", observed_at=T0)
@@ -76,6 +77,42 @@ class TestSourceEvents:
 
     def test_comments_become_a_tuple(self) -> None:
         assert NewComments("example", "42", T0, [COMMENT]).comments == (COMMENT,)
+
+    @pytest.mark.parametrize("post_url", [None, "https://t.me/canal_exemplo/42"])
+    def test_a_post_without_a_checked_link(self, post_url: str | None) -> None:
+        brasilia = datetime(2026, 12, 12, 9, 0, tzinfo=timezone(timedelta(hours=-3)))
+        post = UncheckedPost("example", "42", brasilia, RAW, post_url)
+        assert (post.post_url, post.offer, post.posted_at.tzinfo) == (post_url, RAW, UTC)
+        assert post.posted_at == T0
+
+    @pytest.mark.parametrize(
+        ("kwargs", "message"),
+        [
+            ({"source": "Example"}, "source"),
+            ({"post_id": ""}, "post_id"),
+            ({"posted_at": datetime(2026, 12, 12)}, "posted_at"),
+            ({"offer": {"title": "SSD"}}, "RawOffer"),
+            ({"source": "other"}, "does not match"),
+            # A link that was opened makes an ordinary post, never this one.
+            ({"offer": replace(RAW, url="https://example.com/p/1")}, "url must be None"),
+            ({"post_url": ""}, "public post"),
+            ({"post_url": "https://t.me/c/123/42"}, "public post"),
+            ({"post_url": "https://example.com/p/1"}, "public post"),
+        ],
+    )
+    def test_invalid_post_without_a_checked_link(
+        self, kwargs: dict[str, object], message: str
+    ) -> None:
+        base: dict[str, object] = {
+            "source": "example",
+            "post_id": "42",
+            "posted_at": T0,
+            "offer": RAW,
+            "post_url": "https://t.me/canal_exemplo/42",
+        }
+        base.update(kwargs)
+        with pytest.raises(ValueError, match=message):
+            UncheckedPost(**base)  # type: ignore[arg-type]
 
 
 @pytest.mark.unit

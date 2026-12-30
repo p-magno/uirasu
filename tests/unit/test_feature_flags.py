@@ -22,6 +22,7 @@ from uirasu.ports.feature_flags import (
     FLAG_COUPONS,
     FLAG_LLM_ENRICHMENT,
     FLAG_PHOTO_PREVIEW,
+    FLAG_UNCHECKED_ALERTS,
     FLAG_WATCH_CHAT,
     SAFE_MITIGATION_FLAGS,
     FeatureFlagPort,
@@ -342,3 +343,10 @@ def test_posthog_watch_chat_flag_fails_closed() -> None:
     assert adapter.is_enabled(FLAG_COUPONS) is True  # other flags keep the cached value
     assert asyncio.run(adapter.refresh()) is True
     assert adapter.is_enabled(FLAG_WATCH_CHAT) is True
+
+
+def test_unchecked_alerts_are_off_until_posthog_answers() -> None:
+    adapter = PostHogFeatureFlags(project_api_key="phc_1234567890123456")
+    assert FLAG_UNCHECKED_ALERTS in FAIL_CLOSED_FLAGS
+    assert FLAG_UNCHECKED_ALERTS not in SAFE_MITIGATION_FLAGS
+    assert adapter.is_enabled(FLAG_UNCHECKED_ALERTS, default=True) is False
