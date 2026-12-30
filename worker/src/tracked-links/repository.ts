@@ -66,7 +66,8 @@ const OFFER_COLUMNS =
  * Options for a link: its Offer, the start of the period, its Destination and the enabled stores as
  * a JSON array. The stores are filtered here, before the limit, so that Offers of a store that is
  * not enabled never use it up. The conditions on kind and tracked_code are those of the index
- * (migration 0003).
+ * (migration 0003). The list has no room for a warning, so an Offer that carries one, such as a
+ * Promotion whose price looks like a mistake (ADR 0117), is not an option.
  */
 export const SELECT_CANDIDATES = `
   SELECT ${OFFER_COLUMNS}, l.store, l.code, l.affiliate_url AS affiliateUrl
@@ -75,7 +76,7 @@ export const SELECT_CANDIDATES = `
     AND o.first_seen_at > ?2
     AND o.destination_id = ?3
     AND o.tracked_store IN (SELECT value FROM json_each(?4))
-    AND o.tracked_code IS NOT NULL AND o.kind = 'promotion'
+    AND o.tracked_code IS NOT NULL AND o.kind = 'promotion' AND o.warnings = '[]'
   ORDER BY o.first_seen_at DESC
   LIMIT ${String(MAX_CANDIDATES)}`;
 

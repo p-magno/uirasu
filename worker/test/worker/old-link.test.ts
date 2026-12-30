@@ -58,6 +58,7 @@ async function pushOther(
       link,
       preview_url: `https://shop.example/${code}`,
       tracked_link: { store: "example-shop", code },
+      warnings: [],
       ...changes,
     },
     now,
@@ -294,6 +295,10 @@ describe("similar options", () => {
     [
       "a Possible Price Bug, whose warning the list has no room for",
       { kind: "possible_price_bug" },
+    ],
+    [
+      "a Promotion with a warning, for the same reason",
+      { warnings: ["Possível bug de preço: pode ser erro do anúncio."] },
     ],
     ["a Coupon", { kind: "coupon" }],
     ["a Perk", { kind: "perk" }],

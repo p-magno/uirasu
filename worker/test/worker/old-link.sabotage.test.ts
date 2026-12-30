@@ -68,6 +68,15 @@ describe("old Tracked Link sabotage", () => {
     expect(await (await visit("/shop/oldoldol")).text()).not.toMatch(/newnewne|evil/);
   });
 
+  it("an Offer whose price looks like a mistake is not offered without its warning", async () => {
+    await store("oldoldol", OLD);
+    await store("newnewne", NEW, { title: "Outro" });
+    const list = async () => await (await visit("/shop/oldoldol")).text();
+    expect(await list()).toContain("newnewne");
+    await env.DB.exec(`UPDATE offers SET warnings = '["Aviso"]' WHERE publication_id = 'newnewne'`);
+    expect(await list()).not.toContain("newnewne");
+  });
+
   it("a hostile text of the product or of an option stays text", async () => {
     await store("oldoldol", OLD, { title: HOSTILE });
     await store("newnewne", NEW, { title: `${HOSTILE} novo` });
