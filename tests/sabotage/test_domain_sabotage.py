@@ -496,6 +496,20 @@ CATALOG = [
         ("tests/unit/test_classification.py",),
     ),
     Defect(
+        "per-store price bug ceilings are ignored",
+        "src/uirasu/domain/classification.py",
+        "ceiling = rules.ceiling_for(offer.store)",
+        "ceiling = None",
+        ("tests/unit/test_classification.py",),
+    ),
+    Defect(
+        "a price exactly at the store ceiling is not flagged as a price bug",
+        "src/uirasu/domain/classification.py",
+        "if ceiling is not None and offer.price.amount <= ceiling:",
+        "if ceiling is not None and offer.price.amount < ceiling:",
+        ("tests/unit/test_classification.py",),
+    ),
+    Defect(
         "a personal destination passes through the affiliator (self-referral)",
         "src/uirasu/domain/routing.py",
         "        if affiliate_link is not None:\n            raise SelfReferralError(",
