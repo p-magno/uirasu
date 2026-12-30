@@ -30,9 +30,9 @@ from uirasu.config.loader import load_config
 from uirasu.demo import DEFAULT_CONFIG
 from uirasu.domain.offer import RawOffer
 from uirasu.formatting.watch_chat_texts import PT_BR_CHAT as T
-from uirasu.ports.feature_flags import FLAG_WATCH_CHAT
+from uirasu.ports.feature_flags import FLAG_UNCHECKED_ALERTS, FLAG_WATCH_CHAT
 from uirasu.ports.publisher import RecipientBlockedError
-from uirasu.ports.source import SourcePost
+from uirasu.ports.source import SourcePost, UncheckedPost
 from uirasu.ports.subscribers import SubscriberRegistry
 
 pytestmark = pytest.mark.integration
@@ -311,6 +311,37 @@ def test_join_create_alert_stop_and_block(world):
     assert api.sent()[-1]["text"].startswith(T.WELCOME_BACK)
     deliver(engine, "p6")
     assert len(publisher.sent) == 3
+
+
+def test_a_post_without_a_checked_link_needs_its_own_flag(world):
+    from uirasu.app.subscriber_watches import SubscriberWatches
+    from uirasu.domain.money import MARKET_BR
+
+    engine, intake, _api, flags, publisher = world
+    flags.flags[FLAG_WATCH_CHAT] = True
+    owner = intake.pilot.registry.join(ANA, now=T0).owner
+    SubscriberWatches(intake.store, MARKET_BR, lambda: T0).create(
+        owner, {"name": "Cooler", "required_words": ["cooler"]}, request_id="r"
+    )
+
+    def deliver_unchecked(post: str) -> None:
+        async def run():
+            raw = RawOffer(title="Water Cooler", price="199,90", source="example", observed_at=T0)
+            url = f"https://t.me/canal_exemplo/{post}"
+            await engine.handle(UncheckedPost("example", post, T0, raw, url))
+            await engine.subscribers.drain()
+
+        asyncio.run(run())
+
+    deliver_unchecked("1")
+    assert publisher.sent == []
+    flags.flags[FLAG_UNCHECKED_ALERTS] = True
+    deliver_unchecked("2")
+    assert len(publisher.sent) == 1
+    flags.flags[FLAG_WATCH_CHAT] = False  # the pilot's switch closes this one too
+    engine.subscribers._told.clear()
+    deliver_unchecked("3")
+    assert len(publisher.sent) == 1
 
 
 def test_a_replayed_update_has_one_effect(world):
