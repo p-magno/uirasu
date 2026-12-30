@@ -25,6 +25,7 @@ TEXT_GUARDS = (
 APP_GUARDS = (
     "tests/integration/test_unchecked_post.py",
     "tests/integration/test_watch_chat_intake.py",
+    "tests/unit/test_ops_watcher.py",
 )
 
 pytestmark = [
@@ -43,6 +44,7 @@ TEXTS = "formatting/texts_pt_br.py"
 ENGINE = "app/engine.py"
 DELIVERY = "app/subscriber_delivery.py"
 INTAKE = "app/watch_chat_intake.py"
+RUNNER = "app/runner.py"
 
 HANDLED = "            self._on_unchecked(event)\n"
 DISPATCH = "        reason = self.subscribers.dispatch_unchecked(\n"
@@ -113,6 +115,16 @@ APP_DEFECTS = {
         DELIVERY,
         '_log.info("unchecked alert sent"',
         'engine.offers.get(*key[:2])\n            _log.info("unchecked alert sent"',
+    ),
+    "it hides a silence and forgives the publisher": (
+        RUNNER,
+        "if not isinstance(event, UncheckedPost):",
+        "if event is not None:",
+    ),
+    "no event counts as activity": (
+        RUNNER,
+        "if not isinstance(event, UncheckedPost):",
+        "if isinstance(event, UncheckedPost):",
     ),
     # Who may be told.
     "a doubtful title": (
@@ -187,6 +199,11 @@ APP_DEFECTS = {
         DELIVERY,
         "build, self._open, record)",
         "build, lambda: not self._already_told(match.recipient, offer, engine.clock()), record)",
+    ),
+    "the ordinary path takes an offer without a link": (
+        DELIVERY,
+        "        if offer.url is None:\n            return\n        link = offer.url.value\n",
+        '        link = offer.url.value if offer.url else "https://example.com"\n',
     ),
     "one key for the two alerts of a post": (
         DELIVERY,
