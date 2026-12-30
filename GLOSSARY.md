@@ -49,7 +49,7 @@ A legitimate discounted **Offer** whose price reflects an intentional retailer s
 _Avoid_: Normal deal, discount, sale
 
 **Possible Price Bug**:
-An **Offer** exhibiting an extreme price drop relative to reference pricing or carrying an explicit pricing-error signal; it carries cancellation risk and is excluded from historical baseline calculations.
+An **Offer** exhibiting an extreme price drop relative to reference pricing, carrying an explicit pricing-error signal, or, where configured, selling an expensive kind of product for next to nothing in a listed store (ADR 0117); it carries cancellation risk and is excluded from historical baseline calculations.
 _Avoid_: Glitch, error fare, promobug, mistake
 
 **Net Margin**:

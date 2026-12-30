@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Decided
 
+- ADR 0117 (amends ADR 0005): an Offer that looks like a pricing mistake is published with a warning, never held; the extreme discount is 90% below the reference instead of 60%; and an expensive kind of product at or below a ceiling of its store may be flagged without any price history.
 - ADR 0114 (#137): the owner receives the doubtful Offers in a channel only for them, each with the reason, for a trial period.
 - ADR 0113 (#66, #67): purchasing starts with one-tap alerts and Shadow Purchases; Nubank para IAs is the next channel to evaluate, and AliExpress is no longer the first one (amends ADRs 0017 and 0018). The owner approves every payment.
 - ADR 0112 (#141): after a period, a Tracked Link opens a page with the original product and similar current options; it never redirects to another product, and it says that its links are affiliate links.
@@ -59,6 +60,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The `pt-BR` warning of a **Possible Price Bug** now says that the store may also refund the order, and the example `extreme_discount_percent` goes from `"60"` to `"90"` (ADR 0117).
 - Dependencies: Vitest and its Istanbul coverage provider move to 5.1 in the Worker, `sonarqube-scan-action` to 9.0.0, `upload-pages-artifact` to 5.0.1, and Hypothesis, Ruff and MkDocs Material to their latest releases. TypeScript stays on 6 because `typescript-eslint` supports `<6.1.0`, and the container stays on Python 3.13 because CI does not test 3.15.
 - Without a state file, the runner keeps the price history in memory, so `[great_deals.price_drop]` and the anomaly detector work in the demo too.
 - The niche tag of an alert is in the market language (`#perifericos`, `#moda`), from a per-locale table; a Niche with no tag in that language gets none, never its English id (ADR 0032).
@@ -71,6 +73,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Optional trigger for a **Possible Price Bug** in `[price_bug]` of `classification.toml` (ADR 0117): an Offer whose name starts with one of `expensive_product_types` is flagged at or below the `store_max_price` of its store, even with no price history. Without the two keys nothing changes; a ceiling without types is a configuration error.
 - `PurchasePolicy` (part of #66, ADR 0017): fixed rules that say whether a **Resale Opportunity** may be bought (minimum **Net Margin**, caps per purchase, day, month and available capital, allowed retailers, `verified` seller, no **Possible Price Bug**, no repeat, quantity 1), naming every rule that failed. Nothing uses it yet and nothing is bought.
 - **A channel only for doubtful Offers (#137, ADR 0114):** a Routing Rule with `marked_only = true` applies only to an Offer marked `personal_only`, and `personal_only_reason` tells the owner in the message why the title is doubtful. Without them, routing and messages do not change. In every configuration, a personal and a public Destination with the same publisher and target are now refused.
 - **Storefront Worker, signed push (#142, ADR 0110):** `POST /api/offers` takes the whole Offer in a signed request and keeps only its newest revision; the contract, examples and signature vectors are in `schemas/storefront-push/`. The Worker entry point now exports only its handlers, without which the Workers runtime did not start.

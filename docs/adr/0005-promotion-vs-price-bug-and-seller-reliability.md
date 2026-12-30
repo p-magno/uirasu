@@ -38,4 +38,4 @@ Not every low-priced **Offer** should be treated identically. Obvious pricing mi
 
 ## Amendments
 
-- **2026-12-29 (ADR 0117):** kept posts publishing with a warning instead of holding them, raised the example extreme-discount threshold from 60% to 90% below reference (owner decision), and proposed an optional per-store inclusive price ceiling (`store_max_price` in `[price_bug]` of `classification.toml`) and updated `pt-BR` `price_bug_warning` text (awaiting owner approval in PR #288).
+- **2026-12-30 (ADR 0117):** posts keep being published with a warning instead of being held; the example extreme-discount threshold goes from 60% to 90% below the reference; the `pt-BR` warning also says that the store may refund the order; and an optional third trigger flags an expensive kind of product at or below a price ceiling of its store (`store_max_price` and `expensive_product_types` in `[price_bug]` of `classification.toml`).
