@@ -37,6 +37,10 @@ VERIFIED = SellerReliability(ReliabilityLevel.VERIFIED, "official store")
 CAUTION = SellerReliability(ReliabilityLevel.CAUTION, "rating 4.0 below floor 4.5")
 UNREPORTED = SellerReliability(ReliabilityLevel.UNREPORTED, "no seller data")
 FORMATTER = Formatter()
+PRICE_BUG = (
+    "Possível bug de preço: pode ser erro do anúncio, ou a loja pode cancelar e devolver o valor. "
+    "Confira no site."
+)
 
 
 def offer(price: str = "299,90", coupon: str | None = "NV2OFF") -> Offer:
@@ -102,7 +106,7 @@ class TestPhase1:
         assert message.price == "R$ 9,90"
         assert message.seller == "Atenção: vendedor com reputação abaixo do mínimo"
         assert message.warnings == (
-            "Possível bug de preço: a loja pode cancelar o pedido e devolver o valor.",
+            PRICE_BUG,
             "Só revenda depois que o produto chegar fisicamente.",
         )
 
@@ -440,9 +444,7 @@ class TestWatchAlerts:
             price_bug=True,
         )
         assert msg_no_cap.details == ("Alerta: Nike Air Force 1",)
-        assert msg_no_cap.warnings == (
-            "Possível bug de preço: a loja pode cancelar o pedido e devolver o valor.",
-        )
+        assert msg_no_cap.warnings == (PRICE_BUG,)
 
     def test_rejects_mismatched_watch_arguments(self) -> None:
         matched = self._match()
@@ -472,9 +474,57 @@ def test_a_resale_alert_for_a_price_bug_carries_the_cancellation_warning() -> No
         bought, kind=AlertKind.RESALE_OPPORTUNITY, link=LINK, resale=opportunity, price_bug=True
     )
     assert message.warnings == (
-        "Possível bug de preço: a loja pode cancelar o pedido e devolver o valor.",
+        PRICE_BUG,
         "Só revenda depois que o produto chegar fisicamente.",
     )
+
+
+@pytest.mark.unit
+class TestPriceBugWarning:
+    """One phrase, in the channel and in a personal alert (ADR 0117)."""
+
+    CAPTION = 1024  # Telegram's limit for the caption of a photo, in UTF-16 units
+
+    @staticmethod
+    def _offer(letter: str) -> Offer:
+        title = ("Placa " + letter * 300)[:300]  # the longest title and coupon an Offer takes
+        return replace(offer("4,90", coupon=letter * 300), title=title)
+
+    @staticmethod
+    def _units(message: AlertMessage) -> int:
+        """The lines of a caption: the link is a button, and the store shares the niche line."""
+        lines = [message.title, message.price, message.coupon, f"Example Store · {message.niche}"]
+        lines += [message.seller, *(f"⚠️ {text}" for text in message.warnings)]
+        return len("\n".join(filter(None, lines)).encode("utf-16-le")) // 2
+
+    def _alert(self, letter: str, kind: AlertKind) -> AlertMessage:
+        return FORMATTER.alert(
+            self._offer(letter),
+            kind=kind,
+            link=LINK,
+            seller=CAUTION,
+            niche="hardware",
+            price_bug=True,
+        )
+
+    @pytest.mark.parametrize("kind", [AlertKind.PROMOTION, AlertKind.POSSIBLE_PRICE_BUG])
+    def test_it_comes_first_and_fits_with_the_longest_title_and_coupon(
+        self, kind: AlertKind
+    ) -> None:
+        message = self._alert("Ç", kind)
+        assert message.warnings[0] == PRICE_BUG  # a Publisher that cuts the end keeps it longest
+        assert message.warnings.count(PRICE_BUG) == 1
+        assert self._units(message) <= self.CAPTION
+
+    def test_only_a_name_and_a_coupon_full_of_emoji_pass_the_limit(self) -> None:
+        # An emoji is one character for an Offer and two units for Telegram. What does not fit is
+        # the Publisher's to cut (ADR 0117, known limits).
+        assert self._units(self._alert("\N{FIRE}", AlertKind.PROMOTION)) > self.CAPTION
+
+    def test_a_marked_promotion_carries_only_this_line(self) -> None:
+        plain = FORMATTER.alert(offer(), kind=AlertKind.PROMOTION, link=LINK)
+        marked = FORMATTER.alert(offer(), kind=AlertKind.PROMOTION, link=LINK, price_bug=True)
+        assert marked == replace(plain, warnings=(PRICE_BUG,))
 
 
 @pytest.mark.unit

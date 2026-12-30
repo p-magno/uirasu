@@ -113,6 +113,7 @@ def _offer_json(offer: Offer) -> str:
             "suggested_niche": offer.suggested_niche,
             "personal_only": offer.personal_only,
             "personal_only_reason": offer.personal_only_reason,
+            "price_comparable": offer.price_comparable,
         },
         ensure_ascii=False,
         sort_keys=True,
@@ -135,6 +136,7 @@ def _offer(text: str) -> Offer:
         suggested_niche=data.get("suggested_niche"),  # absent before ADR 0098
         personal_only=data.get("personal_only", False),  # absent before ADR 0111
         personal_only_reason=data.get("personal_only_reason"),  # absent before ADR 0114
+        price_comparable=data.get("price_comparable", False),  # absent before ADR 0118
     )
 
 

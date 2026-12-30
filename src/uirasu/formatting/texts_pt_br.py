@@ -34,7 +34,8 @@ PT_BR = MappingProxyType(
         "seller_caution": "Atenção: vendedor com reputação abaixo do mínimo",
         "seller_unreported": "Confira o vendedor antes de comprar.",
         "price_bug_warning": (
-            "Possível bug de preço: a loja pode cancelar o pedido e devolver o valor."
+            "Possível bug de preço: pode ser erro do anúncio, ou a loja pode cancelar e devolver "
+            "o valor. Confira no site."
         ),
         "physical_receipt": "Só revenda depois que o produto chegar fisicamente.",
         "resale_item": "Revenda: {item}",

@@ -5,7 +5,8 @@ order (the first two are decided as soon as the Offer arrives):
 
 1. **Target price:** the Offer is a product the owner lists (by Product Key or title alias, in the
    same Market) and its price is at or below the listed target, in the same currency;
-2. **Possible Price Bug** (ADR 0005), from the Offer's classification;
+2. **Possible Price Bug** (ADR 0005), from the kind of the Offer's classification: a price mark on
+   a Promotion (ADR 0117) is not one;
 3. **Price drop:** the price is at least ``min_drop_percent`` below the clean median of the
    Product's own price history (at least ``min_samples`` earlier observations, never a Possible
    Price Bug), so a "from R$ 999" invented by the store never counts (ADR 0069);
@@ -34,7 +35,7 @@ from decimal import Decimal
 from enum import StrEnum
 
 from uirasu.domain.anomaly import Observation, clean_baseline, drop_percent, median
-from uirasu.domain.classification import OfferClassification
+from uirasu.domain.classification import OfferClassification, OfferKind
 from uirasu.domain.money import Market, Money
 from uirasu.domain.offer import Offer, offer_is_product
 from uirasu.domain.product_key import ProductKey
@@ -282,7 +283,8 @@ class GreatDealPolicy:
                     GreatDealReason.TARGET_PRICE,
                     f"{target.name} at {offer.price} (target {target.max_price})",
                 )
-        if classification.is_possible_price_bug:
+        # The kind, never the price mark: a mark gives an Offer no new Destination (ADR 0117).
+        if classification.kind is OfferKind.POSSIBLE_PRICE_BUG:
             return GreatDealVerdict(GreatDealReason.PRICE_BUG, "; ".join(classification.reasons))
         if self.price_drop is not None:
             found = self.price_drop.drop(offer, history)

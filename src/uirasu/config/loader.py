@@ -37,7 +37,7 @@ from pydantic import (
 )
 
 from uirasu.domain.anomaly import AnomalyRules
-from uirasu.domain.classification import PerkKind, PriceBugRules
+from uirasu.domain.classification import PerkKind, PriceBugRules, PriceHistoryRules
 from uirasu.domain.great_deal import (
     CommunitySignalRules,
     GreatDealPolicy,
@@ -504,17 +504,27 @@ class _SourcesFile(_Model):
         return self
 
 
+class PriceBugHistoryConfig(_Model):
+    """Which earlier prices make the usual price of a Product (``[price_bug.history]``)."""
+
+    min_samples: Annotated[StrictInt, Field(ge=1)]
+    lookback_days: Annotated[StrictInt, Field(ge=1, le=3650)]
+    max_spread: Annotated[ExactDecimal, Field(ge=1)]
+
+
 class PriceBugConfig(_Model):
-    """Possible Price Bug triggers: extreme discount, text signals, and optional store ceilings.
+    """Possible Price Bug triggers: extreme discount, text signals, and two optional price marks.
 
     A ceiling in ``store_max_price`` is in the Offer's currency, belongs to the retailer of the link
-    and applies only to the ``expensive_product_types`` (ADR 0117).
+    and applies only to the ``expensive_product_types`` (ADR 0117). ``history`` marks a price at
+    least ``extreme_discount_percent`` below the usual one of the same Product (ADR 0118).
     """
 
     extreme_discount_percent: Annotated[ExactDecimal, Field(gt=0, lt=100)]
     signals: tuple[Text, ...] = Field(min_length=1)
     store_max_price: dict[Identifier, PositiveDecimal] = Field(default_factory=dict)
     expensive_product_types: tuple[Text, ...] = ()
+    history: PriceBugHistoryConfig | None = None
 
     @model_validator(mode="after")
     def _is_valid_for_the_domain(self) -> PriceBugConfig:
@@ -522,11 +532,13 @@ class PriceBugConfig(_Model):
         return self
 
     def to_rules(self) -> PriceBugRules:
+        h = self.history
         return PriceBugRules(
             self.extreme_discount_percent,
             self.signals,
             store_max_price=tuple(self.store_max_price.items()),
             expensive_product_types=self.expensive_product_types,
+            history=None if h is None else PriceHistoryRules(**h.model_dump()),
         )
 
 

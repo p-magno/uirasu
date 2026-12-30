@@ -6,7 +6,8 @@
   duplicate Offer inside the dedup window (in memory, or in SQLite to survive restarts); record
   its Discovered Product and price in the price history, when one is given (a Possible Price Bug
   is flagged so it never enters a baseline); classify it (the reference price is the expected resale
-  price of a matching Curated Item); assign its Niche; evaluate its seller; find Resale
+  price of a matching Curated Item, and the usual price is read from the history when
+  ``[price_bug.history]`` is on); assign its Niche; evaluate its seller; find Resale
   Opportunities (a ``caution`` seller suppresses them, ADR 0005); decide whether it is a Great Deal
   (target price or price bug); route every alert; build each link with ``publishable_link`` (never
   affiliated for a personal Destination); format; publish; record each publication. An Offer of a
@@ -52,7 +53,13 @@ from uirasu.app.telemetry import NoopTelemetry, TelemetryPort, trace
 from uirasu.app.watch_evidence import WatchEvidenceService
 from uirasu.config.loader import UirasuConfig
 from uirasu.domain.anomaly import AnomalyRules, PriceAnomaly, detect_anomaly, drop_percent
-from uirasu.domain.classification import OfferClassification, Perk, classify_offer, classify_perk
+from uirasu.domain.classification import (
+    OfferClassification,
+    OfferKind,
+    Perk,
+    classify_offer,
+    classify_perk,
+)
 from uirasu.domain.coupon import (
     Coupon,
     coupon_page,
@@ -128,6 +135,8 @@ class _Decision:
     watch_matches: tuple[WatchMatch, ...] = ()
     suppressed_anomaly: PriceAnomaly | None = None
     twins: tuple[StoredOffer, ...] = ()  # the same deal, already sent to the owner (ADR 0111)
+    # The clean prices of the Product before this decision, read once (ADR 0118).
+    history: tuple[PriceObservation, ...] = ()
 
 
 Found = ResaleOpportunity | PriceAnomaly | WatchMatch | None
@@ -199,7 +208,7 @@ class Engine:
         self._policy = self.config.great_deal_policy()
         anomaly = self.config.anomaly
         self._anomaly_rules: AnomalyRules | None = None if anomaly is None else anomaly.to_rules()
-        self._lookback = timedelta(days=90 if anomaly is None else anomaly.lookback_days)
+        self._lookback = None if anomaly is None else timedelta(days=anomaly.lookback_days)
         self._normalizer = OfferNormalizer(self.market)
         self._dedup: OfferDeduplicator = (
             Deduplicator(window=self.dedup_window) if self.dedup is None else self.dedup
@@ -208,14 +217,17 @@ class Engine:
             WeakValueDictionary()
         )
         self._posts_seen = 0
-        self._decided: tuple[Offer | None, tuple[StoredOffer, ...]] = (None, ())
         # Perks published this run, by canonical link (a Perk is not stored as an Offer).
         self._perks_published: dict[str, datetime] = {}
-        if self._policy.price_drop is not None and self.price_history is None:
-            raise ValueError(
-                "[great_deals.price_drop] reads the price history: give the Engine a "
-                "price_history (a SQLite state file)."
-            )
+        for section, rules in (
+            ("great_deals.price_drop", self._policy.price_drop),
+            ("price_bug.history", self._rules.history),
+        ):
+            if rules is not None and self.price_history is None:
+                raise ValueError(
+                    f"[{section}] reads the price history: give the Engine a "
+                    "price_history (a SQLite state file)."
+                )
         for destination in self._router.destinations:
             if destination.publisher not in self.publishers:
                 raise ValueError(
@@ -244,7 +256,6 @@ class Engine:
 
     def _decide(self, offer: Offer, seller_info: SellerInfo | None) -> _Decision:
         twins = self._find_twins(offer)
-        self._decided = (offer, twins)
         reference = next(
             (
                 item.expected_resale_price
@@ -253,7 +264,8 @@ class Engine:
             ),
             None,
         )
-        classification = classify_offer(offer, self._rules, reference=reference)
+        history = self._read_history(offer, twins, curated=reference is not None)
+        classification = classify_offer(offer, self._rules, reference=reference, history=history)
         seller = evaluate_seller(seller_info, self.config.sellers.thresholds_for(offer.store))
         alerts: list[tuple[AlertKind, Found]] = []
         for opportunity in find_resale_opportunities(offer, self._curated, seller):
@@ -261,9 +273,10 @@ class Engine:
                 alerts.append((AlertKind.RESALE_OPPORTUNITY, opportunity))
         suppressed = None
         # Not curated: the historical half of the radar (ADR 0004). A Possible Price Bug is left
-        # to its own alert, which carries the cancellation warning.
-        if reference is None and not classification.is_possible_price_bug:
-            anomaly = self._anomaly(offer, seller, twins)
+        # to its own alert, which carries the warning; a Promotion with a price mark has no other
+        # alert, so the radar keeps running for it (ADR 0117).
+        if reference is None and classification.kind is OfferKind.PROMOTION:
+            anomaly = self._anomaly(offer, seller, history)
             if anomaly is not None and anomaly.automatic_alert:
                 alerts.append((AlertKind.RESALE_OPPORTUNITY, anomaly))
             elif anomaly is not None:
@@ -288,29 +301,43 @@ class Engine:
             watch_matches=watch_matches,
             suppressed_anomaly=suppressed,
             twins=twins,
+            history=history,
         )
 
-    def _anomaly(
-        self, offer: Offer, seller: SellerReliability, twins: Sequence[StoredOffer]
-    ) -> PriceAnomaly | None:
-        if self._anomaly_rules is None or self.price_history is None:
-            return None
-        history = self.price_history.clean_observations(
-            offer.product_key, offer.price.currency, since=offer.observed_at - self._lookback
-        )
-        others = [o for o in history if not self._is_twin(o, twins)]
-        return detect_anomaly(offer, others, self._anomaly_rules, seller)
+    def _read_history(
+        self, offer: Offer, twins: Sequence[StoredOffer], *, curated: bool
+    ) -> tuple[PriceObservation, ...]:
+        """The clean prices of ``offer``'s Product, once per decision, without its twins.
 
-    def _drop_history(self, offer: Offer) -> tuple[PriceObservation, ...]:
-        """The price history the Great Deal price drop reads (ADR 0069); empty when it is off."""
+        Read as far back as the longest window that a rule for this Offer needs; each rule then
+        cuts its own (ADR 0118). Nothing is read when no rule asks.
+        """
         drop = self._policy.price_drop
-        if drop is None or self.price_history is None:
+        windows = (
+            None if curated else self._lookback,
+            None if drop is None else drop.lookback,
+            self._rules.lookback_for(offer),
+        )
+        longest = max((w for w in windows if w is not None), default=None)
+        if longest is None or self.price_history is None:
             return ()
         history = self.price_history.clean_observations(
-            offer.product_key, offer.price.currency, since=offer.observed_at - drop.lookback
+            offer.product_key, offer.price.currency, since=offer.observed_at - longest
         )
-        decided, twins = self._decided  # read right after ``_decide``, with no await in between
-        return tuple(o for o in history if decided is not offer or not self._is_twin(o, twins))
+        return tuple(o for o in history if not self._is_twin(o, twins))
+
+    def _anomaly(
+        self, offer: Offer, seller: SellerReliability, history: Sequence[PriceObservation]
+    ) -> PriceAnomaly | None:
+        if self._anomaly_rules is None or self._lookback is None:
+            return None
+        window = _since(history, offer.observed_at - self._lookback)
+        return detect_anomaly(offer, window, self._anomaly_rules, seller)
+
+    def _drop_history(self, offer: Offer, decision: _Decision) -> tuple[PriceObservation, ...]:
+        """The price history the Great Deal price drop reads (ADR 0069); empty when it is off."""
+        drop = self._policy.price_drop
+        return () if drop is None else _since(decision.history, offer.observed_at - drop.lookback)
 
     def _find_twins(self, offer: Offer) -> tuple[StoredOffer, ...]:
         """The posts of the same deal that went only to the owner before ``offer`` (ADR 0111).
@@ -487,7 +514,7 @@ class Engine:
             decision.classification,
             comments,
             posted_at=event.posted_at,
-            history=self._drop_history(offer),
+            history=self._drop_history(offer, decision),
         )
         with trace("publish"):
             await self._publish(event.source, event.post_id, offer, decision, verdict.is_great_deal)
@@ -544,7 +571,7 @@ class Engine:
             decision.classification,
             comments,
             posted_at=stored.posted_at,
-            history=self._drop_history(stored.offer),
+            history=self._drop_history(stored.offer, decision),
         )
         if verdict.is_great_deal:
             with trace("offer", telemetry=self.telemetry), trace("publish"):
@@ -1065,6 +1092,10 @@ def _clean_preview(message: AlertMessage, link: str, url: CanonicalUrl) -> Alert
     if link == url.value or not link_fits(url.value):
         return message
     return replace(message, preview_url=url.value)
+
+
+def _since(history: Sequence[PriceObservation], start: datetime) -> tuple[PriceObservation, ...]:
+    return tuple(o for o in history if o.observed_at >= start)
 
 
 def _price_observation(offer: Offer, classification: OfferClassification) -> PriceObservation:

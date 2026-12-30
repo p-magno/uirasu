@@ -11,11 +11,13 @@ The cases cover the rules that move money or decide what gets published: exact N
 every cost, its percentage on the purchase price, and both minimums (ADR 0004, ADR 0028);
 currency safety in Money; the Possible Price Bug triggers, its warning, and its exclusion from
 the price baseline, where a store ceiling counts only for the retailer of the link and a name that
-starts with an expensive product type (ADR 0117); seller reliability, where missing data is
-``unreported`` and ``caution`` blocks automatic resale alerts (ADR 0005); and routing, where a
-``personal`` Destination never gets an Affiliate Link, a Source that did not opt in never reaches a
-public channel (ADR 0006), and the general channel gets only Great Deals, with exact Great Deal
-thresholds (ADR 0030) and a price drop read from clean history only (ADR 0069), and a
+starts with an expensive product type, and what the price alone says never changes the kind, a
+Destination or a purchase (ADR 0117), and where the usual price is read only for a comparable price
+under a native key, from enough clean, recent and steady prices (ADR 0118); seller reliability,
+where missing data is ``unreported`` and ``caution`` blocks automatic resale alerts (ADR 0005); and
+routing, where a ``personal`` Destination never gets an Affiliate Link, a Source that did not opt in
+never reaches a public channel (ADR 0006), and the general channel gets only Great Deals, with exact
+Great Deal thresholds (ADR 0030) and a price drop read from clean history only (ADR 0069), and a
 Single-Channel Store reaches one channel only (ADR 0063); and the post
 state a restart must keep, its comments, seller, and published alerts (ADR 0038); and feeds, where a
 DTD is always refused and a title gives a price only when it holds exactly one, not an installment
@@ -478,15 +480,15 @@ CATALOG = [
     Defect(
         "an extreme discount never flags a price bug",
         "src/uirasu/domain/classification.py",
-        "if Fraction(drop) * 100 >= Fraction(rules.extreme_discount_percent) * Fraction(",
-        "if False and Fraction(drop) * 100 >= Fraction(rules.extreme_discount_percent) * Fraction(",
+        "if Fraction(drop) * 100 < Fraction(rules.extreme_discount_percent) * Fraction(usual):",
+        "if True:",
         ("tests/unit/test_classification.py",),
     ),
     Defect(
         "a discount exactly at the threshold is not a price bug",
         "src/uirasu/domain/classification.py",
-        "if Fraction(drop) * 100 >= Fraction(rules.extreme_discount_percent) * Fraction(",
-        "if Fraction(drop) * 100 > Fraction(rules.extreme_discount_percent) * Fraction(",
+        "if Fraction(drop) * 100 < Fraction(rules.extreme_discount_percent) * Fraction(usual):",
+        "if Fraction(drop) * 100 <= Fraction(rules.extreme_discount_percent) * Fraction(usual):",
         ("tests/unit/test_classification.py",),
     ),
     Defect(
@@ -520,8 +522,8 @@ CATALOG = [
     Defect(
         "a price exactly at the store ceiling is not flagged as a price bug",
         "src/uirasu/domain/classification.py",
-        "if ceiling is not None and offer.price.amount <= ceiling:",
-        "if ceiling is not None and offer.price.amount < ceiling:",
+        "if ceiling is not None and price <= ceiling:",
+        "if ceiling is not None and price < ceiling:",
         ("tests/unit/test_classification.py",),
     ),
     Defect(
@@ -564,6 +566,167 @@ CATALOG = [
         "src/uirasu/domain/classification.py",
         "if ceilings and not type_words:",
         "if False:",
+        ("tests/unit/test_classification.py",),
+    ),
+    Defect(
+        "the price mark changes the kind, so an Offer may lose a channel",
+        "src/uirasu/domain/classification.py",
+        "kind=OfferKind.POSSIBLE_PRICE_BUG if reasons else OfferKind.PROMOTION,",
+        "kind=OfferKind.POSSIBLE_PRICE_BUG if reasons or marks else OfferKind.PROMOTION,",
+        ("tests/property/test_price_mark_properties.py",),
+    ),
+    Defect(
+        "a price mark gives no warning and enters the baseline",
+        "src/uirasu/domain/classification.py",
+        "is OfferKind.POSSIBLE_PRICE_BUG or self.marked_by_price",
+        "is OfferKind.POSSIBLE_PRICE_BUG",
+        ("tests/unit/test_classification.py",),
+    ),
+    Defect(
+        "a price is compared without the word of its Source",
+        "src/uirasu/domain/classification.py",
+        "comparable = offer.price_comparable and ",
+        "comparable = ",
+        ("tests/unit/test_classification.py",),
+    ),
+    Defect(
+        "a title is compared as if it named one product",
+        "src/uirasu/domain/classification.py",
+        "offer.price_comparable and offer.product_key.kind is ProductKeyKind.NATIVE",
+        "offer.price_comparable",
+        ("tests/unit/test_classification.py",),
+    ),
+    Defect(
+        "the same code at another store counts as the same product",
+        "src/uirasu/domain/anomaly.py",
+        "if o.product_key == offer.product_key",
+        'if o.product_key.value.split(":")[-1] == offer.product_key.value.split(":")[-1]',
+        ("tests/unit/test_classification.py",),
+    ),
+    Defect(
+        "the usual price reads prices older than its window",
+        "src/uirasu/domain/classification.py",
+        "(o for o in history if o.observed_at >= since)",
+        "history",
+        ("tests/unit/test_classification.py",),
+    ),
+    Defect(
+        "the first instant of the usual price window is left out",
+        "src/uirasu/domain/classification.py",
+        "if o.observed_at >= since",
+        "if o.observed_at > since",
+        ("tests/unit/test_classification.py",),
+    ),
+    Defect(
+        "the price of the Offer itself is part of its usual price",
+        "src/uirasu/domain/anomaly.py",
+        "and o.observed_at < offer.observed_at",
+        "and o.observed_at <= offer.observed_at",
+        ("tests/unit/test_classification.py",),
+    ),
+    Defect(
+        "the usual price decides on less history than configured",
+        "src/uirasu/domain/classification.py",
+        "if len(prices) < self.min_samples:",
+        "if not prices:",
+        ("tests/unit/test_classification.py",),
+    ),
+    Defect(
+        "the usual price needs one price more than configured",
+        "src/uirasu/domain/classification.py",
+        "if len(prices) < self.min_samples:",
+        "if len(prices) <= self.min_samples:",
+        ("tests/unit/test_classification.py",),
+    ),
+    Defect(
+        "an unstable history still gives a usual price",
+        "src/uirasu/domain/classification.py",
+        "if Fraction(max(prices)) > Fraction(self.max_spread) * Fraction(min(prices)):",
+        "if False:",
+        ("tests/unit/test_classification.py",),
+    ),
+    Defect(
+        "a spread exactly at the limit is refused",
+        "src/uirasu/domain/classification.py",
+        "if Fraction(max(prices)) > Fraction(",
+        "if Fraction(max(prices)) >= Fraction(",
+        ("tests/unit/test_classification.py",),
+    ),
+    Defect(
+        "any drop below the usual price is taken for a mistake",
+        "src/uirasu/domain/classification.py",
+        "if Fraction(drop) * 100 < Fraction(rules.extreme_discount_percent) * Fraction(usual):",
+        "if drop <= 0:",
+        ("tests/unit/test_classification.py",),
+    ),
+    Defect(
+        "the usual price is never read from the history",
+        "src/uirasu/app/engine.py",
+        "reference=reference, history=history)",
+        "reference=reference)",
+        ("tests/integration/test_price_mark.py",),
+    ),
+    Defect(
+        "only the shortest window is read, so a longer rule sees less history",
+        "src/uirasu/app/engine.py",
+        "longest = max((w for w",
+        "longest = min((w for w",
+        ("tests/integration/test_price_mark.py",),
+    ),
+    Defect(
+        "each rule reads the window of the longest one",
+        "src/uirasu/app/engine.py",
+        "return tuple(o for o in history if o.observed_at >= start)",
+        "return tuple(history)",
+        ("tests/integration/test_price_mark.py",),
+    ),
+    Defect(
+        "a marked price is never looked at by the resale radar",
+        "src/uirasu/app/engine.py",
+        "if reference is None and classification.kind is OfferKind.PROMOTION:",
+        "if reference is None and not classification.is_possible_price_bug:",
+        ("tests/property/test_price_mark_properties.py",),
+    ),
+    Defect(
+        "a price mark alone is a Great Deal",
+        "src/uirasu/domain/great_deal.py",
+        "if classification.kind is OfferKind.POSSIBLE_PRICE_BUG:",
+        "if classification.is_possible_price_bug:",
+        ("tests/property/test_price_mark_properties.py",),
+    ),
+    Defect(
+        "purchase policy buys at a price that only has the mark",
+        "src/uirasu/domain/purchase_policy.py",
+        "if classification.is_possible_price_bug:",
+        'if classification.kind.value == "possible_price_bug":',
+        _PURCHASE_TESTS,
+    ),
+    Defect(
+        "every price a Source sends is taken for comparable",
+        "src/uirasu/domain/offer.py",
+        "price_comparable=raw.price_comparable,",
+        "price_comparable=True,",
+        ("tests/unit/test_offer.py",),
+    ),
+    Defect(
+        "a restart forgets that a price is comparable",
+        "src/uirasu/adapters/sqlite_repository.py",
+        '            "price_comparable": offer.price_comparable,\n',
+        "",
+        ("tests/contract/test_personal_only_contract.py",),
+    ),
+    Defect(
+        "a record from before the field is taken for comparable",
+        "src/uirasu/adapters/sqlite_repository.py",
+        'data.get("price_comparable", False)',
+        'data.get("price_comparable", True)',
+        ("tests/contract/test_personal_only_contract.py",),
+    ),
+    Defect(
+        "the history section loads and does nothing",
+        "src/uirasu/config/loader.py",
+        "history=None if h is None else PriceHistoryRules(**h.model_dump()),",
+        "history=None,",
         ("tests/unit/test_classification.py",),
     ),
     Defect(
@@ -668,7 +831,8 @@ CATALOG = [
     Defect(
         "the engine never reads the history for the price drop",
         "src/uirasu/app/engine.py",
-        "            posted_at=event.posted_at,\n            history=self._drop_history(offer),",
+        "            posted_at=event.posted_at,\n"
+        "            history=self._drop_history(offer, decision),",
         "            posted_at=event.posted_at,\n            history=(),",
         ("tests/integration/test_engine.py",),
     ),
@@ -752,8 +916,8 @@ CATALOG = [
     Defect(
         "a curated product also takes the anomaly path",
         "src/uirasu/app/engine.py",
-        "if reference is None and not classification.is_possible_price_bug:",
-        "if not classification.is_possible_price_bug:",
+        "if reference is None and classification.kind is OfferKind.PROMOTION:",
+        "if classification.kind is OfferKind.PROMOTION:",
         ("tests/integration/test_hybrid_radar.py",),
     ),
     Defect(

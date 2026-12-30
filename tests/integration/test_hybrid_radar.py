@@ -32,6 +32,10 @@ from uirasu.ports.source import SourcePost
 pytestmark = pytest.mark.integration
 T0 = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
 JBL = "https://www.amazon.com.br/dp/B0JBL52000"
+PRICE_BUG = (
+    "Possível bug de preço: pode ser erro do anúncio, ou a loja pode cancelar e devolver o valor. "
+    "Confira no site."
+)
 CAUTION_SELLER = SellerInfo(name="loja-nova", rating=Decimal("3.9"), sales=10)
 
 
@@ -148,16 +152,16 @@ def test_a_curated_resale_that_is_also_a_price_bug_carries_the_bug_warning() -> 
     url = "https://www.amazon.com.br/dp/B0EXAMPLE1"
     handle(eng, SourcePost("example", "1", T0, raw("PROMOBUG SSD Kingston NV2 1TB", "100,00", url)))
     resale = out.getvalue().split("[resale_opportunity] ==")[1].split("\n\n")[0]
-    assert "! Possível bug de preço: a loja pode cancelar o pedido e devolver o valor." in resale
+    assert f"! {PRICE_BUG}" in resale
     assert "! Só revenda depois que o produto chegar fisicamente." in resale
 
 
 @pytest.mark.parametrize(
-    ("ceiling_of", "kind", "clean"),
-    [("amazon", "possible_price_bug", 0), ("store_a", "promotion", 1)],
+    ("ceiling_of", "clean"),
+    [("amazon", 0), ("store_a", 1)],
 )
 def test_the_store_ceiling_follows_the_link_and_the_price_is_still_recorded(
-    tmp_path: Path, ceiling_of: str, kind: str, clean: int
+    tmp_path: Path, ceiling_of: str, clean: int
 ) -> None:
     folder = tmp_path / "config"
     shutil.copytree(DEFAULT_CONFIG, folder)
@@ -172,8 +176,9 @@ def test_the_store_ceiling_follows_the_link_and_the_price_is_still_recorded(
     sold = replace(raw("Placa de Vídeo RTX 4060 8GB", "4,90", JBL), store="store_a")
     handle(eng, SourcePost("example", "1", T0, sold))
     shown = out.getvalue()
-    assert f"[{kind}] ==" in shown
-    assert ("Possível bug de preço" in shown) is (clean == 0)
+    assert "-> public-hardware [promotion] ==" in shown
+    assert "[possible_price_bug] ==" not in shown
+    assert (PRICE_BUG in shown) is (clean == 0)
     key = OfferNormalizer(MARKET_BR).normalize(sold).product_key
     assert history.first_sightings()[key] == {"example": T0}
     since = T0 - timedelta(days=1)
