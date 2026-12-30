@@ -90,7 +90,7 @@ from uirasu.ports.publisher import (
     Publisher,
     link_fits,
 )
-from uirasu.ports.source import NewComments, PostText, SourceEvent, SourcePost
+from uirasu.ports.source import NewComments, PostText, SourceEvent, SourcePost, UncheckedPost
 
 T = TypeVar("T")
 __all__ = ["Engine", "MalformedPostError"]
@@ -239,6 +239,8 @@ class Engine:
             await self._on_comments(event)
         elif isinstance(event, PostText):
             await self._on_text(event)
+        elif isinstance(event, UncheckedPost):
+            return  # accepted from a Source, read by nothing yet (ADR 0116)
         else:
             raise TypeError(f"expected a Source event, got {type(event).__name__}.")
 
