@@ -98,7 +98,8 @@ class Forbidden:
 def forbid_everything_else(engine: Engine) -> list[str]:
     """Close every way out of ``engine`` except its Publishers and subscribers."""
     uses: list[str] = []
-    for name in ("offers", "price_history", "coupons", "dispatcher", "affiliator", "_dedup"):
+    ports = ("offers", "price_history", "coupons", "dispatcher", "affiliator", "telemetry")
+    for name in (*ports, "_dedup"):
         assert hasattr(engine, name)
         setattr(engine, name, Forbidden(name, uses))
     return uses
@@ -163,7 +164,7 @@ class World:
             )
         self.connection = connect(path / "state.db")
         migrate(self.connection)
-        self._queue_now = 0.0
+        self.queue_now = 0.0
         self.restart()
 
     def restart(self, **delivery: Any) -> None:
@@ -185,14 +186,14 @@ class World:
             price_history=SqlitePriceHistoryRepository(self.connection),
             dedup=SqliteDeduplicator(self.connection, window=WINDOW),
             clock=lambda: self.now,
-            delivery=DeliveryQueues(1, 5, clock=lambda: self._queue_now, sleep=self._sleep),
+            delivery=DeliveryQueues(1, 5, clock=lambda: self.queue_now, sleep=self._sleep),
             subscribers=self.subscribers,
             retry=RetryPolicy(delays=(), attempts=1),
             dispatcher=self.model,  # type: ignore[arg-type]
         )
 
     async def _sleep(self, delay: float) -> None:
-        self._queue_now += delay
+        self.queue_now += delay
         await asyncio.sleep(0)
 
     def handle(self, *events: Any, together: bool = False) -> None:
@@ -212,6 +213,10 @@ class World:
             for watch in self.watches.list(reader):
                 dump = dump.replace(watch.id, reader)
         return dump.splitlines()
+
+    def remembered(self) -> dict[str, int]:
+        """How many alerts the memory of "already told" holds for each subscriber."""
+        return {owner: len(told) for owner, told in self.subscribers._told.items()}
 
     @property
     def outbox(self) -> Path:
@@ -508,7 +513,41 @@ def test_the_memory_does_not_grow_for_ever(world: World) -> None:
         world.now = T0 + hour * WINDOW
         world.handle(unchecked(str(hour + 1), title=f"SSD Acme Modelo{hour} 1TB"))
     assert len(world.recorder.of("ana")) == 3
-    assert sum(len(told) for told in world.subscribers._told.values()) == 2  # one per subscriber
+    assert world.remembered() == {"ana": 1, "bia": 1}
+
+
+def test_who_gets_no_more_alerts_leaves_the_memory(world: World) -> None:
+    """A paused watch or a blocked bot: the alerts of the others clean what expired."""
+    world.handle(unchecked())
+    world.now += timedelta(hours=1)
+    watch = world.watches.list("bia")[0]
+    world.watches.pause("bia", watch.id, expected_revision=watch.revision)
+    world.handle(unchecked("43", price="279"))
+    assert world.remembered() == {"ana": 2, "bia": 1}
+    world.now = T0 + WINDOW
+    world.handle(checked("78", price="289"))  # a checked alert cleans it too
+    assert world.remembered() == {"ana": 2}
+
+
+def test_switched_off_nothing_is_remembered(world: World) -> None:
+    """So after the switch opens, one alert may repeat a checked one sent before (ADR 0116)."""
+    world.open = False
+    world.handle(checked())
+    assert world.remembered() == {}
+    world.open = True
+    world.handle(unchecked())
+    assert [message.link for message in world.recorder.of("ana")] == [CHECKED_URL, None]
+    assert world.remembered() == {"ana": 1, "bia": 1}
+
+
+def test_a_known_repeat_does_not_take_a_place_in_the_queue(world: World) -> None:
+    world.handle(unchecked())
+    before = world.queue_now
+    world.handle(*(unchecked(str(number)) for number in range(43, 48)))
+    assert world.queue_now == before
+    world.handle(unchecked("48", price="279"))
+    assert len(world.recorder.of("ana")) == 2
+    assert world.queue_now - before <= 6  # one wait for each person, not one for each repeat
 
 
 def test_each_alert_leaves_one_line_in_the_log(
