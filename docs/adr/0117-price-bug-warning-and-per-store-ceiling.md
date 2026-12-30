@@ -1,7 +1,7 @@
 # 0117. Price Bug Warning Wording and Optional Per-Store Price Ceiling
 
 - **Date:** 2026-12-29
-- **Status:** Accepted
+- **Status:** Accepted (publish-with-warning direction; exact wording, optional field, and ceiling await owner approval in PR #288)
 - **Amends:** ADR 0005 (Possible Price Bug triggers and alert wording)
 - **Relates to:** ADR 0001, ADR 0025, ADR 0032
 
@@ -14,38 +14,42 @@ baseline, and attaches a cancellation-risk warning.
 In practice, some pricing mistakes arrive without a reference price and without an explicit `"bug"`
 word in the title. Holding or dropping those posts silently would hide genuine opportunities when a
 store does honor a price, while publishing them without a warning leaves readers unaware that the
-order may be cancelled and refunded. A 60-day measurement of real posts showed that a per-store
-price ceiling of R$ 5.00 inclusive on specific hardware retailers caught 7 erroneous posts and 0
-genuine offers.
+order may be cancelled and refunded. A 60-day measurement of real posts found 7 posts at or below
+R$ 5.00 on specific hardware retailers with prices implausible for the products: none appeared
+genuine from reading the titles, and it is unknown whether any retailer honored those orders.
 
 ## Decision
 
-1. **Publish with a warning instead of holding posts.** No **Offer** is silently withheld as a
-   pricing error; when flagged as a **Possible Price Bug**, it is published with its risk warning.
-2. **Update the `pt-BR` `price_bug_warning` phrase** to:
+1. **Publish with a warning instead of holding posts (decided by the owner).** No **Offer** is
+   silently withheld as a pricing error; when flagged as a **Possible Price Bug**, it is published
+   with its risk warning.
+2. **Proposed `pt-BR` `price_bug_warning` phrase (awaiting owner approval in PR #288):**
    `"Possível bug de preço: a loja pode cancelar o pedido e devolver o valor."`
    The phrasing always says "Possível" (possible): it never asserts that the price is definitely a
    bug and never promises a refund.
-3. **Add an optional `store_max_price` map in `[price_bug]` of `classification.toml`.** Each entry
-   maps a canonical store identifier (the retailer id used by Uirasu) to an inclusive positive
-   `Decimal` ceiling (written as a string, per ADR 0025). `PriceBugConfig` loads it into
-   `PriceBugRules`, and `classify_offer` flags any matching **Offer** whose price is at or below
-   the ceiling with its own reason in `reasons`, even when no reference price or text signal is
-   present.
+3. **Proposed optional `store_max_price` map in `[price_bug]` of `classification.toml` (awaiting
+   owner approval in PR #288).** Each entry maps a canonical store identifier (the retailer id used
+   by Uirasu) to an inclusive positive `Decimal` ceiling (written as a string, per ADR 0025).
+   `PriceBugConfig` loads it into `PriceBugRules`, and `classify_offer` flags any matching
+   **Offer** whose price is at or below the ceiling with its own reason in `reasons`, even when no
+   reference price or text signal is present.
 4. **Keep the field optional and store-agnostic in code.** When `store_max_price` is omitted,
    behavior is identical to before. No retailer names or ceilings are hardcoded in the public
-   engine (ADR 0001); private deployments set their own measured ceilings in their
-   `classification.toml`.
+   engine (ADR 0001); the proposed R$ 5.00 ceiling for private deployment configuration comes from
+   the 60-day measurement and awaits owner approval.
 
-**User rationale:** The owner chose publishing with an explicit warning over holding posts — in his
-words: `"caso fosse bug, poderia haver o aviso falando que é bug no post, e que o pedido pode ser
-cancelado e valor reembolsado, certo?"` — and kept the per-store ceiling optional in configuration,
-calibrated from the 60-day measurement (7 erroneous posts, 0 genuine prices).
+**User rationale:** The owner decided only to publish with a warning instead of holding posts — in
+his words: `"caso fosse bug, poderia haver o aviso falando que é bug no post, e que o pedido pode
+ser cancelado e valor reembolsado, certo?"`. The optional per-store ceiling field, the proposed
+R$ 5.00 value (derived from the 60-day measurement where 7 posts had implausible prices for the
+products, none appeared genuine from reading the titles, and it is unknown whether any store
+honored them), and the exact warning wording were not chosen by the owner yet and await his
+approval in PR #288.
 
 ## Considered Options
 
 - **Publish with an explicit warning and optional `store_max_price` in `classification.toml`
-  (chosen):** Keeps every deal visible to readers with clear cancellation/refund expectation,
+  (proposed):** Keeps every deal visible to readers with clear cancellation/refund expectation,
   isolates flagged outliers from price history and automatic purchasing (ADR 0005), requires zero
   hardcoded store names, and leaves deployments without the field untouched.
 - **Hold or drop low-price posts in the collector before the engine:** Prevents readers from seeing
