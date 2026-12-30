@@ -38,4 +38,4 @@ Not every low-priced **Offer** should be treated identically. Obvious pricing mi
 
 ## Amendments
 
-- **2026-12-30 (ADR 0117):** posts keep being published with a warning instead of being held; the example extreme-discount threshold goes from 60% to 90% below the reference; the `pt-BR` warning also says that the store may refund the order; and an optional third trigger flags an expensive kind of product at or below a price ceiling of its store (`store_max_price` and `expensive_product_types` in `[price_bug]` of `classification.toml`).
+- **2026-12-30 (ADR 0117):** posts keep being published with a warning instead of being held; the example extreme-discount threshold goes from 60% to 90% below the reference; the `pt-BR` warning also says that the store may refund the order; and an optional third trigger flags an expensive kind of product at or below a price ceiling of the retailer in its link, with no reference price (`store_max_price` and `expensive_product_types` in `[price_bug]` of `classification.toml`).
