@@ -49,8 +49,16 @@ A legitimate discounted **Offer** whose price reflects an intentional retailer s
 _Avoid_: Normal deal, discount, sale
 
 **Possible Price Bug**:
-An **Offer** exhibiting an extreme price drop relative to reference pricing, carrying an explicit pricing-error signal, or, where configured, selling an expensive kind of product for next to nothing in a listed store (ADR 0117); it carries cancellation risk and is excluded from historical baseline calculations.
+An **Offer** exhibiting an extreme price drop relative to reference pricing or carrying an explicit pricing-error signal; it carries cancellation risk and is excluded from historical baseline calculations.
 _Avoid_: Glitch, error fare, promobug, mistake
+
+**Price Mark**:
+What a **Promotion** gets when its price alone looks like a mistake of the post or of the store: at or below the ceiling of its store for an expensive kind of product (ADR 0117), or far below its **Usual Price** (ADR 0118). It adds the warning of a **Possible Price Bug** to the alerts, keeps the price out of the baseline and vetoes an automatic purchase, and never changes the **Destinations**.
+_Avoid_: Bug flag, suspicious offer, price alert
+
+**Usual Price**:
+The median of the earlier prices of the same product at the same store, when they are recent, enough and close to one another. Only an **Offer** whose **Source** says that its price can be compared is measured against it (ADR 0118).
+_Avoid_: Normal price, list price, "from" price
 
 **Net Margin**:
 The expected resale profit of an **Offer** after deducting purchase price, shipping, and resale marketplace fees from the expected resale price, expressed as both an amount in **Money** and a percentage.

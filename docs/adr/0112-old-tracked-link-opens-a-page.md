@@ -2,6 +2,7 @@
 
 - **Date:** 2026-12-22
 - **Status:** Accepted
+- **Amended by:** ADR 0117 (an Offer with any warning is not an option)
 - **Decides:** part of #141
 - **Relates to:** ADR 0045, ADR 0064, ADR 0090, ADR 0097, ADR 0100, ADR 0110
 
