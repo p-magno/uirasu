@@ -227,7 +227,8 @@ class Formatter:
             raise ValueError("the title holds nothing but links.")
         coupon = without_links(match.offer.coupon or "") or None
         offer = replace(match.offer, title=title, coupon=coupon)
-        catalog = catalog_for(offer.market.locale, self._catalogs)
+        locale = offer.market.locale
+        catalog = catalog_for(locale, self._catalogs)
         warnings = [phrase(catalog, "price_bug_warning")] if price_bug else []
         if now - offer.observed_at > STALE_AFTER:
             warnings.append(phrase(catalog, "stale_offer"))
@@ -238,7 +239,7 @@ class Formatter:
             price=format_price(offer.price, offer.market),
             link=None,
             coupon=phrase(catalog, "coupon", coupon=coupon) if coupon else None,
-            niche=self._niche_tag(offer.market.locale, niche),
+            niche=self._niche_tag(locale, niche),
             warnings=tuple(warnings),
             details=(
                 self.subscriber_watch_line(replace(match, offer=offer)),
