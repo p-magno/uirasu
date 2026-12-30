@@ -45,6 +45,10 @@ PT_BR = MappingProxyType(
         "ended": "Encerrada: esgotou ou o preço subiu.",
         "stale_offer": "O preço pode ter mudado; confira na loja.",
         "doubtful_title": "Título duvidoso: {reason}.",
+        "unchecked_offer": (
+            "Produto não conferido na loja: confira o modelo e o vendedor antes de pagar."
+        ),
+        "group_post": "Post no grupo: {post}",
         "free_game": "Jogo grátis",
         "subscription": "Benefício de assinatura",
         "app_promotion": "Promoção no aplicativo",

@@ -25,7 +25,7 @@ from typing import Protocol
 from uirasu.app.watch_chat import CALLBACK_PREFIX
 from uirasu.domain.routing import Destination, DestinationKind
 from uirasu.formatting.watch_chat_texts import PT_BR_CHAT as T
-from uirasu.ports.feature_flags import FLAG_WATCH_CHAT, FeatureFlagPort
+from uirasu.ports.feature_flags import FLAG_UNCHECKED_ALERTS, FLAG_WATCH_CHAT, FeatureFlagPort
 from uirasu.ports.subscriber_watches import WatchStoreBusyError
 from uirasu.ports.subscribers import Subscriber, SubscriberRegistry
 from uirasu.ports.watch_chat import (
@@ -45,6 +45,7 @@ __all__ = [
     "PilotChat",
     "RegistryAddressBook",
     "RegistryOwners",
+    "unchecked_alerts_gate",
     "watch_chat_gate",
 ]
 
@@ -81,6 +82,18 @@ def watch_chat_gate(flags: FeatureFlagPort | None) -> Callable[[], bool]:
 
     def is_open() -> bool:
         return flags is not None and flags.is_enabled(FLAG_WATCH_CHAT, default=False)
+
+    return is_open
+
+
+def unchecked_alerts_gate(flags: FeatureFlagPort | None) -> Callable[[], bool]:
+    """The switch of alerts without a checked link: its own flag and the pilot's (ADR 0116)."""
+    pilot = watch_chat_gate(flags)
+
+    def is_open() -> bool:
+        return (
+            flags is not None and pilot() and flags.is_enabled(FLAG_UNCHECKED_ALERTS, default=False)
+        )
 
     return is_open
 
