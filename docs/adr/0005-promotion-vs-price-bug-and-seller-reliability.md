@@ -35,3 +35,7 @@ Not every low-priced **Offer** should be treated identically. Obvious pricing mi
 
 - Domain logic distinguishes "failed trust check" (`caution`) from "missing seller data" (`unreported`), preventing conflation of `False` and `None`.
 - Thresholds for extreme discount ratios and per-store seller floors live in external TOML configuration so they can be calibrated against real data without code changes.
+
+## Amendments
+
+- **2026-12-29 (ADR 0117):** added an optional per-store inclusive price ceiling (`store_max_price` in `[price_bug]` of `classification.toml`) to flag **Possible Price Bugs** without a reference price or text signal, kept posts publishing with a warning instead of holding them, and updated the `pt-BR` `price_bug_warning` text to note that the store may cancel the order and refund the amount.
