@@ -507,7 +507,8 @@ class _SourcesFile(_Model):
 class PriceBugConfig(_Model):
     """Possible Price Bug triggers: extreme discount, text signals, and optional store ceilings.
 
-    A ceiling in ``store_max_price`` applies only to the ``expensive_product_types`` (ADR 0117).
+    A ceiling in ``store_max_price`` is in the Offer's currency, belongs to the retailer of the link
+    and applies only to the ``expensive_product_types`` (ADR 0117).
     """
 
     extreme_discount_percent: Annotated[ExactDecimal, Field(gt=0, lt=100)]
@@ -524,7 +525,7 @@ class PriceBugConfig(_Model):
         return PriceBugRules(
             self.extreme_discount_percent,
             self.signals,
-            store_max_price=self.store_max_price,
+            store_max_price=tuple(self.store_max_price.items()),
             expensive_product_types=self.expensive_product_types,
         )
 

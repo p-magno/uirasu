@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import io
 import shutil
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -149,6 +150,34 @@ def test_a_curated_resale_that_is_also_a_price_bug_carries_the_bug_warning() -> 
     resale = out.getvalue().split("[resale_opportunity] ==")[1].split("\n\n")[0]
     assert "! Possível bug de preço: a loja pode cancelar o pedido e devolver o valor." in resale
     assert "! Só revenda depois que o produto chegar fisicamente." in resale
+
+
+@pytest.mark.parametrize(
+    ("ceiling_of", "kind", "clean"),
+    [("amazon", "possible_price_bug", 0), ("store_a", "promotion", 1)],
+)
+def test_the_store_ceiling_follows_the_link_and_the_price_is_still_recorded(
+    tmp_path: Path, ceiling_of: str, kind: str, clean: int
+) -> None:
+    folder = tmp_path / "config"
+    shutil.copytree(DEFAULT_CONFIG, folder)
+    (folder / "classification.toml").write_text(
+        '[price_bug]\nextreme_discount_percent = "90"\nsignals = ["bug"]\n'
+        f'store_max_price = {{ {ceiling_of} = "5.00" }}\n'
+        'expensive_product_types = ["placa de vídeo"]\n',
+        encoding="utf-8",
+    )
+    eng, history, out = engine(folder)
+    # An Amazon link in a post whose Source says "store_a".
+    sold = replace(raw("Placa de Vídeo RTX 4060 8GB", "4,90", JBL), store="store_a")
+    handle(eng, SourcePost("example", "1", T0, sold))
+    shown = out.getvalue()
+    assert f"[{kind}] ==" in shown
+    assert ("Possível bug de preço" in shown) is (clean == 0)
+    key = OfferNormalizer(MARKET_BR).normalize(sold).product_key
+    assert history.first_sightings()[key] == {"example": T0}
+    since = T0 - timedelta(days=1)
+    assert len(history.clean_observations(key, "BRL", since=since)) == clean
 
 
 def custom(tmp_path: Path, section: str) -> Path:

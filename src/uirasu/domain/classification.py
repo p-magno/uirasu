@@ -2,20 +2,24 @@
 
 An Offer is a **Possible Price Bug** when any of these holds:
 
-- its price is at least the configured extreme-discount percentage below a reference price (the
-  historical median from ``v0.2.0``, or a Curated Item's expected resale price);
+- its price is at least the configured extreme-discount percentage below a reference price given by
+  the caller (today a Curated Item's expected resale price; the median of earlier prices belongs to
+  the anomaly detector, not to this module);
 - its text carries an explicit pricing-error signal (``"bug"``, ``"promobug"``, ``"price error"``,
   configured in ``classification.toml``), matched as whole words with accents and case folded,
   in the title, the payment terms, or the source text, each field on its own (never the coupon); or
-- its store has a configured price ceiling (``store_max_price``), its price is at or below it, and
-  its title **starts** with one of the ``expensive_product_types`` (ADR 0117), as whole words with
-  accents and case folded. Only the start counts: a "Suporte de Placa de Vídeo" is a cheap bracket,
-  not a video card. Both keys are optional, and without them this trigger does not exist.
+- the retailer of its Canonical URL has a configured price ceiling (``store_max_price``, in the
+  Offer's currency), its price is at or below it, and its title **starts** with one of the
+  ``expensive_product_types`` (ADR 0117), as whole words with accents and case folded. A store name
+  given only by the Source does not count. Only the start of the title is read: a "Suporte de Placa
+  de Vídeo" is a cheap bracket, not a video card, but a "Monitor suporte" would be taken for a
+  monitor. Both keys are optional, and without them this trigger does not exist.
 
 Otherwise it is a **Promotion**. A Possible Price Bug is excluded from future historical baselines,
-so one outlier never poisons anomaly detection. Its alert carries a cancellation-risk warning (the
-store may cancel the order, so the item must not be resold before it physically arrives); that
-text lives in the Formatter's catalog, not in the domain (ADR 0031, ADR 0032).
+so one outlier never poisons anomaly detection; the price itself is still recorded. Its alert
+carries a cancellation-risk warning (the store may cancel the order, so the item must not be resold
+before it physically arrives); that text lives in the Formatter's catalog, not in the domain
+(ADR 0031, ADR 0032).
 
 Pure and zero-I/O; standard library only (ADR 0013).
 """
@@ -24,13 +28,12 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import ROUND_DOWN, Decimal
 from enum import StrEnum
 from fractions import Fraction
-from types import MappingProxyType
 
 from uirasu.domain.money import CurrencyMismatchError, Money
 from uirasu.domain.offer import Offer
@@ -50,7 +53,6 @@ _HUNDRED = Decimal(100)
 # Apostrophes stay inside words, so "Bug's Life" is not the signal "bug".
 _WORD_RE = re.compile(r"[a-z0-9]+(?:'[a-z0-9]+)*")
 _STORE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
-_EMPTY_CEILINGS: Mapping[str, Decimal] = MappingProxyType({})
 
 
 def _words(text: str) -> tuple[str, ...]:
@@ -119,13 +121,15 @@ class OfferKind(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class PriceBugRules:
-    """Configured triggers for a Possible Price Bug (from ``classification.toml``)."""
+    """Configured triggers for a Possible Price Bug (from ``classification.toml``).
+
+    ``store_max_price`` holds ``(retailer id, ceiling)`` pairs, kept sorted: equal rules compare
+    and hash alike, nothing can change them, and ``dataclasses.asdict`` works.
+    """
 
     extreme_discount_percent: Decimal
     signals: tuple[str, ...]
-    store_max_price: Mapping[str, Decimal] = field(
-        default_factory=lambda: _EMPTY_CEILINGS, hash=False
-    )
+    store_max_price: tuple[tuple[str, Decimal], ...] = ()
     expensive_product_types: tuple[str, ...] = ()
     _signal_words: tuple[tuple[str, tuple[str, ...]], ...] = field(
         init=False, repr=False, compare=False
@@ -148,10 +152,11 @@ class PriceBugRules:
         if not signal_words:
             raise ValueError("signals must have at least one phrase.")
         type_words = _phrases("expensive_product_types", self.expensive_product_types)
-        if not isinstance(self.store_max_price, Mapping):
-            raise TypeError("store_max_price must be a mapping from store id to Decimal.")
-        cleaned: dict[str, Decimal] = {}
-        for store_id, ceiling in self.store_max_price.items():
+        try:
+            ceilings = dict(self.store_max_price)
+        except (TypeError, ValueError):
+            raise TypeError("store_max_price must be pairs of a store id and a Decimal.") from None
+        for store_id, ceiling in ceilings.items():
             if not isinstance(store_id, str) or not _STORE_ID_RE.match(store_id):
                 raise ValueError(
                     f"store_max_price key must be a lowercase store identifier, got {store_id!r}."
@@ -165,14 +170,13 @@ class PriceBugRules:
                 raise ValueError(
                     f"store_max_price[{store_id!r}] must be a positive Decimal, got {ceiling!r}."
                 )
-            cleaned[store_id] = ceiling
-        if cleaned and not type_words:
+        if ceilings and not type_words:
             raise ValueError(
                 "store_max_price needs expensive_product_types: a ceiling alone cannot tell a "
                 "pricing mistake from a cheap accessory."
             )
         object.__setattr__(self, "signals", tuple(signal for signal, _ in signal_words))
-        object.__setattr__(self, "store_max_price", MappingProxyType(cleaned))
+        object.__setattr__(self, "store_max_price", tuple(sorted(ceilings.items())))
         object.__setattr__(self, "expensive_product_types", tuple(kind for kind, _ in type_words))
         object.__setattr__(self, "_signal_words", signal_words)
         object.__setattr__(self, "_type_words", type_words)
@@ -182,11 +186,9 @@ class PriceBugRules:
         words = _words(text)
         return next((s for s, phrase in self._signal_words if _contains(words, phrase)), None)
 
-    def ceiling_for(self, store: str | None) -> Decimal | None:
-        """Configured per-store ceiling for ``store`` (case-insensitive), or ``None``."""
-        if store is None or not self.store_max_price:
-            return None
-        return self.store_max_price.get(store.strip().lower())
+    def ceiling_for(self, retailer: str | None) -> Decimal | None:
+        """The ceiling configured for a ``CanonicalUrl.retailer``, or ``None``."""
+        return next((c for store_id, c in self.store_max_price if store_id == retailer), None)
 
     def expensive_type_of(self, title: str) -> str | None:
         """The configured product type ``title`` starts with, or ``None``."""
@@ -233,8 +235,8 @@ def classify_offer(
     """Classify an Offer as a Promotion or a Possible Price Bug.
 
     ``reference`` is the price the discount is measured against (``None`` when the caller has
-    none: only signals can trigger then). ``extra_text`` is any source text beyond the title, such
-    as the original post, where signals like ``"promobug"`` usually appear.
+    none: only signals and the store ceiling can trigger then). ``extra_text`` is any source text
+    beyond the title, such as the original post, where signals like ``"promobug"`` usually appear.
     """
     if not isinstance(offer, Offer):
         raise TypeError(f"expected Offer, got {type(offer).__name__}.")
@@ -265,13 +267,14 @@ def classify_offer(
         if signal is not None:
             reasons.append(f"pricing-error signal {signal!r}")
             break
-    ceiling = rules.ceiling_for(offer.store)
+    # The link says who sells it; ``offer.store`` may be only what the Source wrote.
+    retailer = offer.url.retailer if offer.url is not None else None
+    ceiling = rules.ceiling_for(retailer)
     if ceiling is not None and offer.price.amount <= ceiling:
         product_type = rules.expensive_type_of(offer.title)
         if product_type is not None:
-            store_id = offer.store.strip().lower() if offer.store is not None else ""
             reasons.append(
-                f"price {offer.price.amount} is at or below the {store_id} ceiling {ceiling} "
+                f"price {offer.price.amount} is at or below the {retailer} ceiling {ceiling} "
                 f"for {product_type!r}"
             )
     kind = OfferKind.POSSIBLE_PRICE_BUG if reasons else OfferKind.PROMOTION

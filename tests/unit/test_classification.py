@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import copy
 import shutil
+from dataclasses import FrozenInstanceError, asdict, replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -231,11 +233,15 @@ TYPES = (
 )
 
 
+KABUM = "https://www.kabum.com.br/produto/100001"
+AMAZON = "https://www.amazon.com.br/dp/B0EXAMPLE1"
+
+
 def ceiling_rules(**ceilings: str) -> PriceBugRules:
     return PriceBugRules(
         Decimal(60),
         ("bug",),
-        store_max_price={store: Decimal(price) for store, price in ceilings.items()},
+        store_max_price=tuple((store, Decimal(price)) for store, price in ceilings.items()),
         expensive_product_types=TYPES,
     )
 
@@ -245,9 +251,9 @@ class TestStoreCeilingTrigger:
     """An expensive kind of product at a store's ceiling is a Possible Price Bug (ADR 0117)."""
 
     def test_below_the_store_ceiling_is_a_possible_price_bug(self) -> None:
-        rules = ceiling_rules(store_a="5.00", store_b="5.00")
-        for store, price in (("store_a", "1,40"), ("store_b", "4,00")):
-            result = classify_offer(offer(price, store=store), rules)
+        rules = ceiling_rules(kabum="5.00", amazon="5.00")
+        for store, url, price in (("kabum", KABUM, "1,40"), ("amazon", AMAZON, "4,00")):
+            result = classify_offer(offer(price, url=url), rules)
             assert result.kind is OfferKind.POSSIBLE_PRICE_BUG
             assert result.exclude_from_baseline is True
             assert result.discount_percent is None
@@ -257,27 +263,42 @@ class TestStoreCeilingTrigger:
             )
 
     def test_the_ceiling_itself_is_flagged(self) -> None:
-        rules = ceiling_rules(store_a="5.00")
-        assert classify_offer(offer("5,00", store="store_a"), rules).is_possible_price_bug
+        rules = ceiling_rules(kabum="5.00")
+        assert classify_offer(offer("5,00", url=KABUM), rules).is_possible_price_bug
 
     def test_above_store_ceiling_is_a_promotion(self) -> None:
-        result = classify_offer(offer("5,01", store="store_a"), ceiling_rules(store_a="5.00"))
+        result = classify_offer(offer("5,01", url=KABUM), ceiling_rules(kabum="5.00"))
         assert result.kind is OfferKind.PROMOTION
         assert result.reasons == ()
 
     def test_other_stores_and_missing_store_are_unaffected(self) -> None:
-        rules = ceiling_rules(store_a="5.00")
-        assert classify_offer(offer("1,00", store="store_b"), rules).kind is OfferKind.PROMOTION
+        rules = ceiling_rules(kabum="5.00")
+        assert classify_offer(offer("1,00", url=AMAZON), rules).kind is OfferKind.PROMOTION
         assert classify_offer(offer("1,00"), rules).kind is OfferKind.PROMOTION
 
     def test_each_store_has_its_own_ceiling(self) -> None:
-        rules = ceiling_rules(store_a="5.00", store_b="9.00")
-        assert classify_offer(offer("8,00", store="store_a"), rules).kind is OfferKind.PROMOTION
-        assert classify_offer(offer("8,00", store="store_b"), rules).is_possible_price_bug
+        rules = ceiling_rules(kabum="5.00", amazon="9.00")
+        assert classify_offer(offer("8,00", url=KABUM), rules).kind is OfferKind.PROMOTION
+        assert classify_offer(offer("8,00", url=AMAZON), rules).is_possible_price_bug
 
-    def test_store_matching_uses_canonical_lowercase_id(self) -> None:
-        result = classify_offer(offer("1,95", store="Store_A"), ceiling_rules(store_a="5.00"))
-        assert result.kind is OfferKind.POSSIBLE_PRICE_BUG
+    @pytest.mark.parametrize("named", ["amazon", "KaBuM", "store_a"])
+    def test_the_store_is_the_one_of_the_link_not_the_one_the_source_names(
+        self, named: str
+    ) -> None:
+        sold = offer("1,95", url=KABUM, store=named)
+        assert sold.store == named
+        result = classify_offer(sold, ceiling_rules(kabum="5.00"))
+        assert result.reasons == ("price 1.95 is at or below the kabum ceiling 5.00 for 'ssd'",)
+        others = classify_offer(sold, ceiling_rules(amazon="5.00", store_a="5.00"))
+        assert others.kind is OfferKind.PROMOTION
+
+    @pytest.mark.parametrize("url", [None, "https://example.org/p/123"])
+    def test_without_a_recognized_retailer_in_the_link_the_ceiling_is_off(
+        self, url: str | None
+    ) -> None:
+        link = {} if url is None else {"url": url}
+        result = classify_offer(offer("1,95", store="kabum", **link), ceiling_rules(kabum="5.00"))
+        assert result.kind is OfferKind.PROMOTION
 
     @pytest.mark.parametrize(
         ("title", "product_type"),
@@ -296,12 +317,10 @@ class TestStoreCeilingTrigger:
         ],
     )
     def test_the_name_starts_with_an_expensive_type(self, title: str, product_type: str) -> None:
-        result = classify_offer(
-            offer("4,00", title, store="store_a"), ceiling_rules(store_a="5.00")
-        )
+        result = classify_offer(offer("4,00", title, url=KABUM), ceiling_rules(kabum="5.00"))
         assert result.is_possible_price_bug
         assert result.reasons == (
-            f"price 4.00 is at or below the store_a ceiling 5.00 for {product_type!r}",
+            f"price 4.00 is at or below the kabum ceiling 5.00 for {product_type!r}",
         )
 
     @pytest.mark.parametrize(
@@ -325,62 +344,70 @@ class TestStoreCeilingTrigger:
             "Kit",
         ],
     )
-    def test_an_accessory_is_never_flagged_by_price(self, title: str) -> None:
-        result = classify_offer(
-            offer("4,00", title, store="store_a"), ceiling_rules(store_a="5.00")
-        )
+    def test_a_name_that_does_not_start_with_a_type_is_out_of_the_ceiling(self, title: str) -> None:
+        result = classify_offer(offer("4,00", title, url=KABUM), ceiling_rules(kabum="5.00"))
         assert result.kind is OfferKind.PROMOTION
         assert result.reasons == ()
 
+    @pytest.mark.parametrize("title", ["Monitor suporte", "SSD case", "Notebook sleeve"])
+    def test_known_limit_an_accessory_named_after_the_type_is_flagged(self, title: str) -> None:
+        # Only the start of the name is read (ADR 0117): there is no list of excluded words.
+        rules = ceiling_rules(kabum="5.00")
+        assert classify_offer(offer("5,00", title, url=KABUM), rules).is_possible_price_bug
+        assert not classify_offer(offer("5,01", title, url=KABUM), rules).is_possible_price_bug
+
     def test_an_accessory_keeps_the_other_triggers(self) -> None:
-        rules = ceiling_rules(store_a="5.00")
-        by_signal = classify_offer(offer("4,00", "BUG Mousepad", store="store_a"), rules)
+        rules = ceiling_rules(kabum="5.00")
+        by_signal = classify_offer(offer("4,00", "BUG Mousepad", url=KABUM), rules)
         assert by_signal.reasons == ("pricing-error signal 'bug'",)
         by_discount = classify_offer(
-            offer("4,00", "Mousepad", store="store_a"), rules, reference=brl("40.00")
+            offer("4,00", "Mousepad", url=KABUM), rules, reference=brl("40.00")
         )
         assert by_discount.is_possible_price_bug
 
     def test_store_ceiling_combines_with_signal_and_discount_reasons(self) -> None:
         result = classify_offer(
-            offer("1,95", store="store_a"),
-            ceiling_rules(store_a="5.00"),
+            offer("1,95", url=KABUM),
+            ceiling_rules(kabum="5.00"),
             reference=brl("400.00"),
             extra_text="bug",
         )
         assert result.kind is OfferKind.POSSIBLE_PRICE_BUG
         assert len(result.reasons) == 3
-        assert result.reasons[2] == "price 1.95 is at or below the store_a ceiling 5.00 for 'ssd'"
+        assert result.reasons[2] == "price 1.95 is at or below the kabum ceiling 5.00 for 'ssd'"
 
     def test_without_the_optional_keys_nothing_changes(self) -> None:
-        result = classify_offer(offer("1,00", store="store_a"), RULES)
+        result = classify_offer(offer("1,00", url=KABUM), RULES)
         assert result.kind is OfferKind.PROMOTION
-        assert dict(RULES.store_max_price) == {}
+        assert RULES.store_max_price == ()
         assert RULES.expensive_product_types == ()
 
     def test_a_ceiling_without_product_types_is_rejected(self) -> None:
         # Alone it would either warn about a mouse pad that really costs this or do nothing.
         with pytest.raises(ValueError, match="expensive_product_types"):
-            PriceBugRules(Decimal(60), ("bug",), store_max_price={"store_a": Decimal("5.00")})
+            PriceBugRules(Decimal(60), ("bug",), store_max_price=(("kabum", Decimal("5.00")),))
 
     def test_product_types_without_a_ceiling_do_nothing(self) -> None:
         # Removing the ceiling is the way to turn the trigger off.
         rules = PriceBugRules(Decimal(60), ("bug",), expensive_product_types=TYPES)
-        assert classify_offer(offer("0,01", store="store_a"), rules).kind is OfferKind.PROMOTION
+        assert classify_offer(offer("0,01", url=KABUM), rules).kind is OfferKind.PROMOTION
 
     @pytest.mark.parametrize(
         "bad",
         [
-            "store_a",
-            {"": Decimal("5.00")},
-            {"Store_a": Decimal("5.00")},
-            {"store a": Decimal("5.00")},
-            {"store_a": Decimal("0")},
-            {"store_a": Decimal("-1")},
-            {"store_a": Decimal("NaN")},
-            {"store_a": 5},
-            {"store_a": 5.0},
-            {"store_a": True},
+            "kabum",
+            ("kabum",),
+            5,
+            (("", Decimal("5.00")),),
+            (("Kabum", Decimal("5.00")),),
+            (("ka bum", Decimal("5.00")),),
+            ((5, Decimal("5.00")),),
+            (("kabum", Decimal("0")),),
+            (("kabum", Decimal("-1")),),
+            (("kabum", Decimal("NaN")),),
+            (("kabum", 5),),
+            (("kabum", 5.0),),
+            (("kabum", True),),
         ],
     )
     def test_invalid_store_max_price_is_rejected(self, bad: object) -> None:
@@ -398,24 +425,33 @@ class TestStoreCeilingTrigger:
             PriceBugRules(Decimal(60), ("bug",), expensive_product_types=bad)  # type: ignore[arg-type]
 
     def test_the_optional_keys_are_immutable_copies(self) -> None:
-        ceilings, types = {"store_a": Decimal("5.00")}, ["ssd"]
+        ceilings, types = [("kabum", Decimal("5.00"))], ["ssd"]
         rules = PriceBugRules(
             Decimal(60),
             ("bug",),
-            store_max_price=ceilings,
+            store_max_price=ceilings,  # type: ignore[arg-type]
             expensive_product_types=types,  # type: ignore[arg-type]
         )
-        ceilings["store_b"] = Decimal("5.00")
+        ceilings.append(("amazon", Decimal("5.00")))
         types.append("mouse")
-        assert "store_b" not in rules.store_max_price
+        assert rules.store_max_price == (("kabum", Decimal("5.00")),)
         assert rules.expensive_product_types == ("ssd",)
-        with pytest.raises(TypeError):
-            rules.store_max_price["store_b"] = Decimal("1.00")  # type: ignore[index]
+        with pytest.raises(FrozenInstanceError):
+            rules.store_max_price = ()  # type: ignore[misc]
 
-    def test_price_bug_rules_remain_hashable(self) -> None:
-        assert isinstance(hash(RULES), int)
-        assert isinstance(hash(ceiling_rules(store_a="5.00")), int)
-        assert RULES in {RULES}
+    def test_equal_rules_are_equal_and_hash_alike(self) -> None:
+        rules = ceiling_rules(kabum="5.00", amazon="9.00")
+        same = ceiling_rules(amazon="9.00", kabum="5.00")
+        assert rules == same
+        assert hash(rules) == hash(same)
+        assert len({RULES, rules, same, ceiling_rules(kabum="5.00")}) == 3
+
+    @pytest.mark.parametrize("rules", [RULES, ceiling_rules(kabum="5.00", amazon="9.00")])
+    def test_the_rules_convert_and_copy_like_any_dataclass(self, rules: PriceBugRules) -> None:
+        converted = asdict(rules)
+        assert converted["store_max_price"] == rules.store_max_price
+        assert replace(rules) == rules
+        assert copy.deepcopy(rules) == rules
 
     @staticmethod
     def _load(tmp_path: Path, lines: str) -> PriceBugRules:
@@ -430,24 +466,24 @@ class TestStoreCeilingTrigger:
     def test_from_classification_toml(self, tmp_path: Path) -> None:
         rules = self._load(
             tmp_path,
-            'store_max_price = { store_a = "5.00", store_b = "7.50" }\n'
+            'store_max_price = { kabum = "5.00", amazon = "7.50" }\n'
             'expensive_product_types = ["placa de vídeo", "kit fan"]\n',
         )
-        assert rules.store_max_price == {"store_a": Decimal("5.00"), "store_b": Decimal("7.50")}
+        assert rules.store_max_price == (("amazon", Decimal("7.50")), ("kabum", Decimal("5.00")))
         assert rules.expensive_product_types == ("placa de vídeo", "kit fan")
         assert classify_offer(
-            offer("5,00", "Placa de Video 8GB", store="store_a"), rules
+            offer("5,00", "Placa de Video 8GB", url=KABUM), rules
         ).is_possible_price_bug
 
     @pytest.mark.parametrize(
         ("lines", "message"),
         [
-            ("store_max_price = { store_a = 5.0 }\n", "as strings"),
-            ('store_max_price = { store_a = "0" }\n', "greater than 0"),
+            ("store_max_price = { kabum = 5.0 }\n", "as strings"),
+            ('store_max_price = { kabum = "0" }\n', "greater than 0"),
             ('store_max_price = { "Store A" = "5.00" }\n', "pattern"),
-            ('store_max_price = { store_a = "5.00" }\n', "needs expensive_product_types"),
+            ('store_max_price = { kabum = "5.00" }\n', "needs expensive_product_types"),
             (
-                'store_max_price = { store_a = "5.00" }\nexpensive_product_types = []\n',
+                'store_max_price = { kabum = "5.00" }\nexpensive_product_types = []\n',
                 "needs expensive_product_types",
             ),
             ('expensive_product_types = ["---"]\n', "needs letters or digits"),

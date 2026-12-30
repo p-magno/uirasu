@@ -1,17 +1,20 @@
 # Promotion vs. Possible Price Bug (ADR 0005, ADR 0025). Synthetic example.
 # An offer is a Possible Price Bug when its price is at least `extreme_discount_percent` below the
-# reference price (the historical median from v0.2.0, or a Curated Item's expected resale price),
-# when its text has one of the `signals` (whole words, accents and case ignored), or, optionally,
+# reference price (the expected resale price of its Curated Item; a product that is not curated has
+# none, and a drop below its median is a matter of `[anomaly]` in curated.toml), when its title or
+# payment terms have one of the `signals` (whole words, accents and case ignored), or, optionally,
 # when an expensive kind of product costs next to nothing (`store_max_price`, ADR 0117).
 
 [price_bug]
 extreme_discount_percent = "90"
 signals = ["bug", "promobug", "price error", "pricing error", "erro de preco", "preco errado"]
 # Optional: with both keys, a product whose name starts with one of `expensive_product_types` is a
-# Possible Price Bug at or below the ceiling of its store, even without price history. Store ids are
-# uirasu's canonical retailer ids. The name has to start with the type (whole words, accents and
-# case ignored), so "Suporte de Placa de Vídeo" and "Kit Teclado e Mouse" are never flagged.
-# A ceiling without types is an error; remove the ceiling to turn this off.
+# Possible Price Bug at or below the ceiling of its store, even without a reference price. The store
+# is the retailer of the link (uirasu's canonical retailer id), never a name given by the Source; a
+# link of no known retailer is left out. A ceiling is an amount in the currency of the Offer: BRL in
+# the BR market. The name has to start with the type (whole words, accents and case ignored):
+# "Suporte de Placa de Vídeo" does not, but an accessory called "Monitor suporte" or "SSD case" does
+# and would be flagged. A ceiling without types is an error; remove the ceiling to turn this off.
 # store_max_price = { retailer_a = "5.00" }
 # expensive_product_types = ["placa de vídeo", "gabinete", "kit fan", "kit ventoinhas"]
 

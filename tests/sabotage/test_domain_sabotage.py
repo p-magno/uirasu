@@ -10,12 +10,12 @@ instead of silently testing nothing.
 The cases cover the rules that move money or decide what gets published: exact Net Margin with
 every cost, its percentage on the purchase price, and both minimums (ADR 0004, ADR 0028);
 currency safety in Money; the Possible Price Bug triggers, its warning, and its exclusion from
-the price baseline, where a store ceiling counts only for a name that starts with an expensive
-product type (ADR 0117); seller reliability, where missing data is ``unreported`` and ``caution``
-blocks automatic resale alerts (ADR 0005); and routing, where a ``personal`` Destination never gets
-an Affiliate Link, a Source that did not opt in never reaches a public channel (ADR 0006), and the
-general channel gets only Great Deals, with exact Great Deal thresholds (ADR 0030) and a
-price drop read from clean history only (ADR 0069), and a
+the price baseline, where a store ceiling counts only for the retailer of the link and a name that
+starts with an expensive product type (ADR 0117); seller reliability, where missing data is
+``unreported`` and ``caution`` blocks automatic resale alerts (ADR 0005); and routing, where a
+``personal`` Destination never gets an Affiliate Link, a Source that did not opt in never reaches a
+public channel (ADR 0006), and the general channel gets only Great Deals, with exact Great Deal
+thresholds (ADR 0030) and a price drop read from clean history only (ADR 0069), and a
 Single-Channel Store reaches one channel only (ADR 0063); and the post
 state a restart must keep, its comments, seller, and published alerts (ADR 0038); and feeds, where a
 DTD is always refused and a title gives a price only when it holds exactly one, not an installment
@@ -499,8 +499,22 @@ CATALOG = [
     Defect(
         "per-store price bug ceilings are ignored",
         "src/uirasu/domain/classification.py",
-        "ceiling = rules.ceiling_for(offer.store)",
+        "ceiling = rules.ceiling_for(retailer)",
         "ceiling = None",
+        ("tests/unit/test_classification.py",),
+    ),
+    Defect(
+        "the store ceiling trusts the store the Source names, not the one of the link",
+        "src/uirasu/domain/classification.py",
+        "retailer = offer.url.retailer if offer.url is not None else None",
+        "retailer = offer.store",
+        ("tests/unit/test_classification.py",),
+    ),
+    Defect(
+        "a link of no recognized retailer falls back to the store the Source names",
+        "src/uirasu/domain/classification.py",
+        "retailer = offer.url.retailer if offer.url is not None else None",
+        "retailer = (offer.url.retailer if offer.url is not None else None) or offer.store",
         ("tests/unit/test_classification.py",),
     ),
     Defect(
@@ -513,8 +527,8 @@ CATALOG = [
     Defect(
         "the ceiling of one store applies to every store",
         "src/uirasu/domain/classification.py",
-        "return self.store_max_price.get(store.strip().lower())",
-        "return next(iter(self.store_max_price.values()))",
+        "for store_id, c in self.store_max_price if store_id == retailer",
+        "for store_id, c in self.store_max_price if retailer",
         ("tests/unit/test_classification.py",),
     ),
     Defect(
@@ -548,7 +562,7 @@ CATALOG = [
     Defect(
         "a store ceiling without product types loads and does nothing",
         "src/uirasu/domain/classification.py",
-        "if cleaned and not type_words:",
+        "if ceilings and not type_words:",
         "if False:",
         ("tests/unit/test_classification.py",),
     ),
