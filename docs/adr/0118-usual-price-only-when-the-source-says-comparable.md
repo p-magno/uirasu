@@ -39,11 +39,19 @@ of those would become a false warning on the day its product had enough earlier 
      ADR 0117.
 4. **One warning.** An Offer under the store ceiling and 90% below its Usual Price has two reasons and
    one line.
-5. **One read.** The resale radar, the price drop of ADR 0069 and this rule share one read of the
-   history per decision, as long as the longest window that applies; each one uses its own part. A
-   repeated post and a personal-only twin count as they already did.
+5. **A read only when it can matter, and never in the way of the post.** What needs no history is
+   decided first: a Possible Price Bug already carries the warning, so it is never compared. Without the
+   section, or for an Offer that is not compared, the engine reads the history exactly when, and as far
+   back as, it did before. For a compared Offer one read, as long as the longest window that applies,
+   also serves the resale radar and the price drop of ADR 0069, each with its own part. **When that read
+   fails, the Offer goes out without the comparison,** and the log gets a line with the type of the
+   error and nothing of the post. The radar and the price drop then read for themselves, and a failure
+   of theirs stops the post as it always did. A repeated post and a personal-only twin count as they
+   already did.
 
 **User rationale:** On 2026-12-30 the owner chose option A below among the six, with no further reason.
+That a failed read never stops the post follows the owner's decision in ADR 0117: a warning never holds,
+delays or drops an Offer.
 
 ## Considered Options
 
@@ -75,10 +83,11 @@ known link. "Comparisons" are Offers that had a Usual Price to compare with.
   adds a line to two messages. The general channel had 259 messages before and after, since a price
   that far below its median already reached it as a price drop.
 - A Source that never sets the field changes nothing.
-- **A read that fails stops the post, as every other read of the engine already does.** The error leaves
-  `Engine.handle`, the runner logs it and ends the pass. The post was admitted before the read, so when
-  the Source sends it again its missing publications go out, with the warning. The rule adds no read of
-  its own when the radar or the price drop already reads the history.
+- **After a failed read, the price enters the baseline like any other,** unless the store ceiling marked
+  it: nothing said that it looked like a mistake. Later comments on the post, or an edit of it, read the
+  history again, and a message sent or edited then may carry the warning.
+- A comparable Offer costs one read more than before only when neither the radar nor the price drop
+  reads the history.
 - An earlier price that was read wrongly only silences the rule: the spread passes the limit and there is
   no Usual Price, until that price is older than `lookback_days`.
 - The check of a clear price only sees a mistake when the right value is also in the text.
