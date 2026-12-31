@@ -484,15 +484,15 @@ CATALOG = [
     Defect(
         "an extreme discount never flags a price bug",
         "src/uirasu/domain/classification.py",
-        "if Fraction(drop) * 100 < Fraction(rules.extreme_discount_percent) * Fraction(usual):",
+        "if drop * 100 < Fraction(rules.extreme_discount_percent) * Fraction(usual):",
         "if True:",
         ("tests/unit/test_classification.py",),
     ),
     Defect(
         "a discount exactly at the threshold is not a price bug",
         "src/uirasu/domain/classification.py",
-        "if Fraction(drop) * 100 < Fraction(rules.extreme_discount_percent) * Fraction(usual):",
-        "if Fraction(drop) * 100 <= Fraction(rules.extreme_discount_percent) * Fraction(usual):",
+        "if drop * 100 < Fraction(rules.extreme_discount_percent) * Fraction(usual):",
+        "if drop * 100 <= Fraction(rules.extreme_discount_percent) * Fraction(usual):",
         ("tests/unit/test_classification.py",),
     ),
     Defect(
@@ -659,8 +659,15 @@ CATALOG = [
     Defect(
         "any drop below the usual price is taken for a mistake",
         "src/uirasu/domain/classification.py",
-        "if Fraction(drop) * 100 < Fraction(rules.extreme_discount_percent) * Fraction(usual):",
+        "if drop * 100 < Fraction(rules.extreme_discount_percent) * Fraction(usual):",
         "if drop <= 0:",
+        ("tests/unit/test_classification.py",),
+    ),
+    Defect(
+        "the drop is rounded before it is compared with the threshold",
+        "src/uirasu/domain/classification.py",
+        "drop = Fraction(usual) - Fraction(price)",
+        "drop = Fraction(usual - price)",
         ("tests/unit/test_classification.py",),
     ),
     Defect(

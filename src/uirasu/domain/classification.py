@@ -3,8 +3,8 @@
 An Offer is a **Possible Price Bug** when either of these holds:
 
 - its price is at least the configured extreme-discount percentage below a reference price given by
-  the caller (today a Curated Item's expected resale price; the median of earlier prices belongs to
-  the anomaly detector, not to this module);
+  the caller (today a Curated Item's expected resale price; the median of earlier prices is never
+  this reference: the anomaly detector reads it, and so does the usual price below);
 - its text carries an explicit pricing-error signal (``"bug"``, ``"promobug"``, ``"price error"``,
   configured in ``classification.toml``), matched as whole words with accents and case folded,
   in the title, the payment terms, or the source text, each field on its own (never the coupon).
@@ -302,12 +302,12 @@ def _extreme_drop(
     price: Decimal, usual: Decimal, name: str, rules: PriceBugRules, of: str = ""
 ) -> str | None:
     """Why ``price`` is an extreme discount from ``usual``, or ``None`` when it is not one."""
-    drop = usual - price
-    # Compared as exact fractions: Decimal arithmetic rounds to the context precision, which
-    # could tip an offer over the threshold.
-    if Fraction(drop) * 100 < Fraction(rules.extreme_discount_percent) * Fraction(usual):
+    # Subtracted and compared as exact fractions: Decimal arithmetic rounds to the context
+    # precision, which could tip an offer over the threshold.
+    drop = Fraction(usual) - Fraction(price)
+    if drop * 100 < Fraction(rules.extreme_discount_percent) * Fraction(usual):
         return None
-    shown = (drop * _HUNDRED / usual).quantize(Decimal("0.1"), ROUND_DOWN)
+    shown = ((usual - price) * _HUNDRED / usual).quantize(Decimal("0.1"), ROUND_DOWN)
     return (
         f"price {price} is {shown}% below the {name} {usual}{of} "
         f"(threshold {rules.extreme_discount_percent}%)"

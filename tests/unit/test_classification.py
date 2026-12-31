@@ -712,3 +712,21 @@ def test_threshold_comparison_does_not_depend_on_decimal_precision() -> None:
     with decimal.localcontext(prec=4):
         result = classify_offer(offer("100,00"), rules, reference=brl("300.00"))
     assert result.kind is OfferKind.PROMOTION  # 66.666...% is below 66.67%
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("price", "steep"),
+    [
+        ("10.00", True),
+        ("10.000000000000000000000000001", False),  # one more digit than Decimal keeps
+        ("10.01", False),
+        ("9.999999999999999999999999999", True),
+    ],
+)
+def test_the_threshold_is_compared_before_any_rounding(price: str, steep: bool) -> None:
+    exact = replace(comparable(), price=brl(price))
+    by_reference = classify_offer(exact, USUAL, reference=brl("100.00"))
+    assert (by_reference.kind is OfferKind.POSSIBLE_PRICE_BUG) is steep
+    usual = classify_offer(exact, USUAL, history=[seen("100.00", n * DAY) for n in (1, 2, 3)])
+    assert usual.marked_by_price is steep
