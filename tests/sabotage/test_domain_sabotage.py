@@ -701,8 +701,8 @@ CATALOG = [
     Defect(
         "a failed read that only the warning needs stops the post",
         "src/uirasu/app/engine.py",
-        "except Exception as error:  # any adapter\n        _log",
-        "except ZeroDivisionError as error:  # any adapter\n        _log",
+        "except Exception as error:  # any adapter",
+        "except ZeroDivisionError as error:  # any adapter",
         ("tests/integration/test_price_mark.py",),
     ),
     Defect(
@@ -715,8 +715,8 @@ CATALOG = [
     Defect(
         "the log of a failed read names the product",
         "src/uirasu/app/engine.py",
-        '_log.warning(message, extra={"error": type(error).__name__})',
-        '_log.warning(message, extra={"error": str(error)})',
+        '_log.warning(otherwise, extra={"error": type(error).__name__})',
+        '_log.warning(otherwise, extra={"error": str(error)})',
         ("tests/integration/test_price_mark.py",),
     ),
     Defect(
@@ -831,31 +831,11 @@ CATALOG = [
         ("tests/integration/test_price_mark.py",),
     ),
     Defect(
-        "a price that only the mark needs written stops the Source",
+        "a price that the database refuses is lost in silence",
         "src/uirasu/app/engine.py",
-        "if not self._mark_may_hide_a_twin(offer):",
-        "if True:",
-        ("tests/integration/test_price_mark.py",),
-    ),
-    Defect(
-        "a price that the post itself must record is lost in silence",
-        "src/uirasu/app/engine.py",
-        "return bool(self.offers.personal_only_twins(offer, self.dedup_window))",
-        "return True",
-        ("tests/integration/test_price_mark.py",),
-    ),
-    Defect(
-        "without the triggers a price that is not recorded no longer stops the post",
-        "src/uirasu/app/engine.py",
-        "if not marks or offer.personal_only:",
-        "if offer.personal_only:",
-        ("tests/integration/test_price_mark.py",),
-    ),
-    Defect(
-        "a personal-only post counts as its own twin",
-        "src/uirasu/app/engine.py",
-        "if not marks or offer.personal_only:",
-        "if not marks:",
+        "            if self.price_history.record(_price_observation(offer, exclude=excluded)):\n",
+        '            with _only_for_the_warning("lost"):\n'
+        "                self.price_history.record(_price_observation(offer, exclude=excluded))\n",
         ("tests/integration/test_price_mark.py",),
     ),
     Defect(
@@ -868,8 +848,8 @@ CATALOG = [
     Defect(
         "a mark that cannot be stored is given and lost at the next edit",
         "src/uirasu/app/engine.py",
-        "if not stored:\n            return replace(decision, classification=decision.unstored)",
-        "if not stored:\n            return decision",
+        "return replace(decision, classification=decision.unstored)",
+        "return decision",
         ("tests/integration/test_price_mark.py",),
     ),
     Defect(

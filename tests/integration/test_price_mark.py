@@ -632,35 +632,51 @@ class Replayed:
         yield NewComments("example", "1", T0, BOUGHT)
 
 
+def refuse(world: World, write: str) -> None:
+    world.connection.execute(
+        f"CREATE TRIGGER refuse BEFORE {write} ON price_observations "
+        "WHEN NEW.source IN ('example', 'doubt') BEGIN SELECT RAISE(ABORT, 'refused'); END"
+    )
+
+
+CHANNELS = [("public-hardware", AlertKind.PROMOTION), ("public-general", AlertKind.PROMOTION)]
+
+
 @pytest.mark.parametrize("rules", [(HISTORY,), (CEILING,), (CEILING, HISTORY)])
 @pytest.mark.parametrize("write", ["INSERT", "UPDATE"])
-@pytest.mark.parametrize("when", ["from-the-start", "after-the-mark", "after-a-prune"])
-def test_a_price_that_the_database_refuses_never_stops_the_source(
-    when: str, write: str, rules: tuple[dict[str, Any], ...]
+def test_a_mark_that_the_database_refuses_never_stops_the_source(
+    write: str, rules: tuple[dict[str, Any], ...]
 ) -> None:
     """The twin recorded the price, so without the mark the post needs no write at all."""
     plain, marked = World(config(anomaly=None)), World(config(*rules, anomaly=None))
     for world in (plain, marked):
         world.seed(*STEADY)
         world.handle(doubtful("Example 8GB"))
-        if when != "from-the-start":
-            world.handle(post())
-        if when == "after-a-prune":
-            world.connection.execute("DELETE FROM dedup_admissions")
-        world.connection.execute(
-            f"CREATE TRIGGER refuse BEFORE {write} ON price_observations "
-            "WHEN NEW.source IN ('example', 'doubt') BEGIN SELECT RAISE(ABORT, 'refused'); END"
-        )
+        refuse(world, write)
         for _ in range(2):
             report = asyncio.run(run_once(Replayed(), world.engine()))
             assert (report.handled, report.failed) == (3, 0)
-    channels = [("public-hardware", AlertKind.PROMOTION), ("public-general", AlertKind.PROMOTION)]
-    assert plain.recorder.reached() == marked.recorder.reached() == channels
-    assert len(set(marked.warned())) == 1  # the channels agree
-    stored = when != "from-the-start" or write == "UPDATE"
-    assert marked.warned()[0] is (stored or CEILING in rules)
+    assert plain.recorder.reached() == marked.recorder.reached() == CHANNELS
+    stored = write == "UPDATE"  # the price of the post is a new row, the one of the twin is not
+    assert marked.warned() == [stored or CEILING in rules] * 2  # the channels agree
     assert marked.flags() == ([1] if stored else [])  # an edit finds what the messages said
-    assert marked.flags("doubt") == [int(when != "from-the-start")]  # never before the post's own
+    assert marked.flags("doubt") == [0]  # never before the one of the post
+
+
+def test_a_price_refused_after_the_whole_mark_is_tried_again() -> None:
+    """A limit in ADR 0118: the twin left the baseline, so a new try of the post writes a price."""
+    world = World(config(HISTORY, anomaly=None))
+    world.seed(*STEADY)
+    world.handle(doubtful())
+    world.handle(post())
+    assert (world.flags("doubt"), world.flags()) == ([1], [1])
+    refuse(world, "INSERT")
+    with pytest.raises(sqlite3.IntegrityError):
+        asyncio.run(run_once(Replayed(), world.engine()))
+    world.connection.execute("DROP TRIGGER refuse")
+    assert asyncio.run(run_once(Replayed(), world.engine())).handled == 3
+    assert world.recorder.reached() == CHANNELS
+    assert world.warned() == [True, True]
 
 
 def test_a_twin_that_could_not_leave_the_baseline_leaves_it_later() -> None:
@@ -705,14 +721,22 @@ def test_a_price_that_the_post_itself_must_record_still_stops_it(
     assert world.recorder.published == []
 
 
-def test_without_the_keys_a_twin_with_the_word_bug_changes_nothing() -> None:
+@pytest.mark.parametrize(
+    ("rules", "offered"),
+    [((), {}), ((HISTORY,), {"comparable": False}), ((CEILING,), {"title": "Example 8GB"})],
+    ids=["off", "not-comparable", "not-an-expensive-type"],
+)
+def test_a_twin_with_the_word_bug_does_not_record_the_price_of_the_post(
+    rules: tuple[dict[str, Any], ...], offered: dict[str, Any]
+) -> None:
     """Its price never was a clean sample, so the public post records its own, or stops."""
-    world = World(config(**OFF))
+    world = World(config(*rules, **OFF))
     world.handle(doubtful(BUG_CARD))
     assert world.flags("doubt") == [1]
     world.history.broken = {"record"}
     with pytest.raises(sqlite3.OperationalError):
-        world.handle(post())
+        world.handle(post(**offered))
+    assert [name for name, _ in world.recorder.published] == ["personal-resale"]  # the twin's
 
 
 def test_the_store_ceiling_needs_no_stored_mark() -> None:

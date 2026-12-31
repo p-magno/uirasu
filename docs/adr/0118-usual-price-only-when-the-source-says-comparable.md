@@ -71,11 +71,6 @@ of those would become a false warning on the day its product had enough earlier 
      given, and the next comment or new try of the post flags the twin.
    - **Only the price of the twin itself is flagged:** same product, Source, time and price. A Source
      may send two prices of one product in the same second.
-   - **A write that only the mark needs never stops the Source.** The twin is looked for among the
-     clean prices, so once its price is flagged, a new try of the public post writes a price that it
-     would not write without the mark. If that write fails and the Offer has a personal-only twin, the
-     post goes on and the log says so. A price that the post itself had to record still stops it, as
-     for any other Offer, and so does every failure without the triggers.
 
 **User rationale:** On 2026-12-30 the owner chose option A below among the six, with no further reason.
 That a failed read never stops the post follows the owner's decision in ADR 0117: a warning never holds,
@@ -125,6 +120,10 @@ known link. "Comparisons" are Offers that had a Usual Price to compare with.
   before it, and a later edit may add the warning to them. No message loses a warning it had.
 - If the clean price of a twin cannot be flagged, the warning goes out and that one price stays in the
   baseline until the next comment or new try of the post, or until it leaves the window. The log says so.
+- **Once a mark is stored in full, a refused write stops the event, as for any other Offer.** The twin is
+  looked for among the clean prices, and its price is no longer one of them. A new try of the post, or
+  another post of the same deal, then writes its price again, which it would not do without the mark. If
+  the database refuses that write, the event stops and is done again when the Source sends it again.
 - **After hours, a twin whose price was flagged is no longer found.** The deduplicator forgets it when its
   window ends, and the clean prices no longer show it. If a marked post stopped before its messages and
   is sent again only then, the owner may get a second message about the same deal. The channels do not.

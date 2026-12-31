@@ -624,28 +624,9 @@ class Engine:
         )
         if not any(self._is_twin(o, decision.twins) for o in recorded):
             excluded = decision.classification.exclude_from_baseline
-            try:
-                if self.price_history.record(_price_observation(offer, exclude=excluded)):
-                    return decision
-            except Exception as error:  # any adapter
-                if not self._mark_may_hide_a_twin(offer):
-                    raise
-                _log_only_the_type("price not recorded, a twin may have recorded it", error)
-                return replace(decision, classification=decision.unstored)
+            if self.price_history.record(_price_observation(offer, exclude=excluded)):
+                return decision
         return self._store_mark(offer, decision)
-
-    def _mark_may_hide_a_twin(self, offer: Offer) -> bool:
-        """Whether ``offer`` only had to record its price because of the price mark.
-
-        A twin that recorded the price of the deal leaves the others with nothing to write. Marked,
-        that price is no longer among the clean ones where the twin is looked for, and a failed
-        write would stop the Source for the warning alone. Searching the posts is slow (ADR 0111):
-        this is only for a write that failed, with a price mark configured.
-        """
-        marks = self._rules.store_max_price or self._rules.history is not None
-        if not marks or offer.personal_only:
-            return False
-        return bool(self.offers.personal_only_twins(offer, self.dedup_window))
 
     def _store_mark(self, offer: Offer, decision: _Decision) -> _Decision:
         """Leave a price marked now out of the baseline, where a post recorded it as a clean one.
@@ -1219,13 +1200,8 @@ def _only_for_the_warning(otherwise: str) -> Iterator[None]:
     """What only the price warning needs: a failure is logged and never holds a post (ADR 0117)."""
     try:
         yield
-    except Exception as error:  # any adapter
-        _log_only_the_type(otherwise, error)
-
-
-def _log_only_the_type(message: str, error: Exception) -> None:
-    """The text of an error may name the product."""
-    _log.warning(message, extra={"error": type(error).__name__})
+    except Exception as error:  # any adapter; its text may name the product, so only the type
+        _log.warning(otherwise, extra={"error": type(error).__name__})
 
 
 def _price_observation(offer: Offer, *, exclude: bool = False) -> PriceObservation:

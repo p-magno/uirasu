@@ -296,10 +296,14 @@ def test_no_failure_makes_a_post_say_two_things(
     persistent=st.frozensets(st.sampled_from(OPERATIONS), max_size=2),
     price=st.sampled_from(["4,90", "200,00", "1.900,00"]),
 )
-def test_the_price_mark_never_stops_a_source_by_itself(
+def test_the_price_mark_stops_a_source_only_in_the_known_limit(
     twin: str, steps: list[tuple[str, frozenset[str]]], persistent: frozenset[str], price: str
 ) -> None:
-    """Whatever fails, a post or a comment that stops with the triggers would stop without them."""
+    """Whatever fails, a post or a comment stops with the triggers when it stops without them.
+
+    The limit is in ADR 0118: the mark took the price of the twin out of the baseline, and later the
+    database refuses the price that a new try of the deal writes.
+    """
     raw = RawOffer(
         "Placa de vídeo Example 8GB", price, "example", T0, url=URL, price_comparable=True
     )
@@ -312,7 +316,7 @@ def test_the_price_mark_never_stops_a_source_by_itself(
         "comments": NewComments("example", "1", T0, words),
     }
 
-    def run(keys: PriceBugConfig) -> tuple[list[bool], list[str]]:
+    def run(keys: PriceBugConfig) -> tuple[list[bool], list[bool], list[str]]:
         history, channels, offers = _Trouble(), _Channels(), InMemoryOfferRepository()
         channels.left = 100
         history.upsert_product(key, "seeded", MARKET_BR, T0 - timedelta(days=30))
@@ -324,11 +328,16 @@ def test_the_price_mark_never_stops_a_source_by_itself(
         at = T0 - timedelta(minutes=5)
         seen = replace(raw, title=twin or "x", source="doubt", observed_at=at, personal_only=True)
         first = [("twin", SourcePost("doubt", "0", at, seen), frozenset[str]())] if twin else []
-        stopped = []
+        stopped, hidden = [], []  # by step: whether the twin had already left the baseline
+        own = OfferNormalizer(MARKET_BR).normalize(seen)
         for step, event_, broken in (*first, *((s, news.get(s), b) for s, b in steps)):
             if event_ is None:
                 dedup = Deduplicator(timedelta(hours=6))
                 continue
+            history.broken = frozenset()
+            hidden.append(
+                history.is_excluded(PriceObservation(key, own.price, own.observed_at, own.source))
+            )
             history.broken = broken | persistent if step != "twin" else broken
             engine = Engine(
                 settings,
@@ -344,10 +353,17 @@ def test_the_price_mark_never_stops_a_source_by_itself(
                 stopped.append(True)
             else:
                 stopped.append(False)
-        return stopped, channels.reached
+        return stopped, hidden, channels.reached
 
-    (without, before), (with_keys, after) = run(WITHOUT), run(WITH)
-    assert all(old or not new for old, new in zip(without, with_keys, strict=True))
-    if not any(without):
-        assert after == before
-    event(f"stopped without the triggers: {sum(without)}, with them: {sum(with_keys)}")
+    (without, bug, before), (with_keys, hidden, after) = run(WITHOUT), run(WITH)
+    refused = [("record" in b | persistent) for s, b in steps if s != "prune"]
+    refused = [False] * (len(without) - len(refused)) + refused
+    for old, new, by_word, left, record in zip(
+        without, with_keys, bug, hidden, refused, strict=True
+    ):
+        if old != new:
+            assert (new, record, left, by_word) == (True, True, True, False)
+            event("the known limit")
+            return
+    assert after == before
+    event(f"stopped in both: {sum(without)}")
