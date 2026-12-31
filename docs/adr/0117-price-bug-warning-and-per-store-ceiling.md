@@ -118,7 +118,13 @@ Decision 7 is a detail of the implementation, reviewed with the pull request.
 
 - In the replayed period the ceiling changes 9 messages, by one line each, and no message is added,
   removed or sent elsewhere. Seven prices are left out of the baseline, and no later message changed
-  because of that. A product with few earlier prices may take one more post to have enough of them.
+  because of that.
+- **Known limit: the next post of the same product may stop being a Great Deal.** What decision 5
+  keeps is the route of the marked Offer. Its price is not a sample of the baseline, so a product with
+  few earlier prices may be one short on the next post, and the price drop of ADR 0069 abstains. That
+  post then goes only where an ordinary Promotion goes, and to no channel at all when the only rules
+  for it have `great_deals_only`. Counting the marked price instead would put in the baseline what
+  ADR 0005 keeps out of it.
 - `possible_price_bug` rules in `routing.toml` match only the word signal and the Curated Item
   reference. A reader who wants every warned Offer apart has no rule for it.
 - The page of an old **Tracked Link** (ADR 0112) lists similar **Promotions** with no room for a
@@ -130,11 +136,12 @@ Decision 7 is a detail of the implementation, reviewed with the pull request.
   the two retailers, 6,299 start with one of the approved types and none of them is an accessory, at
   any price: the two retailers put the word of the accessory first. Above the ceiling, the cheapest
   of those names is a kit of three fans at R$ 29.00. There is no list of excluded words.
-- **Known limit: a caption full of emoji.** Telegram takes 1,024 UTF-16 units under a photo. With the
-  longest title and coupon an Offer accepts (300 characters each), the message with this warning needs
-  fewer, about 800. An emoji counts as two units: a title and a coupon with more than about 200 emoji
-  each pass the limit, and then what a **Publisher** does with the excess decides whether the end of
-  the warning is seen. A message without a photo has room for all of it.
+- **Known limit: a caption with a very long name full of emoji.** Telegram takes 1,024 UTF-16 units
+  under a photo. With the longest title and coupon an Offer accepts (300 characters each), the message
+  with this warning needs fewer, about 800. An emoji counts as two units: a title of 300 characters with
+  more than about 200 emoji passes the limit when the coupon is as long, in letters or in emoji, and
+  then what a **Publisher** does with the excess decides whether the end of the warning is seen. With a
+  coupon of ordinary length it fits. A message without a photo has room for all of it.
 - A link of no recognized retailer never gets the mark of the ceiling, whatever store the **Source**
   names. A shortened link has to be resolved before its **Offer** reaches the engine.
 - The types have to be written as the stores write them. A promotional word before the name ("Voltou!
