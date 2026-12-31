@@ -619,38 +619,37 @@ class Engine:
             known = self.price_history.get_product(offer.product_key)
             title = str(offer.product_key) if known is None else known.title
         self.price_history.upsert_product(offer.product_key, title, offer.market, offer.observed_at)
-        if not self._twin_prices(offer, decision):  # one post records the price (ADR 0111)
+        recorded = self.price_history.clean_observations(
+            offer.product_key, offer.price.currency, since=offer.observed_at - self.dedup_window
+        )
+        if not any(self._is_twin(o, decision.twins) for o in recorded):
             excluded = decision.classification.exclude_from_baseline
             if self.price_history.record(_price_observation(offer, exclude=excluded)):
                 return decision
         return self._store_mark(offer, decision)
 
-    def _twin_prices(self, offer: Offer, decision: _Decision) -> list[PriceObservation]:
-        """The clean prices that the twins of ``offer`` recorded."""
-        if self.price_history is None:
-            return []
-        recorded = self.price_history.clean_observations(
-            offer.product_key, offer.price.currency, since=offer.observed_at - self.dedup_window
-        )
-        return [o for o in recorded if self._is_twin(o, decision.twins)]
-
     def _store_mark(self, offer: Offer, decision: _Decision) -> _Decision:
         """Leave a price marked now out of the baseline, where a post recorded it as a clean one.
 
-        That was a twin, or an earlier try of the same post. The price of ``offer`` goes last: it is
-        what an edit or a comment looks for (``_was_marked``), so a mark that only the usual price
-        gave and that cannot be stored is not given either (ADR 0118).
+        The price of ``offer`` goes first: it is what an edit or a comment looks for
+        (``_was_marked``), so a mark that only the usual price gave and that cannot be stored is not
+        given either, and nothing else changes. Then the ones of its twins, each found by its own
+        price; one that fails stays, and the next comment or try of the post does it (ADR 0118).
         """
         if self.price_history is None or not decision.classification.marked_by_price:
             return decision
         seen = _price_observation(offer, exclude=True)
+        stored = False
         with _only_for_the_warning("price mark not stored, usual price ignored"):
-            for twin in self._twin_prices(offer, decision):
-                self.price_history.exclude(twin)
             if not self.price_history.record(seen):
                 self.price_history.exclude(seen)
-            return decision
-        return replace(decision, classification=decision.unstored)
+            stored = True
+        if not stored:
+            return replace(decision, classification=decision.unstored)
+        with _only_for_the_warning("price of a twin still in the baseline"):
+            for twin in decision.twins:
+                self.price_history.exclude(_price_observation(twin.offer))
+        return decision
 
     async def _on_comments(self, event: NewComments) -> None:
         brought = self.coupons.by_post(event.source, event.post_id)

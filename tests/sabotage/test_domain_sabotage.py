@@ -792,7 +792,7 @@ CATALOG = [
     Defect(
         "the marked price of a twin stays a clean sample",
         "src/uirasu/app/engine.py",
-        "                self.price_history.exclude(twin)\n",
+        "                self.price_history.exclude(_price_observation(twin.offer))\n",
         "                pass\n",
         ("tests/integration/test_price_mark.py",),
     ),
@@ -801,6 +801,41 @@ CATALOG = [
         "src/uirasu/app/engine.py",
         "if not self.price_history.record(seen):",
         "if True:",
+        ("tests/integration/test_price_mark.py",),
+    ),
+    Defect(
+        "the price of a twin leaves the baseline before the mark of the post is stored",
+        "src/uirasu/app/engine.py",
+        "        stored = False\n",
+        "        stored = False\n        for twin in decision.twins:\n"
+        "            self.price_history.exclude(_price_observation(twin.offer))\n",
+        ("tests/integration/test_price_mark.py",),
+    ),
+    Defect(
+        "a twin whose price cannot leave the baseline takes the warning away",
+        "src/uirasu/app/engine.py",
+        "            stored = True\n",
+        "            for twin in decision.twins:\n"
+        "                self.price_history.exclude(_price_observation(twin.offer))\n"
+        "            stored = True\n",
+        ("tests/integration/test_price_mark.py",),
+    ),
+    Defect(
+        "another price that the Source of a twin sent in the same second leaves the baseline",
+        "src/uirasu/app/engine.py",
+        "            for twin in decision.twins:\n"
+        "                self.price_history.exclude(_price_observation(twin.offer))\n",
+        "            for o in self.price_history.clean_observations(offer.product_key, "
+        "offer.price.currency):\n                if self._is_twin(o, decision.twins):\n"
+        "                    self.price_history.exclude(o)\n",
+        ("tests/integration/test_price_mark.py",),
+    ),
+    Defect(
+        "a price that the database refuses is lost in silence",
+        "src/uirasu/app/engine.py",
+        "            if self.price_history.record(_price_observation(offer, exclude=excluded)):\n",
+        '            with _only_for_the_warning("lost"):\n'
+        "                self.price_history.record(_price_observation(offer, exclude=excluded))\n",
         ("tests/integration/test_price_mark.py",),
     ),
     Defect(

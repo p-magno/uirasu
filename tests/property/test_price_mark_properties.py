@@ -170,6 +170,7 @@ class _Channels:
     def __init__(self) -> None:
         self.left = 0
         self.said: dict[str, list[bool]] = {}  # by message: as published, then each edit
+        self.reached: list[str] = []
 
     @property
     def warned(self) -> list[bool]:
@@ -179,6 +180,7 @@ class _Channels:
         if not self.left:
             raise MessageRejectedError(destination.id, "down")
         self.left -= 1
+        self.reached.append(destination.id)
         publication_id = str(len(self.said))
         self.said[publication_id] = [any("bug de preço" in w for w in message.warnings)]
         return publication_id
@@ -257,11 +259,12 @@ def test_no_failure_makes_a_post_say_two_things(
         )
         asyncio.run(engine().handle(SourcePost("doubt", "0", at, seen)))
         channels.said = {"owner": []}  # of the twin, which the post may take over
-    others = False
+    others = hard_to_exclude = False
     for step, broken, left in (("post", *first), *steps):
         others = others or bool(broken - {"is_excluded"})
         if others and step != "edit" and not anything:
             broken -= {"is_excluded"}
+        hard_to_exclude = hard_to_exclude or "exclude" in broken
         history.broken, channels.left = broken, left
         with contextlib.suppress(OSError, LookupError):  # a post that stops is sent again
             do(step)
@@ -274,5 +277,93 @@ def test_no_failure_makes_a_post_say_two_things(
         own = PriceObservation(key, OfferNormalizer(MARKET_BR).normalize(raw).price, T0, "example")
         clean = history.clean_observations(key, "BRL", since=T0 - timedelta(hours=1))
         assert history.is_excluded(own) is channels.warned[0]
-        assert not (clean and channels.warned[0])
+        if not (twin and hard_to_exclude):  # the price of the twin waits for the next try
+            assert not (clean and channels.warned[0])
     event(f"messages and edits: {len(channels.warned)}, warned: {channels.warned[:1]}")
+
+
+@pytest.mark.property
+@hypothesis_settings(deadline=None)
+@given(
+    twin=st.sampled_from(["", "Example 8GB", "Placa de vídeo Example 8GB", "BUG Example 8GB"]),
+    steps=st.lists(
+        st.tuples(
+            st.sampled_from(["post", "rival", "comments", "prune"]),
+            st.frozensets(st.sampled_from(OPERATIONS)),
+        ),
+        max_size=6,
+    ),
+    persistent=st.frozensets(st.sampled_from(OPERATIONS), max_size=2),
+    price=st.sampled_from(["4,90", "200,00", "1.900,00"]),
+)
+def test_the_price_mark_stops_a_source_only_in_the_known_limit(
+    twin: str, steps: list[tuple[str, frozenset[str]]], persistent: frozenset[str], price: str
+) -> None:
+    """Whatever fails, a post or a comment stops with the triggers when it stops without them.
+
+    The limit is in ADR 0118: the mark took the price of the twin out of the baseline, and later the
+    database refuses the price that a new try of the deal writes.
+    """
+    raw = RawOffer(
+        "Placa de vídeo Example 8GB", price, "example", T0, url=URL, price_comparable=True
+    )
+    rival = replace(raw, source="rival", observed_at=T0 + timedelta(minutes=1))
+    key = OfferNormalizer(MARKET_BR).normalize(raw).product_key
+    words = (SourceComment(T0, "comprei"), SourceComment(T0, "peguei"))
+    news = {
+        "post": SourcePost("example", "1", T0, raw),
+        "rival": SourcePost("rival", "2", rival.observed_at, rival),
+        "comments": NewComments("example", "1", T0, words),
+    }
+
+    def run(keys: PriceBugConfig) -> tuple[list[bool], list[bool], list[str]]:
+        history, channels, offers = _Trouble(), _Channels(), InMemoryOfferRepository()
+        channels.left = 100
+        history.upsert_product(key, "seeded", MARKET_BR, T0 - timedelta(days=30))
+        for days in (1, 2, 3):
+            at = T0 - timedelta(days=days)
+            history.record(PriceObservation(key, Money(Decimal(2000 + days), "BRL"), at, "other"))
+        settings = BASE.model_copy(update={"price_bug": keys, "anomaly": None})
+        dedup = Deduplicator(timedelta(hours=6))
+        at = T0 - timedelta(minutes=5)
+        seen = replace(raw, title=twin or "x", source="doubt", observed_at=at, personal_only=True)
+        first = [("twin", SourcePost("doubt", "0", at, seen), frozenset[str]())] if twin else []
+        stopped, hidden = [], []  # by step: whether the twin had already left the baseline
+        own = OfferNormalizer(MARKET_BR).normalize(seen)
+        for step, event_, broken in (*first, *((s, news.get(s), b) for s, b in steps)):
+            if event_ is None:
+                dedup = Deduplicator(timedelta(hours=6))
+                continue
+            history.broken = frozenset()
+            hidden.append(
+                history.is_excluded(PriceObservation(key, own.price, own.observed_at, own.source))
+            )
+            history.broken = broken | persistent if step != "twin" else broken
+            engine = Engine(
+                settings,
+                {"terminal": channels},
+                offers,
+                price_history=history,
+                dedup=dedup,
+                clock=lambda: T0,
+            )
+            try:
+                asyncio.run(engine.handle(event_))
+            except OSError:
+                stopped.append(True)
+            else:
+                stopped.append(False)
+        return stopped, hidden, channels.reached
+
+    (without, bug, before), (with_keys, hidden, after) = run(WITHOUT), run(WITH)
+    refused = [("record" in b | persistent) for s, b in steps if s != "prune"]
+    refused = [False] * (len(without) - len(refused)) + refused
+    for old, new, by_word, left, record in zip(
+        without, with_keys, bug, hidden, refused, strict=True
+    ):
+        if old != new:
+            assert (new, record, left, by_word) == (True, True, True, False)
+            event("the known limit")
+            return
+    assert after == before
+    event(f"stopped in both: {sum(without)}")

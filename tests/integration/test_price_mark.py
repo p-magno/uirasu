@@ -11,6 +11,7 @@ import contextlib
 import json
 import logging
 import sqlite3
+from collections.abc import AsyncIterator
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -30,6 +31,7 @@ from uirasu.app.delivery import DeliveryQueues
 from uirasu.app.engine import Engine
 from uirasu.app.log import JsonFormatter
 from uirasu.app.retry import RetryPolicy
+from uirasu.app.runner import run_once
 from uirasu.app.subscriber_delivery import SubscriberDelivery
 from uirasu.app.subscriber_watches import SubscriberWatches, SubscriberWatchMatcher
 from uirasu.config.loader import (
@@ -47,7 +49,7 @@ from uirasu.domain.product_key import ProductKey
 from uirasu.domain.routing import AlertKind, Destination, DestinationKind
 from uirasu.ports.price_history import PriceObservation
 from uirasu.ports.publisher import AlertMessage
-from uirasu.ports.source import NewComments, SourcePost
+from uirasu.ports.source import NewComments, SourceEvent, SourcePost
 
 pytestmark = pytest.mark.integration
 
@@ -134,6 +136,9 @@ class History(SqlitePriceHistoryRepository):
         return [read.days for read in self.reads if read > DAY]
 
 
+BOUGHT = (SourceComment(T0, "comprei"), SourceComment(T0, "peguei"))
+
+
 class World:
     """One database and one Publisher; every ``engine()`` is a restart."""
 
@@ -176,8 +181,7 @@ class World:
 
     def buy(self) -> None:
         """Two readers say they bought it: the post becomes a Great Deal."""
-        words = (SourceComment(T0, "comprei"), SourceComment(T0, "peguei"))
-        self.handle(NewComments("example", "1", T0, words))
+        self.handle(NewComments("example", "1", T0, BOUGHT))
 
     def edit(self) -> int:
         return asyncio.run(self.engine().add_details("example", "1", ("Resumo.",)))
@@ -568,8 +572,16 @@ def test_without_a_price_mark_a_twin_counts_as_before(
     assert (world.flags("doubt"), world.flags()) == ([0], [])
 
 
-@pytest.mark.parametrize("later", ["twin", "replay", "comments"])
-@pytest.mark.parametrize("broken", ["exclude", "record"])
+@pytest.mark.parametrize(
+    ("broken", "later"),
+    [
+        ("record", "twin"),
+        ("record", "replay"),
+        ("record", "comments"),
+        ("exclude", "replay"),
+        ("exclude", "comments"),
+    ],
+)
 def test_a_mark_that_cannot_be_stored_is_not_given(
     broken: str, later: str, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -607,6 +619,124 @@ def test_a_mark_that_cannot_be_stored_is_not_given(
     lines = [r for r in caplog.records if r.name == "uirasu.engine"]
     assert [r.message for r in lines] == ["price mark not stored, usual price ignored"]
     assert "B0EXAMPLE9" not in JsonFormatter().format(lines[0])
+
+
+class Replayed:
+    """A Source that sends the post, sends it again, and then the comments of two buyers."""
+
+    id = "example"
+
+    async def events(self) -> AsyncIterator[SourceEvent]:
+        yield post()
+        yield post()
+        yield NewComments("example", "1", T0, BOUGHT)
+
+
+def refuse(world: World, write: str) -> None:
+    world.connection.execute(
+        f"CREATE TRIGGER refuse BEFORE {write} ON price_observations "
+        "WHEN NEW.source IN ('example', 'doubt') BEGIN SELECT RAISE(ABORT, 'refused'); END"
+    )
+
+
+CHANNELS = [("public-hardware", AlertKind.PROMOTION), ("public-general", AlertKind.PROMOTION)]
+
+
+@pytest.mark.parametrize("rules", [(HISTORY,), (CEILING,), (CEILING, HISTORY)])
+@pytest.mark.parametrize("write", ["INSERT", "UPDATE"])
+def test_a_mark_that_the_database_refuses_never_stops_the_source(
+    write: str, rules: tuple[dict[str, Any], ...]
+) -> None:
+    """The twin recorded the price, so without the mark the post needs no write at all."""
+    plain, marked = World(config(anomaly=None)), World(config(*rules, anomaly=None))
+    for world in (plain, marked):
+        world.seed(*STEADY)
+        world.handle(doubtful("Example 8GB"))
+        refuse(world, write)
+        for _ in range(2):
+            report = asyncio.run(run_once(Replayed(), world.engine()))
+            assert (report.handled, report.failed) == (3, 0)
+    assert plain.recorder.reached() == marked.recorder.reached() == CHANNELS
+    stored = write == "UPDATE"  # the price of the post is a new row, the one of the twin is not
+    assert marked.warned() == [stored or CEILING in rules] * 2  # the channels agree
+    assert marked.flags() == ([1] if stored else [])  # an edit finds what the messages said
+    assert marked.flags("doubt") == [0]  # never before the one of the post
+
+
+def test_a_price_refused_after_the_whole_mark_is_tried_again() -> None:
+    """A limit in ADR 0118: the twin left the baseline, so a new try of the post writes a price."""
+    world = World(config(HISTORY, anomaly=None))
+    world.seed(*STEADY)
+    world.handle(doubtful())
+    world.handle(post())
+    assert (world.flags("doubt"), world.flags()) == ([1], [1])
+    refuse(world, "INSERT")
+    with pytest.raises(sqlite3.IntegrityError):
+        asyncio.run(run_once(Replayed(), world.engine()))
+    world.connection.execute("DROP TRIGGER refuse")
+    assert asyncio.run(run_once(Replayed(), world.engine())).handled == 3
+    assert world.recorder.reached() == CHANNELS
+    assert world.warned() == [True, True]
+
+
+def test_a_twin_that_could_not_leave_the_baseline_leaves_it_later() -> None:
+    world = World(config(HISTORY, anomaly=None))
+    world.seed(*STEADY)
+    world.handle(doubtful())
+    world.history.broken = {"exclude"}
+    world.handle(post())
+    assert (world.warned(), world.flags("doubt"), world.flags()) == ([True], [0], [1])
+    world.history.broken = set()
+    world.buy()
+    assert (world.warned(), world.flags("doubt")) == ([True, True], [1])
+
+
+@pytest.mark.parametrize("rules", [(HISTORY,), (CEILING, HISTORY)], ids=["usual", "both"])
+def test_only_the_price_of_the_twin_leaves_the_baseline(rules: tuple[dict[str, Any], ...]) -> None:
+    """The same Source may send two prices of one product in the same second."""
+    world = World(config(*rules, **OFF))
+    world.seed(*STEADY)
+    twin = doubtful("Example 8GB")
+    world.handle(twin)
+    world.handle(replace(twin, post_id="9", offer=replace(twin.offer, price="1.999,00")))
+    world.handle(post())
+    assert world.warned() == [True]
+    rows = world.connection.execute(
+        "SELECT amount, exclude_from_baseline FROM price_observations WHERE source = 'doubt'"
+    )
+    assert dict(rows.fetchall()) == {"4.90": 1, "1999.00": 0}
+
+
+@pytest.mark.parametrize("rules", [(), (CEILING, HISTORY)], ids=["off", "on"])
+@pytest.mark.parametrize("personal", [False, True], ids=["public", "personal-only"])
+def test_a_price_that_the_post_itself_must_record_still_stops_it(
+    personal: bool, rules: tuple[dict[str, Any], ...]
+) -> None:
+    """With no twin the price would be lost: the post is sent again, as for any other Offer."""
+    world = World(config(*rules, **OFF))
+    world.seed(*STEADY)
+    world.history.broken = {"record"}
+    with pytest.raises(sqlite3.OperationalError):
+        world.handle(doubtful() if personal else post())
+    assert world.recorder.published == []
+
+
+@pytest.mark.parametrize(
+    ("rules", "offered"),
+    [((), {}), ((HISTORY,), {"comparable": False}), ((CEILING,), {"title": "Example 8GB"})],
+    ids=["off", "not-comparable", "not-an-expensive-type"],
+)
+def test_a_twin_with_the_word_bug_does_not_record_the_price_of_the_post(
+    rules: tuple[dict[str, Any], ...], offered: dict[str, Any]
+) -> None:
+    """Its price never was a clean sample, so the public post records its own, or stops."""
+    world = World(config(*rules, **OFF))
+    world.handle(doubtful(BUG_CARD))
+    assert world.flags("doubt") == [1]
+    world.history.broken = {"record"}
+    with pytest.raises(sqlite3.OperationalError):
+        world.handle(post(**offered))
+    assert [name for name, _ in world.recorder.published] == ["personal-resale"]  # the twin's
 
 
 def test_the_store_ceiling_needs_no_stored_mark() -> None:
