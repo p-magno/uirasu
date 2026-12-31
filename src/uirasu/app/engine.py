@@ -619,38 +619,56 @@ class Engine:
             known = self.price_history.get_product(offer.product_key)
             title = str(offer.product_key) if known is None else known.title
         self.price_history.upsert_product(offer.product_key, title, offer.market, offer.observed_at)
-        if not self._twin_prices(offer, decision):  # one post records the price (ADR 0111)
-            excluded = decision.classification.exclude_from_baseline
-            if self.price_history.record(_price_observation(offer, exclude=excluded)):
-                return decision
-        return self._store_mark(offer, decision)
-
-    def _twin_prices(self, offer: Offer, decision: _Decision) -> list[PriceObservation]:
-        """The clean prices that the twins of ``offer`` recorded."""
-        if self.price_history is None:
-            return []
         recorded = self.price_history.clean_observations(
             offer.product_key, offer.price.currency, since=offer.observed_at - self.dedup_window
         )
-        return [o for o in recorded if self._is_twin(o, decision.twins)]
+        if not any(self._is_twin(o, decision.twins) for o in recorded):
+            excluded = decision.classification.exclude_from_baseline
+            try:
+                if self.price_history.record(_price_observation(offer, exclude=excluded)):
+                    return decision
+            except Exception as error:  # any adapter
+                if not self._mark_may_hide_a_twin(offer):
+                    raise
+                _log_only_the_type("price not recorded, a twin may have recorded it", error)
+                return replace(decision, classification=decision.unstored)
+        return self._store_mark(offer, decision)
+
+    def _mark_may_hide_a_twin(self, offer: Offer) -> bool:
+        """Whether ``offer`` only had to record its price because of the price mark.
+
+        A twin that recorded the price of the deal leaves the others with nothing to write. Marked,
+        that price is no longer among the clean ones where the twin is looked for, and a failed
+        write would stop the Source for the warning alone. Searching the posts is slow (ADR 0111):
+        this is only for a write that failed, with a price mark configured.
+        """
+        marks = self._rules.store_max_price or self._rules.history is not None
+        if not marks or offer.personal_only:
+            return False
+        return bool(self.offers.personal_only_twins(offer, self.dedup_window))
 
     def _store_mark(self, offer: Offer, decision: _Decision) -> _Decision:
         """Leave a price marked now out of the baseline, where a post recorded it as a clean one.
 
-        That was a twin, or an earlier try of the same post. The price of ``offer`` goes last: it is
-        what an edit or a comment looks for (``_was_marked``), so a mark that only the usual price
-        gave and that cannot be stored is not given either (ADR 0118).
+        The price of ``offer`` goes first: it is what an edit or a comment looks for
+        (``_was_marked``), so a mark that only the usual price gave and that cannot be stored is not
+        given either, and nothing else changes. Then the ones of its twins, each found by its own
+        price; one that fails stays, and the next comment or try of the post does it (ADR 0118).
         """
         if self.price_history is None or not decision.classification.marked_by_price:
             return decision
         seen = _price_observation(offer, exclude=True)
+        stored = False
         with _only_for_the_warning("price mark not stored, usual price ignored"):
-            for twin in self._twin_prices(offer, decision):
-                self.price_history.exclude(twin)
             if not self.price_history.record(seen):
                 self.price_history.exclude(seen)
-            return decision
-        return replace(decision, classification=decision.unstored)
+            stored = True
+        if not stored:
+            return replace(decision, classification=decision.unstored)
+        with _only_for_the_warning("price of a twin still in the baseline"):
+            for twin in decision.twins:
+                self.price_history.exclude(_price_observation(twin.offer))
+        return decision
 
     async def _on_comments(self, event: NewComments) -> None:
         brought = self.coupons.by_post(event.source, event.post_id)
@@ -1201,8 +1219,13 @@ def _only_for_the_warning(otherwise: str) -> Iterator[None]:
     """What only the price warning needs: a failure is logged and never holds a post (ADR 0117)."""
     try:
         yield
-    except Exception as error:  # any adapter; its text may name the product, so only the type
-        _log.warning(otherwise, extra={"error": type(error).__name__})
+    except Exception as error:  # any adapter
+        _log_only_the_type(otherwise, error)
+
+
+def _log_only_the_type(message: str, error: Exception) -> None:
+    """The text of an error may name the product."""
+    _log.warning(message, extra={"error": type(error).__name__})
 
 
 def _price_observation(offer: Offer, *, exclude: bool = False) -> PriceObservation:

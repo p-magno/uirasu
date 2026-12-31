@@ -66,10 +66,20 @@ of those would become a false warning on the day its product had enough earlier 
    (ADR 0111) records the price of the deal, and the public post that follows records none. When the
    public post is marked, the price of the twin is flagged too, and the marked post records its own.
    Without a Price Mark nothing changes: one deal still counts as one price.
+   - **The marked post records its price first, and the twin's is flagged after it.** If the first
+     write fails, nothing has changed and the twin is still found. If the second fails, the warning is
+     given, and the next comment or new try of the post flags the twin.
+   - **Only the price of the twin itself is flagged:** same product, Source, time and price. A Source
+     may send two prices of one product in the same second.
+   - **A write that only the mark needs never stops the Source.** The twin is looked for among the
+     clean prices, so once its price is flagged, a new try of the public post writes a price that it
+     would not write without the mark. If that write fails and the Offer has a personal-only twin, the
+     post goes on and the log says so. A price that the post itself had to record still stops it, as
+     for any other Offer, and so does every failure without the triggers.
 
 **User rationale:** On 2026-12-30 the owner chose option A below among the six, with no further reason.
 That a failed read never stops the post follows the owner's decision in ADR 0117: a warning never holds,
-delays or drops an Offer. Decisions 6 and 7 came from the review of the change.
+delays or drops an Offer. Decisions 6 and 7 came from the reviews of the change.
 
 ## Considered Options
 
@@ -113,8 +123,11 @@ known link. "Comparisons" are Offers that had a Usual Price to compare with.
 - **Two failures can still split a post.** When a comment or a new try cannot read the mark, and the
   history fails too, or failed the first time, the message that goes out then may differ from the ones
   before it, and a later edit may add the warning to them. No message loses a warning it had.
-- If the clean price of a twin cannot be flagged and the store ceiling marked the Offer, the warning
-  goes out and that one price stays in the baseline until it leaves the window. The log says so.
+- If the clean price of a twin cannot be flagged, the warning goes out and that one price stays in the
+  baseline until the next comment or new try of the post, or until it leaves the window. The log says so.
+- **After hours, a twin whose price was flagged is no longer found.** The deduplicator forgets it when its
+  window ends, and the clean prices no longer show it. If a marked post stopped before its messages and
+  is sent again only then, the owner may get a second message about the same deal. The channels do not.
 - A comparable Offer costs one read more than before only when neither the radar nor the price drop
   reads the history.
 - An earlier price that was read wrongly only silences the rule: the spread passes the limit and there is

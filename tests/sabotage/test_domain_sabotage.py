@@ -701,8 +701,8 @@ CATALOG = [
     Defect(
         "a failed read that only the warning needs stops the post",
         "src/uirasu/app/engine.py",
-        "except Exception as error:  # any adapter",
-        "except ZeroDivisionError as error:  # any adapter",
+        "except Exception as error:  # any adapter\n        _log",
+        "except ZeroDivisionError as error:  # any adapter\n        _log",
         ("tests/integration/test_price_mark.py",),
     ),
     Defect(
@@ -715,8 +715,8 @@ CATALOG = [
     Defect(
         "the log of a failed read names the product",
         "src/uirasu/app/engine.py",
-        '_log.warning(otherwise, extra={"error": type(error).__name__})',
-        '_log.warning(otherwise, extra={"error": str(error)})',
+        '_log.warning(message, extra={"error": type(error).__name__})',
+        '_log.warning(message, extra={"error": str(error)})',
         ("tests/integration/test_price_mark.py",),
     ),
     Defect(
@@ -792,7 +792,7 @@ CATALOG = [
     Defect(
         "the marked price of a twin stays a clean sample",
         "src/uirasu/app/engine.py",
-        "                self.price_history.exclude(twin)\n",
+        "                self.price_history.exclude(_price_observation(twin.offer))\n",
         "                pass\n",
         ("tests/integration/test_price_mark.py",),
     ),
@@ -801,6 +801,61 @@ CATALOG = [
         "src/uirasu/app/engine.py",
         "if not self.price_history.record(seen):",
         "if True:",
+        ("tests/integration/test_price_mark.py",),
+    ),
+    Defect(
+        "the price of a twin leaves the baseline before the mark of the post is stored",
+        "src/uirasu/app/engine.py",
+        "        stored = False\n",
+        "        stored = False\n        for twin in decision.twins:\n"
+        "            self.price_history.exclude(_price_observation(twin.offer))\n",
+        ("tests/integration/test_price_mark.py",),
+    ),
+    Defect(
+        "a twin whose price cannot leave the baseline takes the warning away",
+        "src/uirasu/app/engine.py",
+        "            stored = True\n",
+        "            for twin in decision.twins:\n"
+        "                self.price_history.exclude(_price_observation(twin.offer))\n"
+        "            stored = True\n",
+        ("tests/integration/test_price_mark.py",),
+    ),
+    Defect(
+        "another price that the Source of a twin sent in the same second leaves the baseline",
+        "src/uirasu/app/engine.py",
+        "            for twin in decision.twins:\n"
+        "                self.price_history.exclude(_price_observation(twin.offer))\n",
+        "            for o in self.price_history.clean_observations(offer.product_key, "
+        "offer.price.currency):\n                if self._is_twin(o, decision.twins):\n"
+        "                    self.price_history.exclude(o)\n",
+        ("tests/integration/test_price_mark.py",),
+    ),
+    Defect(
+        "a price that only the mark needs written stops the Source",
+        "src/uirasu/app/engine.py",
+        "if not self._mark_may_hide_a_twin(offer):",
+        "if True:",
+        ("tests/integration/test_price_mark.py",),
+    ),
+    Defect(
+        "a price that the post itself must record is lost in silence",
+        "src/uirasu/app/engine.py",
+        "return bool(self.offers.personal_only_twins(offer, self.dedup_window))",
+        "return True",
+        ("tests/integration/test_price_mark.py",),
+    ),
+    Defect(
+        "without the triggers a price that is not recorded no longer stops the post",
+        "src/uirasu/app/engine.py",
+        "if not marks or offer.personal_only:",
+        "if offer.personal_only:",
+        ("tests/integration/test_price_mark.py",),
+    ),
+    Defect(
+        "a personal-only post counts as its own twin",
+        "src/uirasu/app/engine.py",
+        "if not marks or offer.personal_only:",
+        "if not marks:",
         ("tests/integration/test_price_mark.py",),
     ),
     Defect(
@@ -813,8 +868,8 @@ CATALOG = [
     Defect(
         "a mark that cannot be stored is given and lost at the next edit",
         "src/uirasu/app/engine.py",
-        "return replace(decision, classification=decision.unstored)",
-        "return decision",
+        "if not stored:\n            return replace(decision, classification=decision.unstored)",
+        "if not stored:\n            return decision",
         ("tests/integration/test_price_mark.py",),
     ),
     Defect(
