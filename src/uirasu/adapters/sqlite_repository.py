@@ -357,6 +357,35 @@ class SqlitePriceHistoryRepository:
             )
         return cursor.rowcount == 1
 
+    @staticmethod
+    def _identity(observation: PriceObservation) -> tuple[str, str, str, str, str]:
+        """The columns that make two observations the same one (a unique index)."""
+        return (
+            _key(observation.product_key),
+            observation.source,
+            _time(observation.observed_at),
+            _amount_key(observation.price.amount),
+            observation.price.currency,
+        )
+
+    def exclude(self, observation: PriceObservation) -> bool:
+        cursor = self.connection.execute(
+            "UPDATE price_observations SET exclude_from_baseline = 1 "
+            "WHERE product_key = ? AND source = ? AND observed_at = ? AND amount_key = ? "
+            "AND currency = ? AND exclude_from_baseline = 0",
+            self._identity(observation),
+        )
+        return cursor.rowcount == 1
+
+    def is_excluded(self, observation: PriceObservation) -> bool:
+        row = self.connection.execute(
+            "SELECT exclude_from_baseline FROM price_observations "
+            "WHERE product_key = ? AND source = ? AND observed_at = ? AND amount_key = ? "
+            "AND currency = ?",
+            self._identity(observation),
+        ).fetchone()
+        return row is not None and bool(row[0])
+
     def first_sightings(self) -> dict[ProductKey, dict[str, datetime]]:
         """Earliest observation per product and source, regardless of baseline eligibility."""
         result: dict[ProductKey, dict[str, datetime]] = {}

@@ -184,7 +184,7 @@ DEFECTS = {
     ),
     "the price of the twin is recorded twice": (
         ENGINE,
-        "if not any(self._is_twin(o, decision.twins) for o in recorded):",
+        "if not self._twin_prices(offer, decision):",
         "if True:",
         f"{ENGINE_TESTS}::test_a_good_title_after_a_marked_one_still_reaches_the_channels",
     ),

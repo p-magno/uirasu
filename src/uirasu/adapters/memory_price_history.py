@@ -85,16 +85,34 @@ class InMemoryPriceHistoryRepository:
             raise TypeError(f"expected PriceObservation, got {type(observation).__name__}.")
         if observation.product_key not in self._products:
             raise UnknownProductError(f"upsert {observation.product_key} before recording prices.")
-        stored = self._observations.setdefault(observation.product_key, [])
-        if any(
-            o.source == observation.source
-            and o.observed_at == observation.observed_at
-            and o.price == observation.price
-            for o in stored
+        if self._find(observation) is not None:
+            return False
+        self._observations.setdefault(observation.product_key, []).append(observation)
+        return True
+
+    def _find(self, observation: PriceObservation) -> int | None:
+        """The place of the same observation (Source, time and price) among its Product's."""
+        same = (observation.source, observation.observed_at, observation.price)
+        stored = self._observations.get(observation.product_key, [])
+        return next(
+            (i for i, o in enumerate(stored) if (o.source, o.observed_at, o.price) == same), None
+        )
+
+    def exclude(self, observation: PriceObservation) -> bool:
+        place = self._find(observation)
+        if (
+            place is None
+            or self._observations[observation.product_key][place].exclude_from_baseline
         ):
             return False
-        stored.append(observation)
+        stored = self._observations[observation.product_key]
+        stored[place] = replace(stored[place], exclude_from_baseline=True)
         return True
+
+    def is_excluded(self, observation: PriceObservation) -> bool:
+        place = self._find(observation)
+        stored = self._observations.get(observation.product_key, [])
+        return place is not None and stored[place].exclude_from_baseline
 
     def first_sightings(self) -> dict[ProductKey, dict[str, datetime]]:
         """Earliest observation per product and source, regardless of baseline eligibility."""

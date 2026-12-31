@@ -7,11 +7,12 @@
   its Discovered Product and price in the price history, when one is given (a Possible Price Bug
   is flagged so it never enters a baseline); classify it (the reference price is the expected resale
   price of a matching Curated Item, and the usual price is read from the history when
-  ``[price_bug.history]`` is on); assign its Niche; evaluate its seller; find Resale
-  Opportunities (a ``caution`` seller suppresses them, ADR 0005); decide whether it is a Great Deal
-  (target price or price bug); route every alert; build each link with ``publishable_link`` (never
-  affiliated for a personal Destination); format; publish; record each publication. An Offer of a
-  Single-Channel Store reaches one third-party channel only (ADR 0063).
+  ``[price_bug.history]`` is on, and only until the post has a message, ADR 0118); assign its Niche;
+  evaluate its seller; find Resale Opportunities (a ``caution`` seller suppresses them, ADR 0005);
+  decide whether it is a Great Deal (target price or price bug); route every alert; build each link
+  with ``publishable_link`` (never affiliated for a personal Destination); format; publish; record
+  each publication. An Offer of a Single-Channel Store reaches one third-party channel only
+  (ADR 0063).
 - **Personal only (ADR 0111):** an Offer whose title the Source marked as doubtful goes through the
   same steps but reaches only the owner's personal Destinations: never a channel, a subscriber or
   the enrichment model. When the same product and price then comes with a good title, that one is
@@ -39,7 +40,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Protocol, TypeVar
@@ -128,6 +130,7 @@ class OfferDeduplicator(Protocol):
 @dataclass(frozen=True, slots=True)
 class _Decision:
     classification: OfferClassification
+    unstored: OfferClassification  # the one to use when a price mark found now cannot be stored
     niche: str
     also: str | None  # the second niche of a combo (ADR 0094)
     seller: SellerReliability
@@ -254,7 +257,15 @@ class Engine:
         else:
             raise TypeError(f"expected a Source event, got {type(event).__name__}.")
 
-    def _decide(self, offer: Offer, seller_info: SellerInfo | None) -> _Decision:
+    def _decide(
+        self,
+        offer: Offer,
+        seller_info: SellerInfo | None,
+        sent: int | None = None,
+        *,
+        editing: bool = False,
+    ) -> _Decision:
+        """Judge ``offer``. ``sent``: the messages its post already has, ``None`` the first time."""
         twins = self._find_twins(offer)
         reference = next(
             (
@@ -265,11 +276,19 @@ class Engine:
             None,
         )
         # The text and the reference decide the kind, with no history. Only a Promotion can still
-        # get the warning from its usual price (ADR 0118).
+        # get the warning from its usual price, and what a message of the post said stands: it is
+        # compared again only when that cannot be read (ADR 0118).
         classification = classify_offer(offer, self._rules, reference=reference)
         promotion = classification.kind is OfferKind.PROMOTION
         radar = reference is None and promotion
-        shared = self._read_ahead(offer, twins, radar=radar) if promotion else None
+        shared = None
+        judged = promotion and sent is not None
+        marked = self._was_marked(offer, editing=editing) if judged else False
+        if marked:
+            classification = replace(classification, marked_by_price=True)
+        elif promotion and (not sent or marked is None):
+            shared = self._read_ahead(offer, twins, radar=radar)
+        unstored = classification
         if shared:
             classification = classify_offer(offer, self._rules, reference=reference, history=shared)
         seller = evaluate_seller(seller_info, self.config.sellers.thresholds_for(offer.store))
@@ -300,6 +319,7 @@ class Engine:
         watch_matches = find_watch_matches(offer, self._watches, niche=niche)
         return _Decision(
             classification=classification,
+            unstored=unstored,
             niche=niche,
             also=assigned.also,
             seller=seller,
@@ -370,14 +390,25 @@ class Engine:
             None if drop is None else drop.lookback,
         )
         longest = max(w for w in windows if w is not None)
-        try:
+        with _only_for_the_warning("price history not read, offer not compared"):
             return self._read_history(offer, twins, longest)
-        except Exception as error:  # any adapter; its text may name the product, so only the type
-            _log.warning(
-                "price history not read, offer not compared with its usual price",
-                extra={"error": type(error).__name__},
-            )
-            return None
+        return None
+
+    def _was_marked(self, offer: Offer, *, editing: bool) -> bool | None:
+        """Whether the price of a post judged before was marked: it was left out of the baseline.
+
+        Only for an Offer that is compared: the store ceiling needs no memory. ``None``: it could
+        not be read, and the post is compared again, because the warning never holds a post. An
+        edit fails instead: its message stays as it is and never loses the warning.
+        """
+        if self.price_history is None or self._rules.lookback_for(offer) is None:
+            return False
+        seen = _price_observation(offer)
+        if editing:
+            return self.price_history.is_excluded(seen)
+        with _only_for_the_warning("price mark not read, offer compared again"):
+            return self.price_history.is_excluded(seen)
+        return None
 
     def _find_twins(self, offer: Offer) -> tuple[StoredOffer, ...]:
         """The posts of the same deal that went only to the owner before ``offer`` (ADR 0111).
@@ -533,8 +564,8 @@ class Engine:
     ) -> None:
         """Record, decide, and publish an admitted post; ``finishing`` = publications it had."""
         with trace("classify"):
-            decision = self._decide(offer, seller_info)
-        self._record_price(offer, decision)  # idempotent on a replay
+            decision = self._decide(offer, seller_info, finishing)
+        decision = self._record_price(offer, decision)  # idempotent on a replay
         if finishing is None:
             for name in (
                 o.item.name
@@ -570,26 +601,56 @@ class Engine:
         # File watches have no verified attributes. Scope evidence to this listing.
         candidate = VariantObservation(
             VariantIdentity(str(offer.product_key), offer.market, "unknown"),
-            _price_observation(offer, decision.classification),
+            _price_observation(offer, exclude=decision.classification.exclude_from_baseline),
         )
         evidence = WatchEvidenceService(self.price_history).evidence(candidate)
         return (format_watch_evidence(*evidence),)
 
-    def _record_price(self, offer: Offer, decision: _Decision) -> None:
-        """Register the Discovered Product and its price (a price bug never enters a baseline)."""
+    def _record_price(self, offer: Offer, decision: _Decision) -> _Decision:
+        """Register the Discovered Product and its price (a price bug never enters a baseline).
+
+        Returns the decision to publish: see ``_store_mark``.
+        """
         if self.price_history is None:
-            return
+            return decision
         title = offer.title
         if offer.personal_only:
             # The deal assistant hands product names to a model: a doubtful title is not one.
             known = self.price_history.get_product(offer.product_key)
             title = str(offer.product_key) if known is None else known.title
         self.price_history.upsert_product(offer.product_key, title, offer.market, offer.observed_at)
+        if not self._twin_prices(offer, decision):  # one post records the price (ADR 0111)
+            excluded = decision.classification.exclude_from_baseline
+            if self.price_history.record(_price_observation(offer, exclude=excluded)):
+                return decision
+        return self._store_mark(offer, decision)
+
+    def _twin_prices(self, offer: Offer, decision: _Decision) -> list[PriceObservation]:
+        """The clean prices that the twins of ``offer`` recorded."""
+        if self.price_history is None:
+            return []
         recorded = self.price_history.clean_observations(
             offer.product_key, offer.price.currency, since=offer.observed_at - self.dedup_window
         )
-        if not any(self._is_twin(o, decision.twins) for o in recorded):
-            self.price_history.record(_price_observation(offer, decision.classification))
+        return [o for o in recorded if self._is_twin(o, decision.twins)]
+
+    def _store_mark(self, offer: Offer, decision: _Decision) -> _Decision:
+        """Leave a price marked now out of the baseline, where a post recorded it as a clean one.
+
+        That was a twin, or an earlier try of the same post. The price of ``offer`` goes last: it is
+        what an edit or a comment looks for (``_was_marked``), so a mark that only the usual price
+        gave and that cannot be stored is not given either (ADR 0118).
+        """
+        if self.price_history is None or not decision.classification.marked_by_price:
+            return decision
+        seen = _price_observation(offer, exclude=True)
+        with _only_for_the_warning("price mark not stored, usual price ignored"):
+            for twin in self._twin_prices(offer, decision):
+                self.price_history.exclude(twin)
+            if not self.price_history.record(seen):
+                self.price_history.exclude(seen)
+            return decision
+        return replace(decision, classification=decision.unstored)
 
     async def _on_comments(self, event: NewComments) -> None:
         brought = self.coupons.by_post(event.source, event.post_id)
@@ -605,7 +666,8 @@ class Engine:
             return
         self.offers.add_comments(event.source, event.post_id, event.comments)
         comments = (*stored.comments, *event.comments)
-        decision = self._decide(stored.offer, stored.seller)
+        decision = self._decide(stored.offer, stored.seller, len(stored.publications))
+        decision = self._store_mark(stored.offer, decision)  # a message may say it only now
         verdict = self._policy.evaluate(
             stored.offer,
             decision.classification,
@@ -1023,7 +1085,7 @@ class Engine:
         if stored is None:
             raise LookupError(f"post {post_id!r} of {source!r} was never handled.")
         where = f"{source}/{post_id}"
-        decision = self._decide(stored.offer, stored.seller)
+        decision = self._decide(stored.offer, stored.seller, len(stored.publications), editing=True)
         edited = 0
         destinations = {d.id: d for d in self._router.destinations}
         for publication in stored.publications:
@@ -1134,11 +1196,20 @@ def _clean_preview(message: AlertMessage, link: str, url: CanonicalUrl) -> Alert
     return replace(message, preview_url=url.value)
 
 
-def _price_observation(offer: Offer, classification: OfferClassification) -> PriceObservation:
+@contextmanager
+def _only_for_the_warning(otherwise: str) -> Iterator[None]:
+    """What only the price warning needs: a failure is logged and never holds a post (ADR 0117)."""
+    try:
+        yield
+    except Exception as error:  # any adapter; its text may name the product, so only the type
+        _log.warning(otherwise, extra={"error": type(error).__name__})
+
+
+def _price_observation(offer: Offer, *, exclude: bool = False) -> PriceObservation:
     return PriceObservation(
         offer.product_key,
         offer.price,
         offer.observed_at,
         offer.source,
-        exclude_from_baseline=classification.exclude_from_baseline,
+        exclude_from_baseline=exclude,
     )

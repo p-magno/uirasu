@@ -7,6 +7,7 @@ one, and it keeps the price out of the baseline. All data here is invented.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import sqlite3
@@ -80,8 +81,11 @@ class Recorder:
     def __init__(self) -> None:
         self.published: list[tuple[str, AlertMessage]] = []
         self.edited: list[AlertMessage] = []
+        self.down = False
 
     async def publish(self, destination: Destination, message: AlertMessage) -> str:
+        if self.down:
+            raise ConnectionError("the publisher is down")
         self.published.append((destination.id, message))
         return f"msg-{len(self.published)}"
 
@@ -99,6 +103,7 @@ class History(SqlitePriceHistoryRepository):
         super().__init__(connection)
         self.reads: list[timedelta] = []
         self.fails_after: timedelta | None = None
+        self.broken: set[str] = set()  # other operations that fail
 
     def clean_observations(
         self, product_key: ProductKey, currency: str, *, since: datetime | None = None
@@ -108,6 +113,21 @@ class History(SqlitePriceHistoryRepository):
         if self.fails_after is not None and T0 - since > self.fails_after:
             raise sqlite3.OperationalError(f"disk I/O error at {product_key}")
         return super().clean_observations(product_key, currency, since=since)
+
+    def is_excluded(self, observation: PriceObservation) -> bool:
+        if "is_excluded" in self.broken:
+            raise sqlite3.OperationalError(f"disk I/O error at {observation.product_key}")
+        return super().is_excluded(observation)
+
+    def record(self, observation: PriceObservation) -> bool:
+        if "record" in self.broken:
+            raise sqlite3.OperationalError(f"disk I/O error at {observation.product_key}")
+        return super().record(observation)
+
+    def exclude(self, observation: PriceObservation) -> bool:
+        if "exclude" in self.broken:
+            raise sqlite3.OperationalError(f"disk I/O error at {observation.product_key}")
+        return super().exclude(observation)
 
     def long_reads(self) -> list[int]:
         """The reads of a rule, in days; the deduplicator's own look back only a few hours."""
@@ -148,11 +168,24 @@ class World:
             amount = Money(Decimal(price), "BRL")
             self.history.record(PriceObservation(key, amount, T0 - days * DAY, "other"))
 
-    def flags(self) -> list[int]:
+    def flags(self, source: str = "example") -> list[int]:
         rows = self.connection.execute(
-            "SELECT exclude_from_baseline FROM price_observations WHERE source = 'example'"
+            "SELECT exclude_from_baseline FROM price_observations WHERE source = ?", (source,)
         )
         return [flag for (flag,) in rows]
+
+    def buy(self) -> None:
+        """Two readers say they bought it: the post becomes a Great Deal."""
+        words = (SourceComment(T0, "comprei"), SourceComment(T0, "peguei"))
+        self.handle(NewComments("example", "1", T0, words))
+
+    def edit(self) -> int:
+        return asyncio.run(self.engine().add_details("example", "1", ("Resumo.",)))
+
+    def warned(self) -> list[bool]:
+        """Whether each message says it, the published ones and then the edits."""
+        messages = [message for _, message in self.recorder.published] + self.recorder.edited
+        return [WARNING in message.warnings for message in messages]
 
 
 def raw(
@@ -178,8 +211,7 @@ def test_the_mark_adds_one_line_and_changes_nothing_else(
         world.seed(*STEADY)
         world.handle(post())
         if bought:
-            words = (SourceComment(T0, "comprei"), SourceComment(T0, "peguei"))
-            world.handle(NewComments("example", "1", T0, words))
+            world.buy()
     assert marked.recorder.reached() == [
         ("public-hardware", AlertKind.PROMOTION),
         *([("public-general", AlertKind.PROMOTION)] if bought else []),
@@ -352,11 +384,247 @@ def test_when_only_the_warning_cannot_read_the_offer_goes_out_without_it(
     assert not any(said in str(logged) for said in ("Placa", "B0EXAMPLE9", "200", "example"))
 
 
+def break_long_reads(world: World, broken: bool) -> None:
+    world.history.fails_after = DAY if broken else None
+
+
+@pytest.mark.parametrize("first_read", [True, False], ids=["then-fails", "then-works"])
+def test_what_the_first_message_said_stands(first_read: bool) -> None:
+    """A read that starts or stops failing never splits a post: message, channels and baseline."""
+    world = World(config(HISTORY, anomaly=None))
+    world.seed(*STEADY)
+    break_long_reads(world, not first_read)
+    world.handle(post())
+    break_long_reads(world, first_read)
+    world.history.reads.clear()
+    assert world.edit() == 1
+    world.buy()
+    assert world.edit() == 2
+    assert [name for name, _ in world.recorder.published] == ["public-hardware", "public-general"]
+    assert world.warned() == [first_read] * 5
+    assert world.flags() == [int(first_read)]
+    assert world.history.long_reads() == []  # nothing is compared again
+
+
+def test_a_replay_that_finishes_a_post_says_what_its_first_message_said() -> None:
+    world = World(config(HISTORY, great_deals=price_drop(50)))
+    world.seed(*STEADY)
+    publish = world.recorder.publish
+
+    async def only_the_first(destination: Destination, message: AlertMessage) -> str:
+        world.recorder.down = bool(world.recorder.published)
+        return await publish(destination, message)
+
+    world.recorder.publish = only_the_first  # type: ignore[method-assign]
+    engine = world.engine(retry=RetryPolicy(delays=()))
+    with pytest.raises(ConnectionError):
+        asyncio.run(engine.handle(post()))
+    world.recorder.publish = publish  # type: ignore[method-assign]
+    world.recorder.down = False
+    world.settings = config(HISTORY, great_deals=price_drop(50), anomaly=None)
+    world.history.fails_after = 55 * DAY  # the price drop reads, the usual price does not
+    world.handle(post())
+    assert [name for name, _ in world.recorder.published] == ["public-hardware", "public-general"]
+    assert world.warned() == [True, True]
+    assert world.flags() == [1]
+
+
+@pytest.mark.parametrize("first_read", [True, False], ids=["then-fails", "then-works"])
+@pytest.mark.parametrize("later", ["replay", "comments"])
+def test_while_nothing_was_published_the_mark_can_still_be_found(
+    later: str, first_read: bool
+) -> None:
+    """The first message of the post decides, and the baseline follows it."""
+    rules = tuple(r.model_copy(update={"great_deals_only": True}) for r in BASE.routing_rules)
+    quiet = {"routing_rules": rules} if later == "comments" else {}
+    world = World(config(HISTORY, anomaly=None, **quiet))
+    world.seed(*STEADY)
+    world.recorder.down = later == "replay"
+    break_long_reads(world, not first_read)
+    engine = world.engine(retry=RetryPolicy(delays=()))
+    if later == "replay":
+        with pytest.raises(ConnectionError):
+            asyncio.run(engine.handle(post()))
+    else:
+        asyncio.run(engine.handle(post()))
+    assert (world.recorder.published, world.flags()) == ([], [int(first_read)])
+    world.recorder.down = False
+    break_long_reads(world, first_read)
+    if later == "replay":
+        world.handle(post())
+    else:
+        world.buy()
+    assert world.recorder.published
+    assert set(world.warned()) == {True}
+    assert world.flags() == [1]
+
+
+def test_an_edit_that_cannot_tell_leaves_the_message_as_it_is() -> None:
+    world = World(config(HISTORY, **OFF))
+    world.seed(*STEADY)
+    world.handle(post())
+    world.history.broken = {"is_excluded"}
+    with pytest.raises(sqlite3.OperationalError):
+        world.edit()
+    assert world.recorder.edited == []
+
+
+@pytest.mark.parametrize("read_too", [True, False], ids=["compared-again", "nothing-works"])
+@pytest.mark.parametrize("later", ["comments", "replay"])
+def test_a_next_channel_never_waits_for_the_mark(later: str, read_too: bool) -> None:
+    """The runner stops at such an error, and the warning never holds a post (ADR 0117)."""
+    world = World(config(HISTORY, anomaly=None))
+    world.seed(*STEADY)
+    world.handle(post())
+    if later == "replay":  # the general channel is new for this post
+        world.settings = config(HISTORY, anomaly=None, great_deals=price_drop(50))
+        world.history.fails_after = None if read_too else 55 * DAY
+    else:
+        break_long_reads(world, not read_too)
+    world.history.broken = {"is_excluded"}
+    if later == "comments":
+        world.buy()
+    else:
+        world.handle(post())
+    assert [name for name, _ in world.recorder.published] == ["public-hardware", "public-general"]
+    assert world.warned() == [True, read_too]
+
+
+def test_a_warning_found_after_the_first_message_is_stored_too() -> None:
+    """Two failures: the first read, then the mark. The next edit must not take the warning away."""
+    world = World(config(HISTORY, anomaly=None))
+    world.seed(*STEADY)
+    break_long_reads(world, True)
+    world.handle(post())
+    break_long_reads(world, False)
+    world.history.broken = {"is_excluded"}
+    world.buy()
+    assert world.warned() == [False, True]
+    world.history.broken = set()
+    world.edit()
+    assert world.warned()[2:] == [True, True]
+    assert world.flags() == [1]
+
+
+def test_a_post_with_no_message_yet_never_waits_for_its_mark(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    world = World(config(HISTORY, **OFF))
+    world.seed(*STEADY)
+    world.recorder.down = True
+    with pytest.raises(ConnectionError):
+        asyncio.run(world.engine(retry=RetryPolicy(delays=())).handle(post()))
+    world.recorder.down = False
+    world.history.broken = {"is_excluded"}
+    with caplog.at_level(logging.WARNING, logger="uirasu.engine"):
+        world.handle(post())
+    assert world.warned() == [True]  # the comparison still found it
+    (line,) = [r for r in caplog.records if r.name == "uirasu.engine"]
+    assert "B0EXAMPLE9" not in JsonFormatter().format(line)
+
+
+def doubtful(title: str = VIDEO_CARD) -> SourcePost:
+    """The same deal, seen before with a doubtful title: it reaches only the owner (ADR 0111)."""
+    at = T0 - timedelta(minutes=5)
+    first = replace(
+        raw(title, comparable=False), source="doubt", observed_at=at, personal_only=True
+    )
+    return SourcePost("doubt", "0", at, first)
+
+
+@pytest.mark.parametrize("rules", [(HISTORY,), (CEILING, HISTORY)], ids=["usual", "both"])
+def test_the_marked_price_of_a_twin_is_not_a_clean_sample(
+    rules: tuple[dict[str, Any], ...],
+) -> None:
+    world = World(config(*rules, **OFF))
+    world.seed(*STEADY)
+    world.handle(doubtful("Example 8GB"))  # it does not say what it is: the ceiling lets it go
+    assert world.flags("doubt") == [0]
+    world.handle(post())
+    assert world.warned()[-1] is True
+    assert (world.flags("doubt"), world.flags()) == ([1], [1])
+    key = OfferNormalizer(MARKET_BR).normalize(raw()).product_key
+    clean = world.history.clean_observations(key, "BRL", since=T0 - 90 * DAY)
+    assert [str(o.price.amount) for o in clean] == list(STEADY)
+    world.connection.execute("DELETE FROM dedup_admissions")  # hours later: the twin is forgotten
+    break_long_reads(world, True)
+    assert world.edit() >= 1
+    assert all(WARNING in message.warnings for message in world.recorder.edited)
+
+
+@pytest.mark.parametrize(
+    ("rules", "title"),
+    [((HISTORY,), VIDEO_CARD), ((), VIDEO_CARD), ((), BUG_CARD), ((HISTORY,), BUG_CARD)],
+    ids=["not-steep", "off", "off-bug", "bug"],
+)
+def test_without_a_price_mark_a_twin_counts_as_before(
+    rules: tuple[dict[str, Any], ...], title: str
+) -> None:
+    """One price for the deal, recorded by the first post and left as it was (ADR 0111)."""
+    world = World(config(*rules, **OFF))
+    world.seed("10.00", "10.00", "10.00")
+    world.handle(doubtful())
+    world.handle(post(title))
+    assert (world.flags("doubt"), world.flags()) == ([0], [])
+
+
+@pytest.mark.parametrize("later", ["twin", "replay", "comments"])
+@pytest.mark.parametrize("broken", ["exclude", "record"])
+def test_a_mark_that_cannot_be_stored_is_not_given(
+    broken: str, later: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """An edit could not find it again and would take the warning away. The post goes out."""
+    rules = tuple(r.model_copy(update={"great_deals_only": True}) for r in BASE.routing_rules)
+    more = {"routing_rules": rules, "anomaly": None} if later == "comments" else OFF
+    world = World(config(HISTORY, **more))
+    world.seed(*STEADY)
+    if later == "twin":
+        world.handle(doubtful())
+    else:
+        world.recorder.down = True
+        break_long_reads(world, True)
+        engine = world.engine(retry=RetryPolicy(delays=()))
+        with contextlib.suppress(ConnectionError):
+            asyncio.run(engine.handle(post()))
+        world.recorder.down = False
+        break_long_reads(world, False)
+    before = len(world.recorder.published)
+    caplog.clear()
+    world.history.broken = {broken}
+    with caplog.at_level(logging.WARNING, logger="uirasu.engine"):
+        if later == "comments":
+            world.buy()
+        elif broken == "record" and later == "replay":
+            with pytest.raises(sqlite3.OperationalError):  # as for any price that is not recorded
+                world.handle(post())
+            return
+        else:
+            world.handle(post())
+    world.history.broken = set()
+    world.edit()
+    assert len(world.recorder.published) > before
+    assert set(world.warned()) == {False}
+    lines = [r for r in caplog.records if r.name == "uirasu.engine"]
+    assert [r.message for r in lines] == ["price mark not stored, usual price ignored"]
+    assert "B0EXAMPLE9" not in JsonFormatter().format(lines[0])
+
+
+def test_the_store_ceiling_needs_no_stored_mark() -> None:
+    world = World(config(CEILING, HISTORY, **OFF))
+    world.seed(*STEADY)
+    world.handle(doubtful("Example 8GB"))
+    world.history.broken = {"exclude"}
+    world.handle(post())
+    world.edit()
+    assert world.recorder.published[-1][0] == "public-hardware"
+    assert world.warned() == [True, True]
+
+
 def test_an_edit_after_a_restart_keeps_the_warning() -> None:
     world = World(config(HISTORY))
     world.seed(*STEADY)
     world.handle(post())
-    assert asyncio.run(world.engine().add_details("example", "1", ("Resumo.",))) == 1
+    assert world.edit() == 1
     assert [m.warnings for m in world.recorder.edited] == [(WARNING,)]
     assert world.recorder.edited[0].kind is AlertKind.PROMOTION
 

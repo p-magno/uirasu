@@ -1,14 +1,17 @@
-"""No routing configuration loses a Destination because of the price mark (ADR 0117, ADR 0118)."""
+"""The price mark never costs a Destination nor changes within a post (ADR 0117, ADR 0118)."""
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
-from hypothesis import given
+from hypothesis import event, given
+from hypothesis import settings as hypothesis_settings
 from hypothesis import strategies as st
 
 from uirasu.adapters.memory_offer_repository import InMemoryOfferRepository
@@ -18,12 +21,13 @@ from uirasu.config.loader import PriceBugConfig, RoutingRuleConfig, UirasuConfig
 from uirasu.demo import DEFAULT_CONFIG
 from uirasu.domain.great_deal import SourceComment
 from uirasu.domain.money import MARKET_BR, Money
-from uirasu.domain.offer import OfferNormalizer, RawOffer
+from uirasu.domain.offer import Deduplicator, OfferNormalizer, ProductKey, RawOffer
 from uirasu.domain.routing import AlertKind, Destination
 from uirasu.ports.price_history import PriceObservation
-from uirasu.ports.publisher import AlertMessage
+from uirasu.ports.publisher import AlertMessage, MessageRejectedError
 from uirasu.ports.source import NewComments, SourcePost
 
+URL = "https://www.amazon.com.br/dp/B0EXAMPLE9"
 T0 = datetime(2026, 12, 30, 12, 0, tzinfo=UTC)
 BASE = load_config(DEFAULT_CONFIG)
 WITHOUT = PriceBugConfig(extreme_discount_percent="90", signals=("bug",))
@@ -90,6 +94,7 @@ def _run(
 
 
 @pytest.mark.property
+@hypothesis_settings(deadline=None)
 @given(
     rules=st.lists(_rule(), min_size=1, max_size=6),
     single_channel=st.booleans(),
@@ -126,3 +131,148 @@ def test_the_rules_never_change_where_an_offer_goes(
     )
     assert [(name, kind) for name, kind, _ in after] == [(name, kind) for name, kind, _ in before]
     assert all(new or not old for (*_, old), (*_, new) in zip(before, after, strict=True))
+
+
+class _Trouble(InMemoryPriceHistoryRepository):
+    """A price history where the operations in ``broken`` fail."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.broken: frozenset[str] = frozenset()
+
+    def _try(self, operation: str) -> None:
+        if operation in self.broken:
+            raise OSError(operation)
+
+    def clean_observations(
+        self, product_key: ProductKey, currency: str, *, since: datetime | None = None
+    ) -> tuple[PriceObservation, ...]:
+        assert since is not None
+        self._try("long read" if T0 - since > timedelta(days=1) else "short read")
+        return super().clean_observations(product_key, currency, since=since)
+
+    def record(self, observation: PriceObservation) -> bool:
+        self._try("record")
+        return super().record(observation)
+
+    def exclude(self, observation: PriceObservation) -> bool:
+        self._try("exclude")
+        return super().exclude(observation)
+
+    def is_excluded(self, observation: PriceObservation) -> bool:
+        self._try("is_excluded")
+        return super().is_excluded(observation)
+
+
+class _Channels:
+    """The messages of the post in the channels; ``left`` is how many more it accepts."""
+
+    def __init__(self) -> None:
+        self.left = 0
+        self.said: dict[str, list[bool]] = {}  # by message: as published, then each edit
+
+    @property
+    def warned(self) -> list[bool]:
+        return [warned for said in self.said.values() for warned in said]
+
+    async def publish(self, destination: Destination, message: AlertMessage) -> str:
+        if not self.left:
+            raise MessageRejectedError(destination.id, "down")
+        self.left -= 1
+        publication_id = str(len(self.said))
+        self.said[publication_id] = [any("bug de preço" in w for w in message.warnings)]
+        return publication_id
+
+    async def edit(self, publication_id: str, message: AlertMessage) -> None:
+        self.said[publication_id].append(any("bug de preço" in w for w in message.warnings))
+
+
+OPERATIONS = ("long read", "short read", "record", "exclude", "is_excluded")
+_steps = st.lists(
+    st.tuples(
+        st.sampled_from(["post", "comments", "edit"]),
+        st.frozensets(st.sampled_from(OPERATIONS)),
+        st.integers(0, 2),
+    ),
+    max_size=6,
+)
+
+
+@pytest.mark.property
+@hypothesis_settings(deadline=None)
+@given(
+    first=st.tuples(st.frozensets(st.sampled_from(OPERATIONS)), st.integers(0, 2)),
+    steps=_steps,
+    twin=st.booleans(),
+    anything=st.booleans(),
+    price=st.sampled_from(["200,00", "1.900,00"]),
+)
+def test_no_failure_makes_a_post_say_two_things(
+    first: tuple[frozenset[str], int],
+    steps: list[tuple[str, frozenset[str], int]],
+    twin: bool,
+    anything: bool,
+    price: str,
+) -> None:
+    """What the first message said, every later one and every edit say, and so does the baseline.
+
+    With ``anything``, the mark may also fail with a second failure, a limit in ADR 0118: messages
+    may then differ, but none loses the warning it had.
+    """
+    history, channels, offers = _Trouble(), _Channels(), InMemoryOfferRepository()
+    raw = RawOffer(
+        "Placa de vídeo Example 8GB", price, "example", T0, url=URL, price_comparable=True
+    )
+    key = OfferNormalizer(MARKET_BR).normalize(raw).product_key
+    history.upsert_product(key, "seeded", MARKET_BR, T0 - timedelta(days=30))
+    for days in (1, 2, 3):
+        at = T0 - timedelta(days=days)
+        history.record(PriceObservation(key, Money(Decimal(2000 + days), "BRL"), at, "other"))
+    settings = BASE.model_copy(update={"price_bug": WITH, "anomaly": None})
+    dedup = Deduplicator(timedelta(hours=6))
+
+    def engine() -> Engine:  # a restart
+        return Engine(
+            settings,
+            {"terminal": channels},
+            offers,
+            price_history=history,
+            dedup=dedup,
+            clock=lambda: T0,
+        )
+
+    def do(step: str) -> None:
+        if step == "edit":
+            asyncio.run(engine().add_details("example", "1", ("Resumo.",)))
+            return
+        words = (SourceComment(T0, "comprei"), SourceComment(T0, "peguei"))
+        post = SourcePost("example", "1", T0, raw)
+        news = post if step == "post" else NewComments("example", "1", T0, words)
+        asyncio.run(engine().handle(news))
+
+    if twin:
+        at = T0 - timedelta(minutes=5)
+        seen = replace(
+            raw, source="doubt", observed_at=at, personal_only=True, price_comparable=False
+        )
+        asyncio.run(engine().handle(SourcePost("doubt", "0", at, seen)))
+        channels.said = {"owner": []}  # of the twin, which the post may take over
+    others = False
+    for step, broken, left in (("post", *first), *steps):
+        others = others or bool(broken - {"is_excluded"})
+        if others and step != "edit" and not anything:
+            broken -= {"is_excluded"}
+        history.broken, channels.left = broken, left
+        with contextlib.suppress(OSError, LookupError):  # a post that stops is sent again
+            do(step)
+    assert all(said == sorted(said) for said in channels.said.values())
+    if anything:
+        return
+    assert len(set(channels.warned)) <= 1
+    if channels.warned:
+        history.broken = frozenset()
+        own = PriceObservation(key, OfferNormalizer(MARKET_BR).normalize(raw).price, T0, "example")
+        clean = history.clean_observations(key, "BRL", since=T0 - timedelta(hours=1))
+        assert history.is_excluded(own) is channels.warned[0]
+        assert not (clean and channels.warned[0])
+    event(f"messages and edits: {len(channels.warned)}, warned: {channels.warned[:1]}")
