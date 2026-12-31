@@ -46,12 +46,30 @@ of those would become a false warning on the day its product had enough earlier 
    also serves the resale radar and the price drop of ADR 0069, each with its own part. **When that read
    fails, the Offer goes out without the comparison,** and the log gets a line with the type of the
    error and nothing of the post. The radar and the price drop then read for themselves, and a failure
-   of theirs stops the post as it always did. A repeated post and a personal-only twin count as they
-   already did.
+   of theirs stops the post as it always did.
+6. **The first message of a post decides, and the rest of the post follows it.** A read may fail once
+   and work the next time, so the price is not compared again after a message is out. The messages in
+   the next channels, a new try of the post and every edit say what the first message said: with the
+   warning if it had it, without it if it did not. While no message is out, the post can still be
+   compared.
+   - **Nothing new is stored for this.** A marked price is already recorded as left out of the baseline
+     (ADR 0005), under its product, Source, time and price. That record is the memory of the mark, and
+     the price history gains two operations, `exclude` and `is_excluded`, with no table, column or
+     migration. The store ceiling needs no memory: it reads only the Offer and the configuration.
+   - **The baseline follows the message.** When a price that an earlier try recorded as a clean sample
+     is marked before the first message, it leaves the baseline.
+   - **A mark that only the usual price gave and that cannot be stored is not given.** The post goes
+     out without the warning, and the log says so. Otherwise the next edit would take the warning away.
+   - **When the mark cannot be read, an edit fails and its message stays as it is.** A comment or a new
+     try of the post goes on and compares the price again, because the warning never holds a post.
+7. **The clean price of a twin leaves the baseline with the mark.** A post that reached only the owner
+   (ADR 0111) records the price of the deal, and the public post that follows records none. When the
+   public post is marked, the price of the twin is flagged too, and the marked post records its own.
+   Without a Price Mark nothing changes: one deal still counts as one price.
 
 **User rationale:** On 2026-12-30 the owner chose option A below among the six, with no further reason.
 That a failed read never stops the post follows the owner's decision in ADR 0117: a warning never holds,
-delays or drops an Offer.
+delays or drops an Offer. Decisions 6 and 7 came from the review of the change.
 
 ## Considered Options
 
@@ -84,8 +102,19 @@ known link. "Comparisons" are Offers that had a Usual Price to compare with.
   that far below its median already reached it as a price drop.
 - A Source that never sets the field changes nothing.
 - **After a failed read, the price enters the baseline like any other,** unless the store ceiling marked
-  it: nothing said that it looked like a mistake. Later comments on the post, or an edit of it, read the
-  history again, and a message sent or edited then may carry the warning.
+  it: nothing said that it looked like a mistake. A post whose first message went out like that never
+  gets the warning later, even when the history works again.
+- **The read is synchronous, so a slow one delays the post by the time it takes.** There is no time
+  limit of its own. Measured on the file of the two-month replay, with 37,794 prices: 0.01 ms in the
+  typical case and 2 ms at worst, in 127,824 reads. In another run, with the computer very busy, the
+  typical case was 0.02 ms and the worst 125 ms, in 63,912 reads. When another process keeps the file
+  locked, SQLite waits for 5 seconds before the read fails, and only then does the post go out without
+  the comparison. The reads the engine already did have the same limit.
+- **Two failures can still split a post.** When a comment or a new try cannot read the mark, and the
+  history fails too, or failed the first time, the message that goes out then may differ from the ones
+  before it, and a later edit may add the warning to them. No message loses a warning it had.
+- If the clean price of a twin cannot be flagged and the store ceiling marked the Offer, the warning
+  goes out and that one price stays in the baseline until it leaves the window. The log says so.
 - A comparable Offer costs one read more than before only when neither the radar nor the price drop
   reads the history.
 - An earlier price that was read wrongly only silences the rule: the spread passes the limit and there is
