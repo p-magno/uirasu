@@ -44,7 +44,10 @@ def test_runs_offline_and_shows_every_path() -> None:
         "== publish terminal-4 -> public-general [possible_price_bug] ==",
     ):
         bug = block(output, header)
-        assert "! Possível bug de preço: a loja pode cancelar o pedido." in bug
+        assert (
+            "! Possível bug de preço: pode ser erro do anúncio, ou a loja pode cancelar e devolver "
+            "o valor. Confira no site."
+        ) in bug
         assert "Confira o vendedor antes de comprar." in bug  # unreported seller
     # caution seller: the resale alert is suppressed and reported.
     assert "resale opportunity for Mouse Logitech G203 not alerted (caution seller)" in output

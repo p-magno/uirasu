@@ -200,6 +200,13 @@ class TestOfferInvariants:
         with pytest.raises(OfferError, match="personal_only"):
             BR.normalize(raw(personal_only="false"))
 
+    def test_a_price_is_not_comparable_by_default_and_the_mark_must_be_a_bool(self) -> None:
+        assert BR.normalize(raw()).price_comparable is False
+        assert BR.normalize(raw(price_comparable=True)).price_comparable is True
+        for bad in ("yes", 1, None):
+            with pytest.raises(OfferError, match="price_comparable"):
+                BR.normalize(raw(price_comparable=bad))
+
     def test_the_reason_of_the_mark_is_kept_and_checked(self) -> None:
         reason = "a loja cortou o título"
         assert BR.normalize(raw()).personal_only_reason is None

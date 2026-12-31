@@ -1,11 +1,36 @@
 # Promotion vs. Possible Price Bug (ADR 0005, ADR 0025). Synthetic example.
 # An offer is a Possible Price Bug when its price is at least `extreme_discount_percent` below the
-# reference price (the historical median from v0.2.0, or a Curated Item's expected resale price),
-# or when its text has one of the `signals` (whole words, accents and case ignored).
+# reference price (the expected resale price of its Curated Item; a product that is not curated has
+# none, and a drop below its median is a matter of `[anomaly]` in curated.toml), or when its title or
+# payment terms have one of the `signals` (whole words, accents and case ignored).
+# Two optional rules below look at the price alone (`store_max_price`, ADR 0117, and
+# `[price_bug.history]`, ADR 0118). What they find stays a Promotion: the same destinations get it,
+# its alerts carry the same warning, its price never enters a median, and it is never bought
+# automatically.
 
 [price_bug]
-extreme_discount_percent = "60"
+extreme_discount_percent = "90"
 signals = ["bug", "promobug", "price error", "pricing error", "erro de preco", "preco errado"]
+# Optional: with both keys, an offer whose name starts with one of `expensive_product_types` gets the
+# warning at or below the ceiling of its store, even without a reference price. The store is the
+# retailer of the link (uirasu's canonical retailer id), never a name given by the Source; a link of
+# no known retailer is left out. A ceiling is an amount in the currency of the Offer: BRL in the BR
+# market. The name has to start with the type (whole words, accents and case ignored): "Suporte de
+# Placa de Vídeo" does not, but an accessory called "Monitor suporte" or "SSD case" does and would
+# get the warning. A ceiling without types is an error; remove the ceiling to turn this off.
+# store_max_price = { retailer_a = "5.00" }
+# expensive_product_types = ["placa de vídeo", "gabinete", "kit fan", "kit ventoinhas"]
+
+# Optional: with this section, an offer gets the warning when its price is at least
+# `extreme_discount_percent` below the usual price of the same product at the same store: the median
+# of its clean prices (no possible bug) of the last `lookback_days`. It needs at least `min_samples`
+# of them, the highest at most `max_spread` times the lowest. Only an offer whose Source says that
+# the price can be compared (`price_comparable`) and whose link gives the store's own product
+# identifier takes part. It reads the price history. Remove the section to turn it off.
+# [price_bug.history]
+# min_samples = 3
+# lookback_days = 60
+# max_spread = "1.5"
 
 # Perks are identified before price parsing. Use specific whole phrases.
 [perks]

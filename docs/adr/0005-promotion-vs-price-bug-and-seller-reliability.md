@@ -35,3 +35,8 @@ Not every low-priced **Offer** should be treated identically. Obvious pricing mi
 
 - Domain logic distinguishes "failed trust check" (`caution`) from "missing seller data" (`unreported`), preventing conflation of `False` and `None`.
 - Thresholds for extreme discount ratios and per-store seller floors live in external TOML configuration so they can be calibrated against real data without code changes.
+
+## Amendments
+
+- **2026-12-30 (ADR 0117):** posts keep being published with a warning instead of being held; the example extreme-discount threshold goes from 60% to 90% below the reference; the `pt-BR` warning says that the price may be a mistake of the post, or that the store may cancel and refund the order; and an expensive kind of product at or below a price ceiling of the retailer in its link may get the same warning, with no reference price (`store_max_price` and `expensive_product_types` in `[price_bug]` of `classification.toml`). What the price alone says is a mark: the Offer stays a Promotion with the same Destinations, out of the baseline and never bought automatically.
+- **2026-12-30 (ADR 0118):** the historical median named above as a reference is read by an optional rule (`[price_bug.history]`), only for an Offer whose Source says that its price can be compared (`price_comparable`), and gives the same mark.

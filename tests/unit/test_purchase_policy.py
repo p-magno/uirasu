@@ -180,6 +180,8 @@ def test_seller_must_be_verified(level: ReliabilityLevel) -> None:
 
 def test_possible_price_bug_is_never_bought() -> None:
     assert decide(classification=PRICE_BUG).failed_rules == (PurchaseRule.PRICE_BUG,)
+    marked = OfferClassification(OfferKind.PROMOTION, ("low price",), marked_by_price=True)
+    assert decide(classification=marked).failed_rules == (PurchaseRule.PRICE_BUG,)
 
 
 @pytest.mark.parametrize("key", [AMAZON, KABUM])

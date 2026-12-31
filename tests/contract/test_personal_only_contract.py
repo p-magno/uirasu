@@ -1,7 +1,11 @@
-"""Personal-only Offers in both deduplicators and both Offer repositories (ADR 0111)."""
+"""What the Source says about an Offer, in both repositories (ADR 0111, ADR 0118).
+
+Personal-only Offers in both deduplicators, and the marks stored with the post.
+"""
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
@@ -30,6 +34,7 @@ def offer(
     asin: str = "B0EXAMPLE1",
     source: str = "example",
     reason: str | None = None,
+    comparable: bool = False,
 ) -> Offer:
     return OfferNormalizer(MARKET_BR).normalize(
         RawOffer(
@@ -40,6 +45,7 @@ def offer(
             url=f"https://www.amazon.com.br/dp/{asin}",
             personal_only=marked,
             personal_only_reason=reason,
+            price_comparable=comparable,
         )
     )
 
@@ -123,6 +129,30 @@ def test_the_reason_is_stored_with_the_post(offers: OfferRepository) -> None:
     stored = offers.get("example", "1")
     assert stored is not None
     assert stored.offer.personal_only_reason == "preço no título"
+
+
+def test_a_comparable_price_is_stored_with_the_post(offers: OfferRepository) -> None:
+    offers.save("example", "1", T0, offer(comparable=True))
+    offers.save("example", "2", T0, offer())
+    clear, unknown = offers.get("example", "1"), offers.get("example", "2")
+    assert clear is not None
+    assert unknown is not None
+    assert (clear.offer, unknown.offer) == (offer(comparable=True), offer())
+    assert (clear.offer.price_comparable, unknown.offer.price_comparable) == (True, False)
+
+
+def test_a_record_written_before_the_field_is_not_comparable() -> None:
+    connection = connect(MEMORY)
+    migrate(connection)
+    offers = SqliteOfferRepository(connection)
+    offers.save("example", "1", T0, offer(comparable=True))
+    ((text,),) = connection.execute("SELECT offer FROM offer_posts").fetchall()
+    data = json.loads(text)
+    assert data.pop("price_comparable") is True
+    connection.execute("UPDATE offer_posts SET offer = ?", (json.dumps(data),))
+    stored = offers.get("example", "1")
+    assert stored is not None
+    assert stored.offer == offer()
 
 
 def test_twins_are_the_admitted_marked_posts_of_the_window(offers: OfferRepository) -> None:

@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Decided
 
+- ADR 0118: a price is compared with the usual one of its product only when the Source says that it can be, in a new optional field of the Offer, with no migration.
+- ADR 0117 (amends ADRs 0005 and 0112): an Offer that looks like a pricing mistake is published with a warning, never held; the extreme discount is 90% below the reference instead of 60%; an expensive kind of product at or below a ceiling of the retailer in its link may get the warning with no reference price; and what the price alone says never changes where the Offer goes.
 - ADR 0114 (#137): the owner receives the doubtful Offers in a channel only for them, each with the reason, for a trial period.
 - ADR 0113 (#66, #67): purchasing starts with one-tap alerts and Shadow Purchases; Nubank para IAs is the next channel to evaluate, and AliExpress is no longer the first one (amends ADRs 0017 and 0018). The owner approves every payment.
 - ADR 0112 (#141): after a period, a Tracked Link opens a page with the original product and similar current options; it never redirects to another product, and it says that its links are affiliate links.
@@ -59,6 +61,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The `pt-BR` warning of a possible bug is now "Possível bug de preço: pode ser erro do anúncio, ou a loja pode cancelar e devolver o valor. Confira no site.", in every alert that carries it, and the example `extreme_discount_percent` goes from `"60"` to `"90"` (ADR 0117).
+- The page of an old Tracked Link no longer lists an Offer that carries a warning, because the list has no room for it; before, only a **Possible Price Bug** was left out (ADR 0117).
 - Dependencies: Vitest and its Istanbul coverage provider move to 5.1 in the Worker, `sonarqube-scan-action` to 9.0.0, `upload-pages-artifact` to 5.0.1, and Hypothesis, Ruff and MkDocs Material to their latest releases. TypeScript stays on 6 because `typescript-eslint` supports `<6.1.0`, and the container stays on Python 3.13 because CI does not test 3.15.
 - Without a state file, the runner keeps the price history in memory, so `[great_deals.price_drop]` and the anomaly detector work in the demo too.
 - The niche tag of an alert is in the market language (`#perifericos`, `#moda`), from a per-locale table; a Niche with no tag in that language gets none, never its English id (ADR 0032).
@@ -71,6 +75,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Price Mark** (ADR 0117): with the optional `store_max_price` and `expensive_product_types` in `[price_bug]` of `classification.toml`, an Offer whose name starts with one of the types gets the warning at or below the ceiling of the retailer in its link, in the currency of the Offer and even with no reference price. It stays a Promotion with the same Destinations, out of the baseline and never bought automatically. Without the two keys the trigger does not exist; a ceiling without types is a configuration error.
+- **Usual Price** (ADR 0118): with the optional `[price_bug.history]`, an Offer at least `extreme_discount_percent` below the median of its product's earlier prices gets the same mark, only when its Source set the new `price_comparable` of `RawOffer` and its link gives the store's own product identifier. Without the section or the field nothing changes. When the history cannot be read for it, the Offer goes out without the comparison and the log says so. The first message of a post decides: later messages and edits of the post say the same, and the baseline follows it. The clean price that a personal-only twin recorded leaves the baseline with the mark. The price history gains `exclude` and `is_excluded`, with no migration.
 - `PurchasePolicy` (part of #66, ADR 0017): fixed rules that say whether a **Resale Opportunity** may be bought (minimum **Net Margin**, caps per purchase, day, month and available capital, allowed retailers, `verified` seller, no **Possible Price Bug**, no repeat, quantity 1), naming every rule that failed. Nothing uses it yet and nothing is bought.
 - **A channel only for doubtful Offers (#137, ADR 0114):** a Routing Rule with `marked_only = true` applies only to an Offer marked `personal_only`, and `personal_only_reason` tells the owner in the message why the title is doubtful. Without them, routing and messages do not change. In every configuration, a personal and a public Destination with the same publisher and target are now refused.
 - **Storefront Worker, signed push (#142, ADR 0110):** `POST /api/offers` takes the whole Offer in a signed request and keeps only its newest revision; the contract, examples and signature vectors are in `schemas/storefront-push/`. The Worker entry point now exports only its handlers, without which the Workers runtime did not start.

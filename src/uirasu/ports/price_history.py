@@ -11,8 +11,10 @@ meaningless. It returns whole observations (time and Source included), oldest fi
 detector can tell five posts in one minute from five days of history.
 
 Recording is idempotent: the same observation (Product Key, Source, time, and price) recorded twice
-is stored once, so a replayed or re-polled post cannot inflate a baseline. All times are stored and
-compared in UTC.
+is stored once, so a replayed or re-polled post cannot inflate a baseline. A stored observation can
+leave the baseline later (``exclude``) and never comes back; the flag also tells, after a restart,
+that the price of a post was marked (``is_excluded``, ADR 0118). All times are stored and compared
+in UTC.
 
 The port is synchronous: its adapter is SQLite through the standard ``sqlite3`` module, whose calls
 are local and short.
@@ -151,6 +153,17 @@ class PriceHistoryRepository(Protocol):
         Raises:
             UnknownProductError: if the Product was never upserted.
         """
+        ...
+
+    def exclude(self, observation: PriceObservation) -> bool:
+        """Flag the stored observation ``exclude_from_baseline``; ``False`` when nothing changed.
+
+        It is found by its Product Key, Source, time and price, whatever flag ``observation`` has.
+        """
+        ...
+
+    def is_excluded(self, observation: PriceObservation) -> bool:
+        """Whether that same observation is stored and flagged ``exclude_from_baseline``."""
         ...
 
     def clean_observations(
