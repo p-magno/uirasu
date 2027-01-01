@@ -45,7 +45,7 @@ from uirasu.config.enrichment import load_enrichment
 from uirasu.config.loader import load_config
 from uirasu.plugins import load_affiliator, load_publisher, load_source
 from uirasu.ports.publisher import MessageRejectedError
-from uirasu.ports.source import Source
+from uirasu.ports.source import Source, UncheckedPost
 
 __all__ = ["RunReport", "main", "run_forever", "run_once"]
 
@@ -146,7 +146,8 @@ async def run_once(
                 )
                 raise
             report.handled += 1
-            _notify_watcher_ok(watcher, source.id)
+            if not isinstance(event, UncheckedPost):  # nothing was published (ADR 0116)
+                _notify_watcher_ok(watcher, source.id)
     finally:
         close = getattr(stream, "aclose", None)
         if close is not None:

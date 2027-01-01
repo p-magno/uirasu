@@ -45,6 +45,7 @@ from uirasu.app.pilot_chat import (
     PilotChat,
     RegistryAddressBook,
     RegistryOwners,
+    unchecked_alerts_gate,
     watch_chat_gate,
 )
 from uirasu.app.subscriber_delivery import SubscriberDelivery
@@ -125,6 +126,7 @@ def attach_watch_chat(
             address_book=RegistryAddressBook(registry, publisher, clock),
             reserved=frozenset(d.target.strip() for d in engine.config.destinations),
             enabled=gate,  # one flag pauses the whole pilot: intake and alerts
+            unchecked=unchecked_alerts_gate(flags),  # off by default (ADR 0116)
         )
         watches = SubscriberWatches(store, market, clock)
         owners, sessions = RegistryOwners(registry), MemoryWatchChatSessions()

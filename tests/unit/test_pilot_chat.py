@@ -20,6 +20,7 @@ from uirasu.app.pilot_chat import (
     PilotChat,
     RegistryAddressBook,
     RegistryOwners,
+    unchecked_alerts_gate,
     watch_chat_gate,
 )
 from uirasu.app.subscriber_watches import SubscriberWatches
@@ -27,7 +28,7 @@ from uirasu.app.watch_chat import WatchChat
 from uirasu.domain.money import MARKET_BR
 from uirasu.domain.routing import DestinationKind
 from uirasu.formatting.watch_chat_texts import PT_BR_CHAT as T
-from uirasu.ports.feature_flags import FLAG_WATCH_CHAT
+from uirasu.ports.feature_flags import FLAG_UNCHECKED_ALERTS, FLAG_WATCH_CHAT
 from uirasu.ports.subscribers import Subscriber, SubscriberRegistry
 from uirasu.ports.watch_chat import ButtonTap, ChatText, PrivateChat
 
@@ -312,3 +313,22 @@ def test_a_locked_store_answers_busy_instead_of_stopping_the_reader(pilot):
     assert text_of(say(pilot, ANA, "/parar")) == T.BUSY
     pilot.registry.stop = real_stop  # type: ignore[method-assign]
     assert text_of(say(pilot, ANA, "/parar")) == T.STOPPED
+
+
+@pytest.mark.parametrize(
+    ("flags", "is_open"),
+    [
+        ({}, False),  # off by default
+        ({FLAG_WATCH_CHAT: True}, False),
+        ({FLAG_UNCHECKED_ALERTS: True}, False),  # never without the pilot itself
+        ({FLAG_WATCH_CHAT: False, FLAG_UNCHECKED_ALERTS: True}, False),
+        ({FLAG_WATCH_CHAT: True, FLAG_UNCHECKED_ALERTS: False}, False),
+        ({FLAG_WATCH_CHAT: True, FLAG_UNCHECKED_ALERTS: True}, True),
+    ],
+)
+def test_alerts_without_a_checked_link_need_their_own_flag(flags, is_open) -> None:
+    assert unchecked_alerts_gate(InMemoryFeatureFlags(flags))() is is_open
+
+
+def test_alerts_without_a_checked_link_are_off_without_flags() -> None:
+    assert unchecked_alerts_gate(None)() is False

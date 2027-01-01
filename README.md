@@ -141,6 +141,12 @@ secret: the private motor passes the token, the invite code and the flags, then 
 and unblocks. Passing `aliases=` and `evidence=` (criteria -> fresh #208 snapshot) makes the
 summaries of new and edited watches offer evidence-backed variants (`EvidenceWatchChat`).
 
+A Source that may not open a store link can still send the post as an `UncheckedPost`. It reaches
+only these personal alerts, never a channel, the storefront, the price history or a model; the
+message has the address of the post and says that nobody checked the product. The
+`enable_unchecked_alerts` flag turns it on; it is off by default and while PostHog fails
+([ADR 0116](./docs/adr/0116-a-personal-alert-may-go-out-without-a-checked-store-link.md)).
+
 Run `uv run pytest tests/integration/test_watch_chat_intake.py tests/integration/test_telegram_watch_chat.py`
 for the offline end-to-end flow with synthetic Telegram traffic.
 

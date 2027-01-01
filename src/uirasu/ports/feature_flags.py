@@ -10,6 +10,7 @@ __all__ = [
     "FLAG_LLM_ENRICHMENT",
     "FLAG_OFFER_CARDS",
     "FLAG_PHOTO_PREVIEW",
+    "FLAG_UNCHECKED_ALERTS",
     "FLAG_WATCH_CHAT",
     "SAFE_MITIGATION_FLAGS",
     "FeatureFlagPort",
@@ -22,6 +23,9 @@ FLAG_LLM_ENRICHMENT = "enable_llm_enrichment"
 FLAG_OFFER_CARDS = "enable_offer_cards"
 # The pilot's Telegram intake (ADR 0086): off by default, and off whenever flags are unreachable.
 FLAG_WATCH_CHAT = "enable_watch_chat"
+# Personal alerts for posts whose store link was not opened (ADR 0116): off by default, and off
+# whenever flags are unreachable.
+FLAG_UNCHECKED_ALERTS = "enable_unchecked_alerts"
 
 # Non-destructive feature toggles the 3A ops watcher may turn off automatically (ADR 0074).
 SAFE_MITIGATION_FLAGS: frozenset[str] = frozenset(
@@ -33,7 +37,7 @@ SAFE_MITIGATION_FLAGS: frozenset[str] = frozenset(
 )
 
 # Flags an adapter reads as off unless its latest refresh succeeded (they open doors to outsiders).
-FAIL_CLOSED_FLAGS: frozenset[str] = frozenset({FLAG_WATCH_CHAT})
+FAIL_CLOSED_FLAGS: frozenset[str] = frozenset({FLAG_WATCH_CHAT, FLAG_UNCHECKED_ALERTS})
 
 
 @runtime_checkable

@@ -20,6 +20,9 @@ holds no user-facing text:
 discount, the code, the minimum purchase, the cap and the validity; ``ended=True`` adds the ended
 warning, and a store without a coupon page gives a message without a link.
 
+``Formatter.unchecked_alert`` renders a Subscriber Watch match whose store link was not opened (ADR
+0116): the only link in it is the address of the group's public post, written as text.
+
 A **Phase 2** edit calls ``alert`` again with the enrichment (``details``) or ``ended=True`` and
 sends the whole new message (ADR 0036). The same inputs always give the same message.
 
@@ -33,6 +36,8 @@ alert still reaches every Destination as before.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
+from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from uirasu.domain.anomaly import PriceAnomaly
@@ -44,8 +49,9 @@ from uirasu.domain.offer import Offer
 from uirasu.domain.resale import ResaleOpportunity
 from uirasu.domain.routing import AlertKind
 from uirasu.domain.seller import ReliabilityLevel, SellerReliability
-from uirasu.domain.shopper_action import ShopperAction
+from uirasu.domain.shopper_action import STALE_AFTER, ShopperAction
 from uirasu.domain.subscriber_watch import SubscriberWatchMatch
+from uirasu.domain.unchecked_offer import public_post_url, without_links
 from uirasu.domain.watch import WatchMatch
 from uirasu.domain.watch_template import WatchTemplate
 from uirasu.formatting.catalog import (
@@ -188,6 +194,56 @@ class Formatter:
                     None if resale is None else _fact(resale.item.expected_resale_price)
                 ),
                 median_price=None if anomaly is None else _fact(anomaly.median),
+            ),
+        )
+
+    def unchecked_alert(
+        self,
+        match: SubscriberWatchMatch,
+        *,
+        post_url: str | None,
+        now: datetime,
+        niche: str | None = None,
+        price_bug: bool = False,
+    ) -> AlertMessage:
+        """The alert for a match known only by the text of its post (ADR 0116).
+
+        It carries no ``link``, so a Publisher has nothing to turn into a button or a preview: the
+        preview of the post would show the group's own text, with its affiliate link. Links in the
+        title and the coupon are removed for the same reason. It carries no ``facts`` either,
+        because no store confirmed any.
+        """
+        if not isinstance(match, SubscriberWatchMatch):
+            raise TypeError(f"expected SubscriberWatchMatch, got {type(match).__name__}.")
+        if now.utcoffset() is None:
+            raise ValueError("now must be timezone-aware.")
+        if match.offer.url is not None:
+            raise ValueError("an Offer with a checked link uses the ordinary alert.")
+        post = public_post_url(post_url)
+        if post is None:
+            raise ValueError("post_url must be the address of a public post.")
+        title = without_links(match.offer.title)
+        if not title:
+            raise ValueError("the title holds nothing but links.")
+        coupon = without_links(match.offer.coupon or "") or None
+        offer = replace(match.offer, title=title, coupon=coupon)
+        locale = offer.market.locale
+        catalog = catalog_for(locale, self._catalogs)
+        warnings = [phrase(catalog, "price_bug_warning")] if price_bug else []
+        if now - offer.observed_at > STALE_AFTER:
+            warnings.append(phrase(catalog, "stale_offer"))
+        warnings.append(phrase(catalog, "unchecked_offer"))
+        return AlertMessage(
+            kind=AlertKind.WATCH_MATCH,
+            title=title,
+            price=format_price(offer.price, offer.market),
+            link=None,
+            coupon=phrase(catalog, "coupon", coupon=coupon) if coupon else None,
+            niche=self._niche_tag(locale, niche),
+            warnings=tuple(warnings),
+            details=(
+                self.subscriber_watch_line(replace(match, offer=offer)),
+                phrase(catalog, "group_post", post=post),
             ),
         )
 
