@@ -190,8 +190,8 @@ DEFECTS = {
     ),
     "the price of the twin counts as history": (
         ENGINE,
-        "others = [o for o in history if not self._is_twin(o, twins)]",
-        "others = history",
+        "return tuple(o for o in history if not self._is_twin(o, twins))",
+        "return tuple(history)",
         f"{ENGINE_TESTS}::test_a_marked_price_does_not_count_in_the_decision_about_its_twin",
     ),
     "a post sent again loses its mark": (

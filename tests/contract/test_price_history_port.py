@@ -134,6 +134,37 @@ def check_price_history_contract(make: Callable[[], PriceHistoryRepository]) -> 
     assert repo.clean_observations(OTHER, "USD") == ()
     assert prices(repo.clean_observations(KEY, "USD")) == (usd("59.99"),)
 
+    # A stored price can leave the baseline later (ADR 0118): only that one, and it stays out.
+    late = obs(brl("30.00"), 8)
+    assert repo.exclude(late) is False  # nothing to leave out yet
+    assert repo.is_excluded(late) is False
+    assert repo.record(late) is True
+    assert repo.record(obs(brl("30.00"), 8, source="other")) is True
+    assert repo.record(obs(brl("31.00"), 8)) is True
+    assert repo.record(obs(brl("30.00"), 5)) is True
+    assert repo.is_excluded(late) is False
+    same = obs(brl("30"), 8, tz=BRASILIA)  # the same instant and amount, written another way
+    assert repo.exclude(same) is True
+    assert repo.exclude(same) is False
+    assert repo.is_excluded(same) is True
+    assert repo.record(late) is False
+    assert repo.is_excluded(late) is True
+    kept = repo.clean_observations(KEY, "BRL", since=T0 + timedelta(days=8))
+    assert [(o.price, o.source) for o in kept] == [
+        (brl("30.00"), "other"),
+        (brl("31.00"), "example"),
+    ]
+    for near in (
+        obs(brl("30.00"), 8, source="other"),
+        obs(brl("31.00"), 8),
+        obs(usd("30.00"), 8),
+        obs(brl("30.00"), 5),
+        obs(brl("30.00"), 9),
+        obs(brl("30.00"), 8, key=OTHER),
+    ):
+        assert repo.is_excluded(near) is False
+    assert repo.is_excluded(obs(brl("99.90"), 4)) is True  # recorded as a Possible Price Bug
+
     # Refusals.
     with pytest.raises(UnknownProductError):
         repo.record(obs(brl("1.00"), 1, key=ProductKey(ProductKeyKind.NATIVE, "terabyte:1")))

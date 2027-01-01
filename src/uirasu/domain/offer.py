@@ -85,6 +85,7 @@ class Offer:
     suggested_niche: str | None = None
     personal_only: bool = False  # only the owner's personal Destinations (ADR 0111)
     personal_only_reason: str | None = None  # why the Source marked it, for the owner (ADR 0114)
+    price_comparable: bool = False  # the Source read one clear price of one product (ADR 0118)
 
     def __post_init__(self) -> None:
         if not isinstance(self.title, str) or not self.title.strip():
@@ -97,6 +98,8 @@ class Offer:
                 raise OfferError(f"{name} must be a non-empty string or None.")
         if not isinstance(self.personal_only, bool):
             raise OfferError(f"personal_only must be a bool, got {self.personal_only!r}.")
+        if not isinstance(self.price_comparable, bool):
+            raise OfferError(f"price_comparable must be a bool, got {self.price_comparable!r}.")
         reason = self.personal_only_reason
         if reason is not None:
             if not self.personal_only:
@@ -148,6 +151,9 @@ class RawOffer:
     personal_only: bool = False
     # Why the title is doubtful, in the owner's language: shown only to the owner (ADR 0114).
     personal_only_reason: str | None = None
+    # The name is valid, the post is about one product in one capacity, and the price is clear in
+    # its text: only then is it compared with the earlier prices of the product (ADR 0118).
+    price_comparable: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -225,6 +231,7 @@ class OfferNormalizer:
             suggested_niche=_optional_text(raw.suggested_niche, "suggested_niche"),
             personal_only=raw.personal_only,
             personal_only_reason=_optional_text(raw.personal_only_reason, "personal_only_reason"),
+            price_comparable=raw.price_comparable,
         )
 
 

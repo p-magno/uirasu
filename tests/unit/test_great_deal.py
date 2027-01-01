@@ -331,6 +331,15 @@ class TestPriceDrop:
         )
         assert not verdict.is_great_deal
 
+    def test_a_price_mark_is_not_a_great_deal_by_itself(self) -> None:
+        # The mark never gives the Offer a place it would not have (ADR 0117).
+        marked = OfferClassification(OfferKind.PROMOTION, ("x",), marked_by_price=True)
+        assert not POLICY.evaluate(ORDINARY, marked).is_great_deal
+        real_drop = self.DROP.evaluate(
+            offer("Cooler", "99,90", self.COOLER), marked, history=self.history()
+        )
+        assert real_drop.reason is GreatDealReason.PRICE_DROP
+
     def test_a_price_bug_keeps_its_own_reason(self) -> None:
         verdict = self.DROP.evaluate(
             offer("Cooler", "9,90", self.COOLER), BUG, history=self.history()
