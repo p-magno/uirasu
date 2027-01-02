@@ -118,13 +118,17 @@ def load_awin_config(path: str | Path) -> AwinConfig:
 
 def _validate_token_text(raw: str, origin: str) -> str:
     """Strip outer ASCII whitespace and refuse blank, oversized, or control-character tokens."""
-    if len(raw.encode("utf-8")) > _MAX_TOKEN_BYTES:
+    try:
+        encoded = raw.encode("utf-8")
+    except UnicodeEncodeError:
+        raise ConfigError(f"{origin}: token must be valid UTF-8.") from None
+    if len(encoded) > _MAX_TOKEN_BYTES:
         raise ConfigError(f"{origin}: token is too large.")
     cleaned = raw.strip(" \t\r\n")
-    if not cleaned:
-        raise ConfigError(f"{origin} is empty.")
     if any(unicodedata.category(ch) == "Cc" for ch in cleaned):
         raise ConfigError(f"{origin} must not contain control characters.")
+    if not cleaned.strip():
+        raise ConfigError(f"{origin} is empty.")
     return cleaned
 
 
