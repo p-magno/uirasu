@@ -207,6 +207,13 @@ class TestOfferInvariants:
             with pytest.raises(OfferError, match="price_comparable"):
                 BR.normalize(raw(price_comparable=bad))
 
+    def test_the_item_of_the_price_is_known_unless_the_source_says_otherwise(self) -> None:
+        assert BR.normalize(raw()).price_item_unknown is False
+        assert BR.normalize(raw(price_item_unknown=True)).price_item_unknown is True
+        for bad in ("false", 1, None):
+            with pytest.raises(OfferError, match="price_item_unknown"):
+                BR.normalize(raw(price_item_unknown=bad))
+
     def test_the_reason_of_the_mark_is_kept_and_checked(self) -> None:
         reason = "a loja cortou o título"
         assert BR.normalize(raw()).personal_only_reason is None

@@ -53,6 +53,7 @@ TEXT_KEYS = frozenset(
         "stale_offer",
         "doubtful_title",
         "unchecked_offer",
+        "price_item_unknown",
         "group_post",
         "card_median",
         "card_discount",

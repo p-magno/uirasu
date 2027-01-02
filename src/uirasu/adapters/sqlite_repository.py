@@ -114,6 +114,7 @@ def _offer_json(offer: Offer) -> str:
             "personal_only": offer.personal_only,
             "personal_only_reason": offer.personal_only_reason,
             "price_comparable": offer.price_comparable,
+            "price_item_unknown": offer.price_item_unknown,
         },
         ensure_ascii=False,
         sort_keys=True,
@@ -137,6 +138,7 @@ def _offer(text: str) -> Offer:
         personal_only=data.get("personal_only", False),  # absent before ADR 0111
         personal_only_reason=data.get("personal_only_reason"),  # absent before ADR 0114
         price_comparable=data.get("price_comparable", False),  # absent before ADR 0118
+        price_item_unknown=data.get("price_item_unknown", False),  # absent before ADR 0120
     )
 
 

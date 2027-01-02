@@ -235,7 +235,9 @@ class SubscriberDelivery:
                 price_bug=price_bug,
                 details=(engine.formatter.subscriber_watch_line(match), *details),
             )
-            return replace(base, kind=AlertKind.WATCH_MATCH)
+            # Only here: no public message says that the price may be of another item (ADR 0120).
+            warnings = (*engine.formatter.price_item_warnings(offer), *base.warnings)
+            return replace(base, kind=AlertKind.WATCH_MATCH, warnings=warnings)
 
         def record(sent: str) -> None:
             engine.offers.add_publication(

@@ -570,6 +570,17 @@ class TestShopperAction:
         message = Formatter().alert(doubtful, kind=AlertKind.PROMOTION, link=self.LINK)
         assert message.warnings == (f"Título duvidoso: {reason}.",)
 
+    def test_only_the_personal_line_says_that_the_item_of_the_price_is_unknown(self) -> None:
+        listed = replace(self.OFFER, price_item_unknown=True)
+        assert FORMATTER.price_item_warnings(listed) == (
+            "Post com vários produtos: confira o preço deste",
+        )
+        assert FORMATTER.price_item_warnings(self.OFFER) == ()
+        for kind in (AlertKind.PROMOTION, AlertKind.POSSIBLE_PRICE_BUG):
+            assert FORMATTER.alert(listed, kind=kind, link=self.LINK) == FORMATTER.alert(
+                self.OFFER, kind=kind, link=self.LINK
+            )
+
     def test_a_fresh_action_adds_no_warning(self) -> None:
         fresh = ShopperAction(
             self.LINK, ShopperActionKind.PRODUCT, ShopperActionReason.NO_OFFICIAL_CART

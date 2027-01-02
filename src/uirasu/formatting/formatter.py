@@ -23,6 +23,9 @@ warning, and a store without a coupon page gives a message without a link.
 ``Formatter.unchecked_alert`` renders a Subscriber Watch match whose store link was not opened (ADR
 0116): the only link in it is the address of the group's public post, written as text.
 
+``Formatter.price_item_warnings`` is the line a personal alert adds to ``alert`` when the post lists
+several products and the item of the price was not recognized (ADR 0120).
+
 A **Phase 2** edit calls ``alert`` again with the enrichment (``details``) or ``ended=True`` and
 sends the whole new message (ADR 0036). The same inputs always give the same message.
 
@@ -388,6 +391,15 @@ class Formatter:
                 return rendered
         catalog = catalog_for(offer.market.locale, self._catalogs)
         return _default_watch_line(catalog, draft.name, ceiling, offer)
+
+    def price_item_warnings(self, offer: Offer) -> tuple[str, ...]:
+        """What only a personal alert says of a price read from a list of products (ADR 0120).
+
+        ``alert`` never reads the mark, because its message also goes to the public channels.
+        """
+        if not offer.price_item_unknown:
+            return ()
+        return (phrase(catalog_for(offer.market.locale, self._catalogs), "price_item_unknown"),)
 
     def _niche_tag(self, locale: str, niche: str | None) -> str | None:
         if not niche or niche == UNCATEGORIZED:

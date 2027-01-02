@@ -86,6 +86,7 @@ class Offer:
     personal_only: bool = False  # only the owner's personal Destinations (ADR 0111)
     personal_only_reason: str | None = None  # why the Source marked it, for the owner (ADR 0114)
     price_comparable: bool = False  # the Source read one clear price of one product (ADR 0118)
+    price_item_unknown: bool = False  # a list: the price may be of another item (ADR 0120)
 
     def __post_init__(self) -> None:
         if not isinstance(self.title, str) or not self.title.strip():
@@ -100,6 +101,8 @@ class Offer:
             raise OfferError(f"personal_only must be a bool, got {self.personal_only!r}.")
         if not isinstance(self.price_comparable, bool):
             raise OfferError(f"price_comparable must be a bool, got {self.price_comparable!r}.")
+        if not isinstance(self.price_item_unknown, bool):
+            raise OfferError(f"price_item_unknown must be a bool, got {self.price_item_unknown!r}.")
         reason = self.personal_only_reason
         if reason is not None:
             if not self.personal_only:
@@ -154,6 +157,9 @@ class RawOffer:
     # The name is valid, the post is about one product in one capacity, and the price is clear in
     # its text: only then is it compared with the earlier prices of the product (ADR 0118).
     price_comparable: bool = False
+    # The post lists several products and the Source could not tell which one the price belongs to:
+    # only the personal alert says it (ADR 0120).
+    price_item_unknown: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -232,6 +238,7 @@ class OfferNormalizer:
             personal_only=raw.personal_only,
             personal_only_reason=_optional_text(raw.personal_only_reason, "personal_only_reason"),
             price_comparable=raw.price_comparable,
+            price_item_unknown=raw.price_item_unknown,
         )
 
 
