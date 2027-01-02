@@ -46,6 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `AWIN_API_TOKEN_FILE` (`uirasu.config.awin`) is now explicitly refused on Windows with a clear `ConfigError` instructing the operator to use `AWIN_API_TOKEN`, because `chmod` on Windows cannot enforce mode `0600`; strict `0600` enforcement on POSIX is unchanged (#41).
 - Price Mark of an Offer that the owner had already received alone (ADR 0118, off by default): a mark that the database refuses to store no longer stops the Source at every round, and only the price of that twin leaves the baseline, not another one that its Source sent in the same second.
 - A published message that someone deleted in its channel no longer stops the Source or keeps the coupon clock retrying: the edit is skipped with a warning, the other Destinations get theirs, and the Coupon is marked as ended (#279, ADR 0072).
 - A link too long for a message no longer stops the engine: that Destination is skipped with a warning and the next posts go on. Shopee's `gads_t_sig`, an ad signature of 500+ characters that made such links, is stripped from the Canonical URL. A coupon over 300 characters makes the post malformed, and a Canonical URL that does not fit is left out of the preview.
