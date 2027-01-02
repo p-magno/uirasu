@@ -12,8 +12,9 @@ so ``sources.toml`` only names the plugin. Every ``[[sources]]`` entry starts di
 - ``poll_minutes``: wait between polls in minutes (1 to 1440, default 60).
 
 The Awin API token is never stored in ``awin.toml``. ``load_awin_token`` reads it only from the
-``AWIN_API_TOKEN`` environment variable or from a regular file with mode ``0600`` named by
-``AWIN_API_TOKEN_FILE``, and never repeats the secret in error messages.
+``AWIN_API_TOKEN`` environment variable or, on POSIX systems, from a regular file with mode
+``0600`` named by ``AWIN_API_TOKEN_FILE``, and never repeats the secret in error messages. On
+Windows, ``AWIN_API_TOKEN_FILE`` is refused because ``chmod`` cannot enforce mode ``0600``.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from __future__ import annotations
 import errno
 import os
 import stat
+import sys
 import unicodedata
 from collections.abc import Mapping
 from pathlib import Path
@@ -132,7 +134,16 @@ def _validate_token_text(raw: str, origin: str) -> str:
     return cleaned
 
 
+def _is_windows() -> bool:
+    return os.name == "nt" or sys.platform == "win32"
+
+
 def _read_token_file(raw_path: str) -> str:
+    if _is_windows():
+        raise ConfigError(
+            f"{AWIN_TOKEN_FILE_ENV} is not supported on Windows because chmod cannot enforce "
+            f"mode 0600; set {AWIN_TOKEN_ENV} instead."
+        )
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     try:
         fd = os.open(raw_path, flags)
@@ -164,7 +175,7 @@ def _read_token_file(raw_path: str) -> str:
 
 
 def load_awin_token(environ: Mapping[str, str] | None = None) -> str:
-    """Load the Awin API token from ``AWIN_API_TOKEN`` or ``AWIN_API_TOKEN_FILE`` (mode 0600)."""
+    """Load the Awin API token from ``AWIN_API_TOKEN`` or (POSIX) ``AWIN_API_TOKEN_FILE``."""
     env = os.environ if environ is None else environ
     direct = env.get(AWIN_TOKEN_ENV, "")
     file_path = env.get(AWIN_TOKEN_FILE_ENV, "")
@@ -177,6 +188,8 @@ def load_awin_token(environ: Mapping[str, str] | None = None) -> str:
         if not cleaned_path:
             raise ConfigError(f"{AWIN_TOKEN_FILE_ENV} is empty.")
         return _read_token_file(cleaned_path)
+    if _is_windows():
+        raise ConfigError(f"set {AWIN_TOKEN_ENV} to provide the Awin token.")
     raise ConfigError(
         f"set {AWIN_TOKEN_ENV} or {AWIN_TOKEN_FILE_ENV} (mode 0600) to provide the Awin token."
     )
