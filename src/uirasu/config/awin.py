@@ -21,6 +21,7 @@ from __future__ import annotations
 import errno
 import os
 import stat
+import unicodedata
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Annotated
@@ -48,6 +49,8 @@ AWIN_TOKEN_FILE_ENV = "AWIN_API_TOKEN_FILE"  # noqa: S105 - environment variable
 _TOKEN_FILE_MODE = 0o600
 _MAX_TOKEN_BYTES = 4096
 _MAX_ADVERTISERS = 50
+_MAX_SOURCES = 50
+_MAX_CONFIG_BYTES = 256 * 1024
 
 
 class AwinSourceConfig(_Model):
@@ -74,13 +77,19 @@ class AwinSourceConfig(_Model):
 class AwinConfig(_Model):
     """All Awin Source entries in ``awin.toml``, one per Source id."""
 
-    sources: Annotated[tuple[AwinSourceConfig, ...], Field(min_length=1)]
+    sources: Annotated[tuple[AwinSourceConfig, ...], Field(min_length=1, max_length=_MAX_SOURCES)]
 
     @model_validator(mode="after")
     def _one_entry_per_source(self) -> AwinConfig:
-        ids = [entry.source for entry in self.sources]
-        twice = sorted({source for source in ids if ids.count(source) > 1})
-        if twice:
+        seen: set[str] = set()
+        duplicates: set[str] = set()
+        for entry in self.sources:
+            if entry.source in seen:
+                duplicates.add(entry.source)
+            else:
+                seen.add(entry.source)
+        if duplicates:
+            twice = sorted(duplicates)
             raise ValueError(f"a Source can have only one Awin entry; listed twice: {twice}")
         return self
 
@@ -96,21 +105,31 @@ class AwinConfig(_Model):
 def load_awin_config(path: str | Path) -> AwinConfig:
     """Load and validate ``awin.toml`` at ``path`` (errors name the file and key)."""
     file = Path(path)
+    folder = file.parent.resolve()
+    resolved = (folder / file.name).resolve()
+    if (
+        resolved.parent == folder
+        and resolved.is_file()
+        and resolved.stat().st_size > _MAX_CONFIG_BYTES
+    ):
+        raise ConfigError(f"{file.name}: configuration file is too large.")
     return _validate(AwinConfig, _read(file.parent, file.name), file.name)
 
 
 def _validate_token_text(raw: str, origin: str) -> str:
-    """Strip outer spaces and refuse blank or control-character tokens without echoing them."""
-    cleaned = raw.strip()
+    """Strip outer ASCII whitespace and refuse blank, oversized, or control-character tokens."""
+    if len(raw.encode("utf-8")) > _MAX_TOKEN_BYTES:
+        raise ConfigError(f"{origin}: token is too large.")
+    cleaned = raw.strip(" \t\r\n")
     if not cleaned:
         raise ConfigError(f"{origin} is empty.")
-    if any(ord(ch) < 32 or ord(ch) == 127 for ch in cleaned):
+    if any(unicodedata.category(ch) == "Cc" for ch in cleaned):
         raise ConfigError(f"{origin} must not contain control characters.")
     return cleaned
 
 
 def _read_token_file(raw_path: str) -> str:
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     try:
         fd = os.open(raw_path, flags)
     except OSError as error:
@@ -143,14 +162,17 @@ def _read_token_file(raw_path: str) -> str:
 def load_awin_token(environ: Mapping[str, str] | None = None) -> str:
     """Load the Awin API token from ``AWIN_API_TOKEN`` or ``AWIN_API_TOKEN_FILE`` (mode 0600)."""
     env = os.environ if environ is None else environ
-    direct = env.get(AWIN_TOKEN_ENV, "").strip()
-    file_path = env.get(AWIN_TOKEN_FILE_ENV, "").strip()
+    direct = env.get(AWIN_TOKEN_ENV, "")
+    file_path = env.get(AWIN_TOKEN_FILE_ENV, "")
     if direct and file_path:
         raise ConfigError(f"set only one of {AWIN_TOKEN_ENV} or {AWIN_TOKEN_FILE_ENV}, not both.")
     if direct:
         return _validate_token_text(direct, AWIN_TOKEN_ENV)
     if file_path:
-        return _read_token_file(file_path)
+        cleaned_path = file_path.strip()
+        if not cleaned_path:
+            raise ConfigError(f"{AWIN_TOKEN_FILE_ENV} is empty.")
+        return _read_token_file(cleaned_path)
     raise ConfigError(
         f"set {AWIN_TOKEN_ENV} or {AWIN_TOKEN_FILE_ENV} (mode 0600) to provide the Awin token."
     )

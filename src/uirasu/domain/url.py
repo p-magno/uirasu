@@ -314,6 +314,7 @@ _TERABYTE_PRODUCT_RE = re.compile(r"/produto/(\d+)(?:/|$)", re.IGNORECASE)
 # without one is refused, which is safe (never a wrong link, only a skipped Offer).
 _PICHAU_PRODUCT_RE = re.compile(r"^/([a-z0-9]+(?:-[a-z0-9]+){3,})$", re.IGNORECASE)
 _PICHAU_PRODUCT_HOSTS = frozenset({"pichau.com.br", "www.pichau.com.br"})
+_VTEX_SLUG_RE = re.compile(r"^[a-z0-9_-]{3,}$")
 
 
 class InvalidUrlError(ValueError):
@@ -473,24 +474,27 @@ def _extract_netshoes_sku(path: str) -> tuple[str | None, str]:
     return sku.upper(), path
 
 
+def _is_vtex_slug(slug: str) -> bool:
+    return bool(_VTEX_SLUG_RE.match(slug)) and any(ch.isalnum() for ch in slug)
+
+
 def _extract_vtex_product(path: str) -> tuple[str | None, str]:
     """VTEX product pages: ``/<slug>/p`` (Copag, Época, Amo Beleza, Pague Menos, Motorola, etc.)."""
     parts = [part for part in path.split("/") if part]
-    if len(parts) == 2 and parts[1].lower() == "p" and len(parts[0]) >= 3:
-        return parts[0].lower(), path
+    if len(parts) == 2 and parts[1].lower() == "p":
+        slug = parts[0].lower()
+        if _is_vtex_slug(slug):
+            return slug, path
     return None, path
 
 
 def _extract_locale_vtex_product(path: str) -> tuple[str | None, str]:
     """Shop Samsung Brazil VTEX product pages: ``/br/<slug>/p`` only (other countries stay None)."""
     parts = [part for part in path.split("/") if part]
-    if (
-        len(parts) == 3
-        and parts[0].lower() == "br"
-        and parts[2].lower() == "p"
-        and len(parts[1]) >= 3
-    ):
-        return parts[1].lower(), path
+    if len(parts) == 3 and parts[0].lower() == "br" and parts[2].lower() == "p":
+        slug = parts[1].lower()
+        if _is_vtex_slug(slug):
+            return slug, path
     return None, path
 
 

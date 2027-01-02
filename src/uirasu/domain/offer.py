@@ -211,7 +211,9 @@ class OfferNormalizer:
             )
         except InvalidUrlError as exc:
             raise OfferError(f"invalid url: {exc}") from None
-        gtin = _optional_text(raw.gtin, "gtin")
+        gtin = raw.gtin
+        if gtin is not None and not isinstance(gtin, str):
+            raise OfferError(f"gtin must be a string, got {type(gtin).__name__}.")
         try:
             product_key = resolve_product_key(url=url, title=title, gtin=gtin)
         except ProductKeyError as exc:
