@@ -246,6 +246,17 @@ class TestOfferInvariants:
             with pytest.raises(OfferError, match="price_comparable"):
                 BR.normalize(raw(price_comparable=bad))
 
+    def test_a_new_field_never_moves_the_ones_a_source_may_give_by_position(self) -> None:
+        url = "https://example.com/p/1"
+        ean = "4006381333931"
+        by_position = RawOffer(
+            "SSD Acme 1TB", "45", "example", T0, url, *[None] * 5, False, None, False, ean
+        )
+        assert by_position == RawOffer(
+            title="SSD Acme 1TB", price="45", source="example", observed_at=T0, url=url, gtin=ean
+        )
+        assert str(BR.normalize(by_position).product_key) == "gtin:04006381333931"
+
     def test_the_item_of_the_price_is_known_unless_the_source_says_otherwise(self) -> None:
         assert BR.normalize(raw()).price_item_unknown is False
         assert BR.normalize(raw(price_item_unknown=True)).price_item_unknown is True

@@ -944,6 +944,13 @@ CATALOG = [
         ("tests/unit/test_offer.py",),
     ),
     Defect(
+        "a field added in the middle moves the barcode a Source gives by position",
+        "src/uirasu/domain/offer.py",
+        "    # GS1 barcode (EAN/UPC/GTIN)",
+        "    a_new_mark: bool = False\n    # GS1 barcode (EAN/UPC/GTIN)",
+        ("tests/unit/test_offer.py",),
+    ),
+    Defect(
         "the personal alert does not say that the price may be of another item",
         "src/uirasu/app/subscriber_delivery.py",
         "warnings = (*engine.formatter.price_item_warnings(offer), *base.warnings)",

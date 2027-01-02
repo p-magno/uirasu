@@ -157,11 +157,11 @@ class RawOffer:
     # The name is valid, the post is about one product in one capacity, and the price is clear in
     # its text: only then is it compared with the earlier prices of the product (ADR 0118).
     price_comparable: bool = False
+    # GS1 barcode (EAN/UPC/GTIN) returned by an official retail API (ADR 0007).
+    gtin: str | None = None
     # The post lists several products and the Source could not tell which one the price belongs to:
     # only the personal alert says it (ADR 0120).
     price_item_unknown: bool = False
-    # GS1 barcode (EAN/UPC/GTIN) returned by an official retail API (ADR 0007).
-    gtin: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
