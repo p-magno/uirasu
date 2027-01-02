@@ -102,6 +102,9 @@ STORE_NAMES = {
     "telhanorte": "Telhanorte",
     "lojadomecanico": "Loja do Mecânico",
     "nuuvem": "Nuuvem",
+    "gigantec": "Gigantec",
+    "shopsamsung": "Shop Samsung",
+    "motorola": "Motorola",
 }
 
 

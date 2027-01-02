@@ -534,6 +534,26 @@ class TestRetailerNativeIdExtraction:
                 "dafiti",
                 "12345678",
             ),
+            (
+                "https://www.gigantec.com.br/processador-amd-ryzen-5-5600-am4.html?srsltid=abc&utm_source=awin",
+                "gigantec",
+                "processador-amd-ryzen-5-5600-am4",
+            ),
+            (
+                "https://shop.samsung.com/br/galaxy-s25-ultra-512gb/p?awc=1234_5678&utm_medium=aff",
+                "shopsamsung",
+                "galaxy-s25-ultra-512gb",
+            ),
+            (
+                "https://shop.samsung.com/br/geladeira-samsung-evolution-rt46-460l-/p",
+                "shopsamsung",
+                "geladeira-samsung-evolution-rt46-460l-",
+            ),
+            (
+                "https://www.motorola.com.br/smartphone-moto-g85-5g-256gb/p?utm_campaign=awin",
+                "motorola",
+                "smartphone-moto-g85-5g-256gb",
+            ),
         ],
     )
     def test_extracts_fashion_retailer_native_ids(
@@ -578,6 +598,17 @@ class TestRetailerNativeIdExtraction:
             ("https://www.centauro.com.br/esportes/corrida", "centauro"),
             ("https://www.centauro.com.br/tenis-masculino-abcdef.html", "centauro"),
             ("https://www.dafiti.com.br/calcados-masculinos/tenis/", "dafiti"),
+            ("https://www.gigantec.com.br/pecas-e-hardware/placa-de-video.html", "gigantec"),
+            ("https://www.gigantec.com.br/hardware.html", "gigantec"),
+            ("https://www.gigantec.com.br/sobre-nos.html", "gigantec"),
+            ("https://shop.samsung.com/br/mobile/smartphone", "shopsamsung"),
+            ("https://shop.samsung.com/br/mobile", "shopsamsung"),
+            ("https://shop.samsung.com/br/ab/p", "shopsamsung"),
+            ("https://shop.samsung.com/brasil/galaxy-s25/p", "shopsamsung"),
+            ("https://shop.samsung.com/galaxy-s25/p", "shopsamsung"),
+            ("https://www.motorola.com.br/smartphones", "motorola"),
+            ("https://www.motorola.com.br/smartphones/motorola-edge", "motorola"),
+            ("https://www.motorola.com.br/ab/p", "motorola"),
         ],
     )
     def test_recognized_retailer_non_product_pages_have_no_native_id(
@@ -599,6 +630,9 @@ class TestRetailerNativeIdExtraction:
             "https://mercadolivre.com.br.phish.net/p/MLB27172652",
             "https://notshopee.com.br/item-i.12345.67890",
             "https://kabum.com.br.attacker.org/produto/472908",
+            "https://gigantec.com.br.attacker.org/processador-amd-ryzen-5-5600-am4.html",
+            "https://shop.samsung.com.attacker.org/br/galaxy-s25-ultra/p",
+            "https://motorola.com.br.attacker.org/smartphone-moto-g85-5g/p",
         ],
     )
     def test_does_not_misidentify_spoofed_retailer_domains(self, spoofed_url: str) -> None:

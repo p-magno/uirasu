@@ -284,6 +284,9 @@ _RETAILER_DOMAINS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("telhanorte", ("telhanorte.com.br",)),
     ("lojadomecanico", ("lojadomecanico.com.br",)),
     ("nuuvem", ("nuuvem.com",)),
+    ("gigantec", ("gigantec.com.br",)),
+    ("shopsamsung", ("shop.samsung.com",)),
+    ("motorola", ("motorola.com.br",)),
 )
 
 _AMAZON_ASIN_RE = re.compile(
@@ -471,10 +474,25 @@ def _extract_netshoes_sku(path: str) -> tuple[str | None, str]:
 
 
 def _extract_vtex_product(path: str) -> tuple[str | None, str]:
-    """VTEX product pages: ``/<slug>/p`` (Copag, Época, Amo Beleza, Pague Menos, Telhanorte)."""
+    """VTEX product pages: ``/<slug>/p`` (Copag, Época, Amo Beleza, Pague Menos, Motorola, etc.)."""
     parts = [part for part in path.split("/") if part]
     if len(parts) == 2 and parts[1].lower() == "p" and len(parts[0]) >= 3:
         return parts[0].lower(), path
+    return None, path
+
+
+def _extract_locale_vtex_product(path: str) -> tuple[str | None, str]:
+    """Regional VTEX product pages: ``/<cc>/<slug>/p`` (Shop Samsung, e.g. ``/br/<slug>/p``)."""
+    parts = [part for part in path.split("/") if part]
+    if (
+        len(parts) == 3
+        and len(parts[0]) == 2
+        and parts[0].isascii()
+        and parts[0].isalpha()
+        and parts[2].lower() == "p"
+        and len(parts[1]) >= 3
+    ):
+        return parts[1].lower(), path
     return None, path
 
 
@@ -529,6 +547,9 @@ _NATIVE_ID_EXTRACTORS: Mapping[str, Callable[[str], tuple[str | None, str]]] = M
         "telhanorte": _extract_vtex_product,
         "lojadomecanico": _extract_regex(_KABUM_PRODUCT_RE),
         "nuuvem": _extract_regex(_NUUVEM_ITEM_RE, lower=True),
+        "gigantec": _extract_slug_html_product,
+        "shopsamsung": _extract_locale_vtex_product,
+        "motorola": _extract_vtex_product,
     }
 )
 
