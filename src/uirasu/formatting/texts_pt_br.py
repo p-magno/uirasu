@@ -51,6 +51,7 @@ PT_BR = MappingProxyType(
         "unchecked_offer": (
             "Produto não conferido na loja: confira o modelo e o vendedor antes de pagar."
         ),
+        "price_item_unknown": "Post com vários produtos: confira o preço deste",
         "group_post": "Post no grupo: {post}",
         "free_game": "Jogo grátis",
         "subscription": "Benefício de assinatura",

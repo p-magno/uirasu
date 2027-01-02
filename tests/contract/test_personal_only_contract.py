@@ -1,4 +1,4 @@
-"""What the Source says about an Offer, in both repositories (ADR 0111, ADR 0118).
+"""What the Source says about an Offer, in both repositories (ADR 0111, ADR 0118, ADR 0120).
 
 Personal-only Offers in both deduplicators, and the marks stored with the post.
 """
@@ -35,6 +35,7 @@ def offer(
     source: str = "example",
     reason: str | None = None,
     comparable: bool = False,
+    item_unknown: bool = False,
 ) -> Offer:
     return OfferNormalizer(MARKET_BR).normalize(
         RawOffer(
@@ -46,6 +47,7 @@ def offer(
             personal_only=marked,
             personal_only_reason=reason,
             price_comparable=comparable,
+            price_item_unknown=item_unknown,
         )
     )
 
@@ -150,6 +152,44 @@ def test_a_record_written_before_the_field_is_not_comparable() -> None:
     data = json.loads(text)
     assert data.pop("price_comparable") is True
     connection.execute("UPDATE offer_posts SET offer = ?", (json.dumps(data),))
+    stored = offers.get("example", "1")
+    assert stored is not None
+    assert stored.offer == offer()
+
+
+def test_an_unknown_item_is_stored_with_the_post(offers: OfferRepository) -> None:
+    offers.save("example", "1", T0, offer(item_unknown=True))
+    offers.save("example", "2", T0, offer())
+    listed, single = offers.get("example", "1"), offers.get("example", "2")
+    assert listed is not None
+    assert single is not None
+    assert (listed.offer, single.offer) == (offer(item_unknown=True), offer())
+    assert (listed.offer.price_item_unknown, single.offer.price_item_unknown) == (True, False)
+
+
+def test_a_record_written_before_the_field_has_a_known_item() -> None:
+    connection = connect(MEMORY)
+    migrate(connection)
+    offers = SqliteOfferRepository(connection)
+    offers.save("example", "1", T0, offer(item_unknown=True))
+    ((text,),) = connection.execute("SELECT offer FROM offer_posts").fetchall()
+    data = json.loads(text)
+    assert data.pop("price_item_unknown") is True
+    connection.execute("UPDATE offer_posts SET offer = ?", (json.dumps(data),))
+    stored = offers.get("example", "1")
+    assert stored is not None
+    assert stored.offer == offer()
+
+
+def test_a_field_of_a_later_version_is_ignored() -> None:
+    """Going back to an older version reads what a newer one wrote (ADR 0120)."""
+    connection = connect(MEMORY)
+    migrate(connection)
+    offers = SqliteOfferRepository(connection)
+    offers.save("example", "1", T0, offer())
+    ((text,),) = connection.execute("SELECT offer FROM offer_posts").fetchall()
+    later = json.dumps({**json.loads(text), "a_later_mark": True})
+    connection.execute("UPDATE offer_posts SET offer = ?", (later,))
     stored = offers.get("example", "1")
     assert stored is not None
     assert stored.offer == offer()

@@ -141,6 +141,11 @@ secret: the private motor passes the token, the invite code and the flags, then 
 and unblocks. Passing `aliases=` and `evidence=` (criteria -> fresh #208 snapshot) makes the
 summaries of new and edited watches offer evidence-backed variants (`EvidenceWatchChat`).
 
+When a post lists several products and its Source could not tell which one the price belongs to, the
+Source sets `price_item_unknown` and the personal alert asks the reader to check the price. Nothing
+public changes
+([ADR 0120](./docs/adr/0120-the-personal-alert-says-when-the-price-may-be-of-another-item.md)).
+
 A Source that may not open a store link can still send the post as an `UncheckedPost`. It reaches
 only these personal alerts, never a channel, the storefront, the price history or a model; the
 message has the address of the post and says that nobody checked the product. The
