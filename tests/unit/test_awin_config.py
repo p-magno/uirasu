@@ -203,6 +203,20 @@ class TestAwinToken:
         assert "secret-" not in str(error.value)
         assert oversized not in str(error.value)
 
+    @pytest.mark.parametrize("blank_token", ["\u00a0", "\u2003", " \u00a0 \u2003 \n"])
+    def test_refuses_unicode_whitespace_only_token_as_empty(self, blank_token: str) -> None:
+        with pytest.raises(ConfigError, match=f"{AWIN_TOKEN_ENV} is empty"):
+            load_awin_token({AWIN_TOKEN_ENV: blank_token})
+
+    def test_refuses_isolated_surrogate_token_without_leaking_value(self) -> None:
+        bad = "secret-\ud800-leak"
+        with pytest.raises(ConfigError, match="UTF-8") as error:
+            load_awin_token({AWIN_TOKEN_ENV: bad})
+        assert "secret-" not in str(error.value)
+        assert "leak" not in str(error.value)
+        assert error.value.__cause__ is None
+        assert error.value.__suppress_context__ is True
+
     def test_refuses_whitespace_only_env_or_file_and_both_set_with_whitespace(
         self, tmp_path: Path
     ) -> None:
