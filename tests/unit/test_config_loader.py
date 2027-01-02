@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from uirasu.config import CONFIG_FILES, OPTIONAL_CONFIG_FILES, ConfigError, load_config
+from uirasu.config.awin import AWIN_FILE
 from uirasu.config.enrichment import ENRICHMENT_FILE
 from uirasu.config.feeds import FEEDS_FILE
 from uirasu.config.loader import SellersConfig
@@ -57,9 +58,16 @@ class TestShippedExamples:
         assert config.routing_rules[0].classification == "resale_opportunity"
 
     def test_every_subject_has_its_own_file(self) -> None:
-        # feeds.toml belongs to the rss Source plugin, which reads it on its own (ADR 0040).
+        # feeds.toml and awin.toml belong to their Source plugins (ADR 0040).
         expected = sorted(
-            (*CONFIG_FILES, *OPTIONAL_CONFIG_FILES, FEEDS_FILE, SCORING_FILE, ENRICHMENT_FILE)
+            (
+                *CONFIG_FILES,
+                *OPTIONAL_CONFIG_FILES,
+                AWIN_FILE,
+                FEEDS_FILE,
+                SCORING_FILE,
+                ENRICHMENT_FILE,
+            )
         )
         assert sorted(p.name for p in EXAMPLES.glob("*.toml")) == expected
 

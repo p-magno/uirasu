@@ -154,6 +154,45 @@ class TestNormalizer:
         )
         assert offer.price == Money(Decimal("1299.99"), "USD")
 
+    def test_valid_gtin_unifies_same_product_across_stores(self) -> None:
+        kabum = BR.normalize(
+            raw(
+                url="https://www.kabum.com.br/produto/380745/ssd-kingston-nv2-1tb",
+                gtin="7891000100103",
+            )
+        )
+        gigantec = BR.normalize(
+            raw(
+                url="https://www.gigantec.com.br/ssd-kingston-nv2-1tb-m2-nvme.html",
+                gtin="07891000100103",
+            )
+        )
+        assert kabum.product_key == ProductKey(ProductKeyKind.GTIN, "07891000100103")
+        assert kabum.product_key == gigantec.product_key
+        assert "gtin" not in {field.name for field in dataclasses.fields(Offer)}
+
+    @pytest.mark.parametrize(
+        "bad_gtin",
+        [
+            "7891000100104",
+            "2000000000004",
+            "12345",
+            "not-a-gtin",
+            "4006381\n333931",
+            "4006381\t333931",
+        ],
+    )
+    def test_invalid_or_restricted_gtin_falls_back_to_native_id(self, bad_gtin: str) -> None:
+        offer = BR.normalize(raw(gtin=bad_gtin))
+        assert offer.product_key == ProductKey(ProductKeyKind.NATIVE, "amazon:B0BBWH1R8H")
+
+    def test_blank_gtin_is_ignored_and_non_string_gtin_is_rejected(self) -> None:
+        assert BR.normalize(raw(gtin="   ")).product_key == ProductKey(
+            ProductKeyKind.NATIVE, "amazon:B0BBWH1R8H"
+        )
+        with pytest.raises(OfferError, match="gtin must be a string"):
+            BR.normalize(raw(gtin=7891000100103))
+
 
 @pytest.mark.unit
 class TestOfferInvariants:

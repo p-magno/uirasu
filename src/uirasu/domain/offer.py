@@ -154,6 +154,8 @@ class RawOffer:
     # The name is valid, the post is about one product in one capacity, and the price is clear in
     # its text: only then is it compared with the earlier prices of the product (ADR 0118).
     price_comparable: bool = False
+    # GS1 barcode (EAN/UPC/GTIN) returned by an official retail API (ADR 0007).
+    gtin: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -209,8 +211,11 @@ class OfferNormalizer:
             )
         except InvalidUrlError as exc:
             raise OfferError(f"invalid url: {exc}") from None
+        gtin = raw.gtin
+        if gtin is not None and not isinstance(gtin, str):
+            raise OfferError(f"gtin must be a string, got {type(gtin).__name__}.")
         try:
-            product_key = resolve_product_key(url=url, title=title)
+            product_key = resolve_product_key(url=url, title=title, gtin=gtin)
         except ProductKeyError as exc:
             raise OfferError(f"no Product Key for {title!r}: {exc}") from None
         store = _optional_text(raw.store, "store")
