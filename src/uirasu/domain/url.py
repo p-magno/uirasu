@@ -482,13 +482,11 @@ def _extract_vtex_product(path: str) -> tuple[str | None, str]:
 
 
 def _extract_locale_vtex_product(path: str) -> tuple[str | None, str]:
-    """Regional VTEX product pages: ``/<cc>/<slug>/p`` (Shop Samsung, e.g. ``/br/<slug>/p``)."""
+    """Shop Samsung Brazil VTEX product pages: ``/br/<slug>/p`` only (other countries stay None)."""
     parts = [part for part in path.split("/") if part]
     if (
         len(parts) == 3
-        and len(parts[0]) == 2
-        and parts[0].isascii()
-        and parts[0].isalpha()
+        and parts[0].lower() == "br"
         and parts[2].lower() == "p"
         and len(parts[1]) >= 3
     ):

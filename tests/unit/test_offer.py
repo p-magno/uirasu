@@ -169,6 +169,7 @@ class TestNormalizer:
         )
         assert kabum.product_key == ProductKey(ProductKeyKind.GTIN, "07891000100103")
         assert kabum.product_key == gigantec.product_key
+        assert "gtin" not in {field.name for field in dataclasses.fields(Offer)}
 
     @pytest.mark.parametrize("bad_gtin", ["7891000100104", "2000000000004", "12345", "not-a-gtin"])
     def test_invalid_or_restricted_gtin_falls_back_to_native_id(self, bad_gtin: str) -> None:

@@ -85,9 +85,7 @@ class Offer:
     suggested_niche: str | None = None
     personal_only: bool = False  # only the owner's personal Destinations (ADR 0111)
     personal_only_reason: str | None = None  # why the Source marked it, for the owner (ADR 0114)
-    price_comparable: bool = False
-    # GS1 barcode (EAN/UPC/GTIN) returned by an official retail API (ADR 0007).
-    gtin: str | None = None  # the Source read one clear price of one product (ADR 0118)
+    price_comparable: bool = False  # the Source read one clear price of one product (ADR 0118)
 
     def __post_init__(self) -> None:
         if not isinstance(self.title, str) or not self.title.strip():

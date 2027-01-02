@@ -605,6 +605,8 @@ class TestRetailerNativeIdExtraction:
             ("https://shop.samsung.com/br/mobile", "shopsamsung"),
             ("https://shop.samsung.com/br/ab/p", "shopsamsung"),
             ("https://shop.samsung.com/brasil/galaxy-s25/p", "shopsamsung"),
+            ("https://shop.samsung.com/ar/galaxy-s25-ultra-512gb/p", "shopsamsung"),
+            ("https://shop.samsung.com/us/galaxy-s25-ultra-512gb/p", "shopsamsung"),
             ("https://shop.samsung.com/galaxy-s25/p", "shopsamsung"),
             ("https://www.motorola.com.br/smartphones", "motorola"),
             ("https://www.motorola.com.br/smartphones/motorola-edge", "motorola"),
