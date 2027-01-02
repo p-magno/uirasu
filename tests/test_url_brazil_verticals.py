@@ -123,6 +123,9 @@ def test_brazil_vertical_non_product_urls_have_no_native_id(non_product_url: str
         ("Cupom Casas Bahia\nR$ 100 OFF: BAHIA100", "casasbahia", "Cupom Casas Bahia"),
         ("Cupom Loja do Mecânico\n10% OFF: OFICINA10", "lojadomecanico", "Cupom Loja do Mecânico"),
         ("Cupom Nuuvem\n10% OFF: GAMER10", "nuuvem", "Cupom Nuuvem"),
+        ("Cupom Gigantec\n5% OFF: GIGA5", "gigantec", "Cupom Gigantec"),
+        ("Cupom Shop Samsung\n10% OFF: GALAXY10", "shopsamsung", "Cupom Shop Samsung"),
+        ("Cupom Motorola\n10% OFF: MOTO10", "motorola", "Cupom Motorola"),
     ],
 )
 def test_brazil_vertical_coupon_aliases(

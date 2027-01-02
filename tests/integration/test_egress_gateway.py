@@ -483,6 +483,33 @@ def test_resolver_unwraps_direct_awin_url_without_any_request() -> None:
     run(test)
 
 
+@pytest.mark.parametrize(
+    ("target_url", "expected_key"),
+    [
+        (
+            "https://www.gigantec.com.br/processador-amd-ryzen-5-5600-am4.html",
+            "gigantec:processador-amd-ryzen-5-5600-am4",
+        ),
+        (
+            "https://shop.samsung.com/br/galaxy-s25-ultra-512gb/p",
+            "shopsamsung:galaxy-s25-ultra-512gb",
+        ),
+        (
+            "https://www.motorola.com.br/smartphone-moto-g85-5g-256gb/p",
+            "motorola:smartphone-moto-g85-5g-256gb",
+        ),
+    ],
+)
+def test_resolver_unwraps_awin_url_for_awin_br_stores(target_url: str, expected_key: str) -> None:
+    async def test(gateway: EgressHttpGateway, site: Site) -> None:
+        direct = f"https://www.awin1.com/cread.php?awinmid=1001&awinaffid=1&ued={target_url}"
+        canonical = await EgressUrlResolver(gateway).resolve(direct)
+        assert canonical.native_key == expected_key
+        assert site.hits == {}
+
+    run(test)
+
+
 def test_resolver_does_not_unwrap_awin_non_product_destination() -> None:
     """When ued= is a category page (no native_id), normal robots.txt rules still apply."""
 

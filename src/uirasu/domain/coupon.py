@@ -85,6 +85,10 @@ STORE_ALIASES: dict[str, str] = {
     "telhanorte": "telhanorte",
     "loja do mecanico": "lojadomecanico",
     "nuuvem": "nuuvem",
+    "gigantec": "gigantec",
+    "shop samsung": "shopsamsung",
+    "shopsamsung": "shopsamsung",
+    "motorola": "motorola",
 }
 
 # The store's own page where its coupons are claimed, without affiliate

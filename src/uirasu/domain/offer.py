@@ -160,6 +160,8 @@ class RawOffer:
     # The post lists several products and the Source could not tell which one the price belongs to:
     # only the personal alert says it (ADR 0120).
     price_item_unknown: bool = False
+    # GS1 barcode (EAN/UPC/GTIN) returned by an official retail API (ADR 0007).
+    gtin: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -215,8 +217,11 @@ class OfferNormalizer:
             )
         except InvalidUrlError as exc:
             raise OfferError(f"invalid url: {exc}") from None
+        gtin = raw.gtin
+        if gtin is not None and not isinstance(gtin, str):
+            raise OfferError(f"gtin must be a string, got {type(gtin).__name__}.")
         try:
-            product_key = resolve_product_key(url=url, title=title)
+            product_key = resolve_product_key(url=url, title=title, gtin=gtin)
         except ProductKeyError as exc:
             raise OfferError(f"no Product Key for {title!r}: {exc}") from None
         store = _optional_text(raw.store, "store")

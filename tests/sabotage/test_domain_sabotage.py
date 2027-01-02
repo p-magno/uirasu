@@ -1803,6 +1803,41 @@ CATALOG = [
         'data["suggested_niche"]',
         ("tests/integration/test_suggested_niche.py",),
     ),
+    Defect(
+        "the normalizer drops the barcode and never unifies by GTIN",
+        "src/uirasu/domain/offer.py",
+        "product_key = resolve_product_key(url=url, title=title, gtin=gtin)",
+        "product_key = resolve_product_key(url=url, title=title)",
+        ("tests/unit/test_offer.py",),
+    ),
+    Defect(
+        "an invalid GTIN check digit is accepted as a Product Key",
+        "src/uirasu/domain/gtin.py",
+        "if gs1_check_digit(digits[:-1]) != int(digits[-1]):\n        return None",
+        "if False:\n        return None",
+        ("tests/unit/test_gtin.py", "tests/unit/test_offer.py"),
+    ),
+    Defect(
+        "a store-internal restricted GTIN prefix is accepted as a cross-store Product Key",
+        "src/uirasu/domain/gtin.py",
+        "return None if restricted else gtin14",
+        "return gtin14",
+        ("tests/unit/test_gtin.py", "tests/unit/test_offer.py"),
+    ),
+    Defect(
+        "an Awin source entry starts enabled by default",
+        "src/uirasu/config/awin.py",
+        "enabled: StrictBool = False",
+        "enabled: StrictBool = True",
+        ("tests/unit/test_awin_config.py",),
+    ),
+    Defect(
+        "an Awin token file with permissions wider than 0600 is accepted",
+        "src/uirasu/config/awin.py",
+        "if stat.S_IMODE(info.st_mode) != _TOKEN_FILE_MODE:",
+        "if False:",
+        ("tests/unit/test_awin_config.py",),
+    ),
 ]
 
 

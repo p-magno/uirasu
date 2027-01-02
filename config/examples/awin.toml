@@ -1,0 +1,12 @@
+# Configuration for the Awin Source plugin (#41, ADR 0040).
+# Point UIRASU_AWIN to your copy outside the repository so private account settings stay out of git.
+# Every entry starts disabled (`enabled = false`). Supply your Awin credential separately via
+# environment variable or a mode-0600 file — never put credentials in this file.
+
+[[sources]]
+source = "awin-br"
+enabled = false
+publisher_id = "123456"  # synthetic: replace with your Awin Publisher ID
+market = "BR"
+advertiser_ids = [17729]  # synthetic: replace with approved Awin Advertiser IDs
+poll_minutes = 60
