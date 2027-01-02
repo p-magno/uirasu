@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 
 import pytest
@@ -302,3 +303,76 @@ class TestAwinToken:
         os.chmod(binary, 0o600)
         with pytest.raises(ConfigError, match="UTF-8"):
             load_awin_token({AWIN_TOKEN_FILE_ENV: str(binary)})
+
+    @pytest.mark.parametrize(
+        ("target", "attr", "value"),
+        [
+            (sys, "platform", "win32"),
+            (os, "name", "nt"),
+        ],
+    )
+    def test_refuses_token_file_on_windows_without_leaking_path_or_secret(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        target: object,
+        attr: str,
+        value: str,
+    ) -> None:
+        secret_dir = tmp_path / "private-windows-dir"
+        secret_dir.mkdir()
+        secret_file = secret_dir / "awin-secret.token"
+        secret_file.write_text("super-secret-windows-token\n", encoding="utf-8")
+        os.chmod(secret_file, 0o600)
+
+        monkeypatch.setattr(target, attr, value)
+
+        with pytest.raises(
+            ConfigError,
+            match=rf"{AWIN_TOKEN_FILE_ENV}.*Windows.*0600.*{AWIN_TOKEN_ENV}",
+        ) as error:
+            load_awin_token({AWIN_TOKEN_FILE_ENV: str(secret_file)})
+
+        message = str(error.value)
+        assert "private-windows-dir" not in message
+        assert "awin-secret.token" not in message
+        assert str(secret_file) not in message
+        assert "super-secret-windows-token" not in message
+
+    @pytest.mark.parametrize(
+        ("target", "attr", "value"),
+        [
+            (sys, "platform", "win32"),
+            (os, "name", "nt"),
+        ],
+    )
+    def test_allows_env_token_and_guides_to_env_when_unset_on_windows(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        target: object,
+        attr: str,
+        value: str,
+    ) -> None:
+        monkeypatch.setattr(target, attr, value)
+
+        assert load_awin_token({AWIN_TOKEN_ENV: "  win-env-token  "}) == "win-env-token"
+
+        with pytest.raises(ConfigError, match=AWIN_TOKEN_ENV) as error:
+            load_awin_token({})
+        assert AWIN_TOKEN_FILE_ENV not in str(error.value)
+
+    def test_posix_keeps_strict_mode_0600_enforcement(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(sys, "platform", "linux")
+        monkeypatch.setattr(os, "name", "posix")
+
+        secret_file = tmp_path / "awin.token"
+        secret_file.write_text("posix-secret-value\n", encoding="utf-8")
+        os.chmod(secret_file, 0o644)
+        with pytest.raises(ConfigError, match="0600") as error:
+            load_awin_token({AWIN_TOKEN_FILE_ENV: str(secret_file)})
+        assert "posix-secret-value" not in str(error.value)
+
+        os.chmod(secret_file, 0o600)
+        assert load_awin_token({AWIN_TOKEN_FILE_ENV: str(secret_file)}) == "posix-secret-value"
