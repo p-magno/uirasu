@@ -604,6 +604,9 @@ class TestRetailerNativeIdExtraction:
             ("https://shop.samsung.com/br/mobile/smartphone", "shopsamsung"),
             ("https://shop.samsung.com/br/mobile", "shopsamsung"),
             ("https://shop.samsung.com/br/ab/p", "shopsamsung"),
+            ("https://shop.samsung.com/br/%2e%2e/p", "shopsamsung"),
+            ("https://shop.samsung.com/br/.../p", "shopsamsung"),
+            ("https://shop.samsung.com/br/---/p", "shopsamsung"),
             ("https://shop.samsung.com/brasil/galaxy-s25/p", "shopsamsung"),
             ("https://shop.samsung.com/ar/galaxy-s25-ultra-512gb/p", "shopsamsung"),
             ("https://shop.samsung.com/us/galaxy-s25-ultra-512gb/p", "shopsamsung"),
@@ -611,6 +614,9 @@ class TestRetailerNativeIdExtraction:
             ("https://www.motorola.com.br/smartphones", "motorola"),
             ("https://www.motorola.com.br/smartphones/motorola-edge", "motorola"),
             ("https://www.motorola.com.br/ab/p", "motorola"),
+            ("https://www.motorola.com.br/%2e%2e/p", "motorola"),
+            ("https://www.motorola.com.br/.../p", "motorola"),
+            ("https://www.motorola.com.br/---/p", "motorola"),
         ],
     )
     def test_recognized_retailer_non_product_pages_have_no_native_id(

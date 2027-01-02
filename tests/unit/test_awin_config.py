@@ -105,6 +105,21 @@ class TestAwinConfig:
         with pytest.raises(ConfigError, match=r"awin\.toml: file not found"):
             load_awin_config(tmp_path / "awin.toml")
 
+    def test_refuses_more_than_max_sources(self, tmp_path: Path) -> None:
+        entries = "\n".join(
+            f'[[sources]]\nsource = "awin-{index}"\npublisher_id = "123456"\nmarket = "BR"\n'
+            for index in range(51)
+        )
+        with pytest.raises(ConfigError, match="sources") as error:
+            load_awin_config(_write(tmp_path, entries))
+        assert str(error.value).startswith("awin.toml")
+
+    def test_refuses_oversized_config_file(self, tmp_path: Path) -> None:
+        padding = "# " + ("a" * 300_000) + "\n"
+        with pytest.raises(ConfigError, match="too large") as error:
+            load_awin_config(_write(tmp_path, VALID + padding))
+        assert str(error.value).startswith("awin.toml")
+
     def test_symlink_outside_folder_is_refused(self, tmp_path: Path) -> None:
         shared = tmp_path / "shared"
         shared.mkdir()
@@ -159,12 +174,68 @@ class TestAwinToken:
         assert "env-secret-value" not in str(error.value)
         assert "file-secret" not in str(error.value)
 
-    @pytest.mark.parametrize("bad_token", ["line1\nline2", "has\rcarriage", "tab\tvalue", "a\x00b"])
+    @pytest.mark.parametrize(
+        "bad_token",
+        [
+            "line1\nline2",
+            "has\rcarriage",
+            "tab\tvalue",
+            "a\x00b",
+            "\x1fleading-us",
+            "trailing-rs\x1e",
+            "leading-nel\x85",
+            "\x85trailing-nel",
+            "mid\x85nel",
+        ],
+    )
     def test_refuses_control_characters_without_leaking_token(self, bad_token: str) -> None:
         with pytest.raises(ConfigError, match="control characters") as error:
             load_awin_token({AWIN_TOKEN_ENV: bad_token})
         assert bad_token not in str(error.value)
         assert "line1" not in str(error.value)
+        assert "leading" not in str(error.value)
+        assert "trailing" not in str(error.value)
+
+    def test_refuses_oversized_env_token_without_leaking_value(self) -> None:
+        oversized = "secret-" + ("x" * 4096)
+        with pytest.raises(ConfigError, match="too large") as error:
+            load_awin_token({AWIN_TOKEN_ENV: oversized})
+        assert "secret-" not in str(error.value)
+        assert oversized not in str(error.value)
+
+    def test_refuses_whitespace_only_env_or_file_and_both_set_with_whitespace(
+        self, tmp_path: Path
+    ) -> None:
+        secret_file = tmp_path / "awin.token"
+        secret_file.write_text("file-secret\n", encoding="utf-8")
+        os.chmod(secret_file, 0o600)
+
+        with pytest.raises(ConfigError, match="only one") as error:
+            load_awin_token(
+                {
+                    AWIN_TOKEN_ENV: "   ",
+                    AWIN_TOKEN_FILE_ENV: str(secret_file),
+                }
+            )
+        assert "file-secret" not in str(error.value)
+
+        with pytest.raises(ConfigError, match=f"{AWIN_TOKEN_ENV} is empty"):
+            load_awin_token({AWIN_TOKEN_ENV: "   "})
+
+        with pytest.raises(ConfigError, match=f"{AWIN_TOKEN_FILE_ENV} is empty"):
+            load_awin_token({AWIN_TOKEN_FILE_ENV: "   "})
+
+        with pytest.raises(ConfigError, match=f"{AWIN_TOKEN_ENV}.*{AWIN_TOKEN_FILE_ENV}"):
+            load_awin_token({AWIN_TOKEN_ENV: "", AWIN_TOKEN_FILE_ENV: ""})
+
+    def test_refuses_fifo_token_file_without_blocking(self, tmp_path: Path) -> None:
+        if not hasattr(os, "mkfifo"):
+            pytest.skip("FIFO not supported on this platform")
+        fifo = tmp_path / "awin.fifo"
+        os.mkfifo(fifo, 0o600)
+        os.chmod(fifo, 0o600)
+        with pytest.raises(ConfigError, match="regular file"):
+            load_awin_token({AWIN_TOKEN_FILE_ENV: str(fifo)})
 
     @pytest.mark.parametrize("mode", [0o644, 0o640, 0o604, 0o660, 0o700, 0o400])
     def test_refuses_token_file_whose_mode_is_not_0600(self, tmp_path: Path, mode: int) -> None:
